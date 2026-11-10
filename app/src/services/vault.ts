@@ -89,7 +89,8 @@ export function parseVault(text: string): Vault {
     for (const [k, v] of Object.entries(fields)) {
       if (typeof v !== 'string') throw new AppError('E4003', `card ${i} field ${k} is not text`);
     }
-    for (const k of ['ci', 'name', 'birth']) {
+    // Cards from the direct import carry no `ci`; older ones do.
+    for (const k of ['name', 'birth']) {
       if (typeof (fields as Record<string, unknown>)[k] !== 'string') {
         throw new AppError('E4003', `card ${i} is missing ${k}`);
       }

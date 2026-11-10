@@ -83,6 +83,7 @@ describe('vault', () => {
       '{"v":1}',
       '{"v":1,"cards":[{"type":"toString","importedAt":"x","fields":{}}]}',
       '{"v":1,"cards":[{"type":"comrc_v1_5","importedAt":"x","fields":{"ci":"c","name":"n"}}]}',
+      '{"v":1,"cards":[{"type":"comrc_v1_5","importedAt":"x","fields":{"birth":"19900101"}}]}',
       '{"v":1,"cards":[{"type":"comrc_v1_5","importedAt":"x","fields":{"ci":"c","name":"n","birth":1}}]}',
       JSON.stringify({v: 1, cards: [card, card]}),
     ];
@@ -94,6 +95,8 @@ describe('vault', () => {
         expect((err as AppError).code).toBe('E4003');
       }
     }
+    // A card from the direct import holds no ci and is valid.
+    expect(parseVault('{"v":1,"cards":[{"type":"comrc_v1_5","importedAt":"x","fields":{"name":"n","birth":"19900101","rrn":"9001011234567"}}]}').cards).toHaveLength(1);
     const {kc, items} = fakeKeychain();
     items.set(VAULT_SERVICE, {password: '{"v":1,"cards":"x"}', accessControl: 'BiometryCurrentSet'});
     expect(await codeOf(openVault(kc, PROMPT))).toBe('E4003');

@@ -1,4 +1,5 @@
-import {ENV, getEnv} from '../env';
+import {ENV, getEnv, importableCards, serviceCodeFor} from '../env';
+import {isCardTypeKey} from '../cardTypes';
 import {CIRCUIT_IDS, isCircuitId} from '../circuits';
 import {SYMBOL_COLOR, WORDMARK_COLOR} from '../../ui/brandMarks';
 import ko from '../../i18n/locales/ko.json';
@@ -39,6 +40,41 @@ describe('environment table', () => {
   test('circuit ids are the canonical three', () => {
     expect(CIRCUIT_IDS).toEqual(['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region']);
     for (const bad of ['toString', '__proto__', 'mdl-kr-age']) expect(isCircuitId(bad)).toBe(false);
+  });
+});
+
+describe('card type -> service code', () => {
+  test('staging: only the resident card has a code (kproof.1); the others are not importable', () => {
+    const row = getEnv('staging').idImport;
+    expect(row.services).toEqual({comrc_v1_5: 'kproof.1'});
+    expect(importableCards(row)).toEqual(['comrc_v1_5']);
+    expect(serviceCodeFor(row, 'comrc_v1_5')).toBe('kproof.1');
+    for (const key of ['comdl_v1_5', 'comnh_v1_5', 'comdc_v1_5', 'coresidence_v1_5']) {
+      expect(() => serviceCodeFor(row, key)).toThrow(`No service code for card type '${key}'`);
+    }
+  });
+
+  test('every row maps only known card types, to non-empty distinct codes', () => {
+    for (const row of Object.values(ENV)) {
+      const entries = Object.entries(row.idImport.services);
+      for (const [key, code] of entries) {
+        expect(isCardTypeKey(key)).toBe(true);
+        expect(typeof code === 'string' && /^\S+$/.test(code)).toBe(true);
+      }
+      expect(new Set(entries.map(([, code]) => code)).size).toBe(entries.length);
+    }
+  });
+
+  test('an unknown card type throws naming it', () => {
+    const row = getEnv('staging').idImport;
+    for (const key of ['passport', '', '__proto__', 'toString', undefined, null, 1]) {
+      expect(() => serviceCodeFor(row, key)).toThrow(`Unknown card type '${String(key)}'`);
+    }
+  });
+
+  test('importable cards keep the display order', () => {
+    const row = {...getEnv('staging').idImport, services: {coresidence_v1_5: 'c', comrc_v1_5: 'a', comdl_v1_5: 'b'}};
+    expect(importableCards(row)).toEqual(['comrc_v1_5', 'comdl_v1_5', 'coresidence_v1_5']);
   });
 });
 

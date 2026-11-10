@@ -45,7 +45,7 @@ import en from '../locales/en.json';
 import ko from '../locales/ko.json';
 import {SI_DO} from '../../domain/regions';
 import {session} from '../../state/session';
-import {durationText, regionName} from '../../ui/describe';
+import {cannotText, durationText, regionName} from '../../ui/describe';
 import {ErrorModal} from '../../ui/ErrorModal';
 import {SettingsLanguageScreen} from '../../screens/SettingsLanguageScreen';
 
@@ -227,6 +227,15 @@ describe('words that depend on the language', () => {
   it('an unknown or outdated region name throws, naming the known ones', () => {
     expect(() => regionName('전라북도')).toThrow(/Unknown region '전라북도'\. Known: 서울특별시, /);
     expect(() => regionName('')).toThrow(/Unknown region/);
+  });
+
+  it('a card that must be imported again is explained in both languages', async () => {
+    const ownership = {circuitId: 'mdl_kr_ownership' as const, scope: 's'};
+    await i18n.changeLanguage('en');
+    expect(cannotText('noNullifierSource', ownership)).toBe(en.cannot.noNullifierSource);
+    await i18n.changeLanguage('ko');
+    expect(cannotText('noNullifierSource', ownership)).toBe(ko.cannot.noNullifierSource);
+    expect(en.cannot.noNullifierSource).not.toBe(ko.cannot.noNullifierSource);
   });
 
   it('the off-chain check time never reads 0.0', async () => {

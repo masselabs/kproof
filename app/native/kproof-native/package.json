@@ -1,0 +1,8 @@
+{
+  "name": "kproof-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KProof native helpers: a per-import RSA key held outside JavaScript, opening the mobile ID app for a result, and app attestation.",
+  "main": "index.js",
+  "files": ["index.js", "ios", "android", "KProofNative.podspec"]
+}

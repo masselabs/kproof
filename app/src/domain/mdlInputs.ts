@@ -10,6 +10,7 @@
  * replaced by @noble/hashes. Byte layouts and padding must match
  * mdl/kr-common/src/lib.nr exactly:
  *   nullifier   = keccak(keccak(ci[88]) || keccak(utf8(scope)))
+ *   ci[88]      = the slot domain/ciSlot.ts builds (CI, or tagged name+birth+RRN)
  *   region_code = keccak(targetRegion zero-padded to 64 bytes)
  *
  * KProof answers ownership requests anonymously (disclose_flags = 0,
@@ -26,9 +27,9 @@ export const BIRTH_LEN = 8;
 export const REGION_MAX = 64;
 export const ADDRESS_MAX = 256;
 
-/** The stored card fields the circuits read. */
+/** The stored card fields the circuits read. `ciSlot` is the 88-byte private `ci` input (domain/ciSlot.ts). */
 export interface CardSecrets {
-  ci: string;
+  ciSlot: Uint8Array;
   name: string;
   birth: string;
   telno?: string;
@@ -50,8 +51,9 @@ function dec(bytes: Uint8Array): string[] {
   return Array.from(bytes, (b) => b.toString());
 }
 
-export function nullifierParts(ci: string, scope: string): {scope: Uint8Array; nullifier: Uint8Array; ci: Uint8Array} {
-  const ciBytes = padZero('ci', ci, CI_LEN);
+export function nullifierParts(ciSlot: Uint8Array, scope: string): {scope: Uint8Array; nullifier: Uint8Array; ci: Uint8Array} {
+  if (ciSlot.length !== CI_LEN) throw new Error(`ci slot is ${ciSlot.length} bytes; the circuit takes exactly ${CI_LEN}`);
+  const ciBytes = Uint8Array.from(ciSlot);
   const scopeHash = keccak_256(utf8Encode(scope));
   const nullifier = keccak_256(concatBytes([keccak_256(ciBytes), scopeHash]));
   return {scope: scopeHash, nullifier, ci: ciBytes};
@@ -63,7 +65,7 @@ export function nullifierParts(ci: string, scope: string): {scope: Uint8Array; n
  * the verifier sees.
  */
 export function buildCircuitInputs(card: CardSecrets, request: RequestInputs, currentYear: number): string[] {
-  const base = nullifierParts(card.ci, request.scope);
+  const base = nullifierParts(card.ciSlot, request.scope);
   switch (request.circuitId) {
     case 'mdl_kr_ownership': {
       const name = padZero('name', card.name, NAME_MAX);

@@ -9,6 +9,7 @@ import type {CircuitsSource} from '../config/circuits';
 import type {ProofRequest} from '../domain/request';
 import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
 import {canProve} from '../domain/predicates';
+import {ciSlotOfCard, CiSlotError, type CiSlot} from '../domain/ciSlot';
 import {ensureCircuitFiles, type FsPort} from './circuitFiles';
 import {bufferToHex, type ProverPort} from './prover';
 import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerOutcome, type RelayDeps} from './relayAnswer';
@@ -54,9 +55,21 @@ function historyResult(outcome: AnswerOutcome, success: boolean): HistoryResult 
   return 'failed';
 }
 
+/**
+ * The circuit inputs a stored card supplies. A card whose recorded ci-slot
+ * material is missing, unknown, or no longer what its fields select must be
+ * imported again (E2005): its nullifier would otherwise change silently.
+ */
 function secretsOf(fields: Record<string, string>): CardSecrets {
+  let slot: CiSlot;
+  try {
+    slot = ciSlotOfCard(fields);
+  } catch (err) {
+    if (err instanceof CiSlotError) throw new AppError('E2005', `ci slot: ${err.message}`);
+    throw err;
+  }
   return {
-    ci: fields.ci,
+    ciSlot: slot.bytes,
     name: fields.name,
     birth: fields.birth,
     ...(fields.telno !== undefined && {telno: fields.telno}),
@@ -129,8 +142,14 @@ async function approveOnce(
   if (!stored) {
     return {ok: false, answered: false, code: 'E2001', detail: `no ${cardType} card on this phone`};
   }
-  const secrets = secretsOf(stored.fields);
   const year = deps.now().getFullYear();
+  let secrets: CardSecrets;
+  try {
+    secrets = secretsOf(stored.fields);
+  } catch (err) {
+    const e = toAppError(err, 'E2005');
+    return {ok: false, answered: false, code: e.code, detail: e.detail};
+  }
   const feasible = canProve(secrets, request.inputs, year);
   if (!feasible.ok) {
     return {ok: false, answered: false, code: 'E2002', detail: feasible.reason};

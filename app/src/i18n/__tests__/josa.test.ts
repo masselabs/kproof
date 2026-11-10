@@ -56,7 +56,7 @@ describe('Korean screen text built from run-time words', () => {
       expect(t('request.useCard', {card: name})).toBe(`${name}으로 증명`);
       expect(t('home.removeTitle', {card: name})).toBe(`${name}을 삭제할까요?`);
       expect(t('addId.mismatch', {chose: name, received: name, detail: 'x'})).toBe(
-        `${name}을 골랐는데 모바일 신분증 앱이 ${name}을 보냈습니다. 모바일 신분증 앱에서 대표 신분증을 ${name}으로 바꾼 뒤 다시 가져오세요. (x)`,
+        `${name}을 요청했는데 모바일 신분증 앱이 ${name}을 보냈습니다. (x)`,
       );
     }
   });
@@ -87,7 +87,7 @@ describe('Korean screen text built from run-time words', () => {
     // word, which reads as broken Korean rather than failing.
     const raw = JSON.stringify(ko);
     const uses = [...raw.matchAll(/\{\{\w+, josa\(p: ([^)]*)\)\}\}/g)].map((m) => m[1]);
-    expect(uses.length).toBeGreaterThanOrEqual(9);
+    expect(uses.length).toBeGreaterThanOrEqual(8);
     for (const p of uses) expect(isParticle(p)).toBe(true);
     expect(raw).not.toMatch(/josa(?!\(p: )/);
   });

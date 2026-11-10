@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   'E2002',
   'E2003',
   'E2004',
+  'E2005',
   'E3001',
   'E3002',
   'E3003',
@@ -39,6 +40,9 @@ export const ERROR_CODES = [
   'E6006',
   'E6007',
   'E6008',
+  'E6009',
+  'E6010',
+  'E6011',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

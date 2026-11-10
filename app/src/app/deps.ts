@@ -2,7 +2,7 @@
  * The real implementations behind every port, wired once.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {InteractionManager, Linking, Platform} from 'react-native';
+import {AppState, InteractionManager, Platform} from 'react-native';
 import {currentEnv} from '../config/buildEnv';
 import i18n from '../i18n';
 import {createAnsweredStore, type KeyValueStore} from '../services/answeredStore';
@@ -11,6 +11,10 @@ import {fsAdapter} from '../services/fsAdapter';
 import {keychain} from '../services/keychainAdapter';
 import {moproAdapter} from '../services/moproAdapter';
 import type {IdImportDeps} from '../services/idImport';
+import {androidIdApp, iosIdApp} from '../services/idAppAdapter';
+import {createAttestation} from '../services/appAttestation';
+import {androidIntegrity, iosIntegrity} from '../services/appAttestationAdapter';
+import {sessionKey} from '../services/sessionKeyAdapter';
 import type {RelayDeps} from '../services/relayAnswer';
 import {openVault} from '../services/vault';
 
@@ -52,14 +56,41 @@ function platform(): 'ios' | 'android' {
 }
 
 export function idImportDeps(): IdImportDeps {
+  const row = currentEnv().idImport;
+  const os = platform();
   return {
-    baseUrl: currentEnv().idImportBaseUrl,
+    row,
     fetch: (...a) => fetch(...a),
-    platform: platform(),
-    canOpenURL: (u) => Linking.canOpenURL(u),
-    openURL: (u) => Linking.openURL(u),
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    sessionKey,
+    idApp: os === 'ios' ? iosIdApp(row.ios) : androidIdApp(row.android),
+    attestation: createAttestation({
+      platform: os,
+      serverOrigin: row.serverOrigin,
+      ios: iosIntegrity,
+      android: androidIntegrity,
+      storage: {
+        getItem: (k) => AsyncStorage.getItem(k),
+        setItem: (k, v) => AsyncStorage.setItem(k, v),
+        removeItem: (k) => AsyncStorage.removeItem(k),
+      },
+      log,
+    }),
     now: () => Date.now(),
     log,
+    whenActive: (signal) =>
+      new Promise<void>((resolve) => {
+        if (AppState.currentState === 'active') return resolve();
+        const done = () => {
+          sub.remove();
+          signal.removeEventListener('abort', done);
+          resolve();
+        };
+        const sub = AppState.addEventListener('change', (next) => {
+          if (next === 'active') done();
+        });
+        // A cancelled import is reported by the caller's own check.
+        signal.addEventListener('abort', done);
+      }),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
 }

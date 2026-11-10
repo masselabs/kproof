@@ -117,3 +117,25 @@ export function fromHex(hex: string): Uint8Array {
   for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
+
+
+/** Standard base64 with padding (what the native key module speaks). */
+export function encodeBase64(bytes: Uint8Array): string {
+  const url = encodeBase64Url(bytes).replace(/-/g, '+').replace(/_/g, '/');
+  return url + '='.repeat((4 - (url.length % 4)) % 4);
+}
+
+/** Strict standard base64 with padding. Null on anything else. */
+export function decodeBase64(input: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(input) || input.length % 4 !== 0) return null;
+  const bytes = decodeBase64Url(input.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'));
+  if (bytes === null || encodeBase64(bytes) !== input) return null;
+  return bytes;
+}
+
+/** Either base64url alphabet, padded or not. Null on anything else. */
+export function decodeBase64UrlLoose(input: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]*={0,2}$/.test(input)) return null;
+  return decodeBase64Url(input.replace(/=+$/, ''));
+}
+

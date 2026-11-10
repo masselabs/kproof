@@ -22,6 +22,12 @@
 
 set -e
 
+# mopro and the bindings sync run Node. A terminal wrapper can leave a
+# --require in NODE_OPTIONS that points at a file which no longer exists; every
+# Node call then dies with MODULE_NOT_FOUND, and mopro reports "Failed to set
+# files in package.json" while exiting 0 (2026-11-06). Nothing here needs it.
+unset NODE_OPTIONS
+
 # The Rust crate is still named `proofport` (it came from the ZKProofport
 # monorepo), so its libraries are libproofport.* and the generated module is
 # proofport.ts. Renaming it renames every generated file and the bindings
@@ -97,7 +103,8 @@ echo ""
 # not enough: on 2026-10-22 the Android leg failed (no Zig), mopro exited 0,
 # and the September artifacts still on disk passed the old existence check.
 BUILD_MARKER=$(mktemp)
-trap 'rm -f "$BUILD_MARKER"' EXIT
+MOPRO_LOG=$(mktemp)
+trap 'rm -f "$BUILD_MARKER" "$MOPRO_LOG"' EXIT
 sleep 1
 
 mopro build --mode release \
@@ -105,7 +112,14 @@ mopro build --mode release \
   --architectures aarch64-apple-ios \
   --architectures aarch64-apple-ios-sim \
   --architectures aarch64-linux-android \
-  --no-auto-update
+  --no-auto-update 2>&1 | tee "$MOPRO_LOG"
+
+# A step that edits files (package.json) fails without leaving a stale artifact
+# for the check below to catch, so mopro's own failure line is checked too.
+if grep -q "Failed to build project" "$MOPRO_LOG"; then
+  echo "Error: mopro reported a failed step (see 'Failed to build project' above)." >&2
+  exit 1
+fi
 
 # `mopro build` prints its failures and still exits 0, so `set -e` never fires.
 # On 2026-09-04 the Android leg died with "no such command: ndk" and this script

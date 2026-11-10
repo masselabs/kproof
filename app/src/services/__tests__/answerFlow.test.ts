@@ -20,7 +20,7 @@ const request: ProofRequest = {
 
 const vault: Vault = {
   v: 1,
-  cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {ci: 'C'.repeat(88), name: '홍길동', birth: '19900101', address: '경기도 성남시'}}],
+  cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}}],
 };
 
 function okFs(): FsPort {
@@ -129,6 +129,47 @@ describe('approveAndProve', () => {
     const r = await approveAndProve(deps, {...request, inputs: {circuitId: 'mdl_kr_age', scope: 'd', ageThreshold: 40}}, 'comrc_v1_5', () => undefined);
     expect(r).toMatchObject({answered: false, code: 'E2002'});
     expect(posts).toHaveLength(0);
+  });
+
+  test('a card whose ci-slot material is missing, unknown or no longer selected must be imported again: nothing is sent (E2005)', async () => {
+    const base = {name: '홍길동', birth: '19900101', address: '경기도 성남시'};
+    const CI = `${'C'.repeat(86)}==`;
+    const cards: Array<Record<string, string>> = [
+      {...base, rrn: '9001011234567'}, // no recorded material
+      {...base, ci: CI}, // an older card: CI, no recorded material
+      {...base, rrn: '9001011234567', ciSource: '__proto__'},
+      {...base, rrn: '9001011234567', ciSource: 'name_birth'}, // a material that does not exist
+      {...base, rrn: '9001011234567', ci: CI, ciSource: 'ci'}, // recorded CI, fields now select the registration number
+      {...base, ciSource: 'name_birth_rrn'}, // recorded registration number, none stored
+      {...base, ciSource: 'ci'}, // recorded CI, none stored
+      {...base, rrn: '9001021234567', ciSource: 'name_birth_rrn'}, // registration number for another birth date
+    ];
+    for (const fields of cards) {
+      for (const inputs of [
+        {circuitId: 'mdl_kr_ownership' as const, scope: 'd'},
+        {circuitId: 'mdl_kr_age' as const, scope: 'd', ageThreshold: 19},
+        {circuitId: 'mdl_kr_region' as const, scope: 'd', targetRegion: '경기도'},
+      ]) {
+        const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]})});
+        const r = await approveAndProve(deps, {...request, circuitId: inputs.circuitId, inputs} as ProofRequest, 'comrc_v1_5', () => undefined);
+        expect(r).toMatchObject({answered: false, code: 'E2005'});
+        expect(posts).toHaveLength(0);
+        if (!r.ok) for (const v of ['홍길동', '9001011234567', '9001021234567', CI]) expect(r.detail).not.toContain(v);
+      }
+    }
+  });
+
+  test('a CI card proves with the CI itself in the ci input', async () => {
+    const CI = `${'C'.repeat(86)}==`;
+    const {deps} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', ci: CI, ciSource: 'ci'}}]})});
+    const seen: string[][] = [];
+    const generate = deps.prover.generate;
+    deps.prover.generate = (json, srs, flat, vk) => {
+      seen.push(flat);
+      return generate(json, srs, flat, vk);
+    };
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+    expect(String.fromCharCode(...seen[0].slice(66, 154).map(Number))).toBe(CI);
   });
 
   test('a proof the phone does not verify is never sent: error E2004 instead', async () => {

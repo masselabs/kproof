@@ -5,12 +5,19 @@
     <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- Android 11+ hides other apps unless declared. The mobile ID import opens
-         모바일 신분증 (package kr.go.mobileid) with the link the relay returns. -->
+         the mobile ID app (its test build is kr.go.mobileid.tbe), or the wallet
+         app that picks one, with an activity result coming back. -->
     <queries>
         <package android:name="kr.go.mobileid" />
+        <package android:name="kr.go.mobileid.tbe" />
+        <package android:name="com.samsung.android.ssiframework" />
         <intent>
-            <action android:name="android.intent.action.VIEW" />
+            <action android:name="verify" />
             <data android:scheme="mobileid" />
+        </intent>
+        <intent>
+            <action android:name="verify" />
+            <data android:scheme="mobileidfw" />
         </intent>
     </queries>
 

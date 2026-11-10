@@ -1,188 +1,280 @@
 /**
- * Mobile ID relay client, App2App path (opens the government app directly).
- * Ported from proofport-app's direct path:
+ * Mobile ID import, App2App, the submission returned to this app:
  *
- *   1. POST /oacx/api/v1.0/trans                -> token, txId
- *   2. POST /oacx/api/v1.0/authen/app/request   -> iosLink / androidLink, token, cxId
- *   3. open the government mobile ID app with that link
- *   4. POST /oacx/api/v1.0/authen/app/result    (poll) -> result token once verified
- *   5. POST /oacx/api/v1.0/trans/token          -> the parsed ID data
+ *   1. a fresh RSA-2048 key pair, made by the native module; the private half
+ *      never leaves it;
+ *   2. POST {server}/sp/v1/sessions with the chosen card type's service code,
+ *      the PUBLIC half only and, when this device can make one, an app
+ *      attestation bound to that key and code (appAttestation.ts) -> a signed
+ *      request (M200) that carries that key; checked here to carry exactly it;
+ *   3. the mobile ID app opens with that request; the person approves there;
+ *   4. its answer comes back to this app. The mobile ID app wraps the body's
+ *      key with the service's encryption key, which only the server holds, so
+ *      POST {server}/sp/v1/key-blocks with ONLY the key block at the front of
+ *      the answer -> the body's key and IV, encrypted to this import's public
+ *      key; the native module unwraps them and the body is decrypted HERE;
+ *   5. the card is built from the credentials, on the phone;
+ *   6. POST {server}/sp/v1/revocation-checks with the credential ids only;
+ *   7. the key pair is discarded, whatever happened.
  *
- * Differences from the original:
- *   - the base URL is required (ENV row), never defaulted;
- *   - every failure names its stage and becomes an AppError (E6001..E6004);
- *   - the poll can be cancelled (AbortSignal) and has an injected clock, so
- *     cancel and timeout are testable;
- *   - Android uses `androidLink` (모바일 신분증) only. proofport-app preferred
- *     `ssPayLink` (Samsung Wallet), which is a different app than the one the
- *     person picked a card in.
- *
- * Unknown (not in any document we hold): the exact `oacxCode` the relay returns when
- * the person declines inside the government app. Until it is known, polling
- * continues through non-success answers until the person cancels or the
- * timeout ends it.
+ * Nothing personal leaves the phone: the server sees a public key, a
+ * transaction code, the key block and credential ids, never the encrypted
+ * body. Nothing personal is logged.
  */
 import {AppError} from '../errors';
-import type {RequestProvider} from '../config/cardTypes';
+import {serviceCodeFor, type IdImportRow} from '../config/env';
+import type {CardTypeKey} from '../config/cardTypes';
+import {decodeBase58, encodeBase58} from '../domain/base58';
+import {decodeBase64, decodeBase64UrlLoose, encodeBase64, utf8Decode} from '../domain/bytes';
+import type {AttestationPort, SessionAttestation, SpPost} from './appAttestation';
+import type {StoredCard} from './importCard';
+import {cardFromPresentation, failureError, openAnswer, parseIdAppAnswer} from './submission';
+
+export interface SessionKeyPort {
+  /** A new RSA-2048 key pair held by the native module; returns a handle and the public key's SubjectPublicKeyInfo. */
+  generate(): Promise<{handle: string; publicKeySpki: Uint8Array}>;
+  /** RSA-OAEP (SHA-256, MGF1-SHA-256) decryption of one block with the handle's private key: the key and IV the server wrapped. */
+  unwrap(handle: string, rsaBlock: Uint8Array): Promise<Uint8Array>;
+  discard(handle: string): Promise<void>;
+}
+
+export type IdAppOutcome =
+  | {kind: 'returned'; success: boolean; data: string | null}
+  | {kind: 'cancelled'}
+  | {kind: 'unavailable'; detail: string};
+
+export interface IdAppPort {
+  /** Opens the mobile ID app with the request and resolves with what it hands back. */
+  launch(m200: string, signal: AbortSignal): Promise<IdAppOutcome>;
+}
 
 export interface IdImportDeps {
-  baseUrl: string;
+  row: IdImportRow;
   fetch: typeof fetch;
-  platform: 'ios' | 'android';
-  canOpenURL(url: string): Promise<boolean>;
-  openURL(url: string): Promise<void>;
-  sleep(ms: number): Promise<void>;
+  sessionKey: SessionKeyPort;
+  idApp: IdAppPort;
+  attestation: AttestationPort;
   now(): number;
   log(message: string): void;
+  /** Resolves once the app is in the foreground. Right after the mobile ID app hands back, iOS may still be waking the app up. */
+  whenActive(signal: AbortSignal): Promise<void>;
+  sleep(ms: number): Promise<void>;
 }
 
 export interface IdImportOptions {
-  provider: RequestProvider;
+  expected: CardTypeKey;
   signal: AbortSignal;
   timeoutMs: number;
-  pollIntervalMs: number;
 }
 
-export type IdImportStage = 'trans' | 'app/request' | 'launch' | 'app/result' | 'trans/token';
-
-interface Envelope {
-  oacxCode?: unknown;
-  clientMessage?: unknown;
-}
-
-function stageError(stage: IdImportStage, detail: string): AppError {
-  return new AppError('E6001', `mobile ID ${stage} failed: ${detail}`);
-}
+const TRXCODE_RE = /^\d{17}[0-9A-F]{8}$/;
+const NONCE_RE = /^[0-9a-f]{64}$/;
+export const SERVER_TIMEOUT_MS = 30_000;
+/** Pauses before the 2nd and 3rd try of a request that never reached the server. */
+export const NETWORK_RETRY_DELAYS_MS = [500, 1500] as const;
 
 function checkCancelled(signal: AbortSignal): void {
   if (signal.aborted) throw new AppError('E6003', 'import cancelled by the person');
 }
 
-async function post(deps: IdImportDeps, stage: IdImportStage, path: string, body: object, signal: AbortSignal): Promise<Record<string, unknown>> {
-  checkCancelled(signal);
-  let res: Response;
-  try {
-    res = await deps.fetch(`${deps.baseUrl}${path}`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-      signal,
-    });
-  } catch (err) {
+async function postJson(
+  deps: IdImportDeps,
+  path: string,
+  body: object,
+  signal: AbortSignal,
+  networkCode: 'E6001' | 'E6010',
+  retryDelaysMs: readonly number[] = [],
+): Promise<{status: number; json: Record<string, unknown>}> {
+  let res: Response | null = null;
+  for (let attempt = 0; res === null; attempt++) {
     checkCancelled(signal);
-    throw stageError(stage, `network error: ${err instanceof Error ? err.message : String(err)}`);
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), SERVER_TIMEOUT_MS);
+    const onAbort = () => timeout.abort();
+    signal.addEventListener('abort', onAbort);
+    try {
+      res = await deps.fetch(`${deps.row.serverOrigin}${path}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+        signal: timeout.signal,
+      });
+    } catch (err) {
+      checkCancelled(signal);
+      const name = err instanceof Error ? err.name : 'unknown';
+      // A request that failed before any answer (a dropped connection, the
+      // timeout) is sent again, a limited number of times.
+      if (attempt >= retryDelaysMs.length) {
+        throw new AppError(networkCode, `${path}: network error (${name}, ${attempt + 1} tries)`);
+      }
+      deps.log(`${path}: network error (${name}), trying again`);
+      await deps.sleep(retryDelaysMs[attempt]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
   }
-  if (!res.ok) throw stageError(stage, `HTTP ${res.status}`);
   let json: unknown;
   try {
     json = await res.json();
   } catch {
-    throw stageError(stage, 'the answer is not JSON');
+    json = null;
   }
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
-    throw stageError(stage, 'the answer is not a JSON object');
-  }
-  return json as Record<string, unknown>;
+  return {status: res.status, json: json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : {}};
 }
 
-function requireSuccess(stage: IdImportStage, env: Envelope, provider?: string): void {
-  if (env.oacxCode === 'OACX_SUCCESS') return;
-  const message = typeof env.clientMessage === 'string' ? env.clientMessage : 'no message';
-  if (stage === 'app/request') {
-    // the relay refused this card type (e.g. OACX_NO_PARAM_PROVIDER, OACX_SERVER_ERROR).
-    // Not a network failure: the person is told which card and the relay's reason.
-    throw new AppError('E6008', `mobile ID request refused (${String(provider)}): code=${String(env.oacxCode)} (${message})`);
-  }
-  throw stageError(stage, `code=${String(env.oacxCode)} (${message})`);
+interface ServerSession {
+  trxcode: string;
+  nonce: string;
+  m200: string;
 }
 
-function requireString(stage: IdImportStage, obj: Record<string, unknown>, key: string): string {
-  const v = obj[key];
-  if (typeof v !== 'string' || v.length === 0) throw stageError(stage, `the answer has no ${key}`);
-  return v;
+/** The server's answers when it requires app attestation and the session carried none, or one it refused. */
+const ATTESTATION_REFUSALS = new Set(['attestation_required', 'attestation_failed']);
+
+async function postSession(deps: IdImportDeps, svcCode: string, publicKeySpki: Uint8Array, signal: AbortSignal) {
+  const post: SpPost = (path, body) => postJson(deps, path, body, signal, 'E6001');
+  const attestation: SessionAttestation | null = await deps.attestation.forSession({publicKeySpki, svcCode, post, signal});
+  const body: Record<string, unknown> = {svcCode, publicKey: encodeBase64(publicKeySpki)};
+  if (attestation !== null) body.attestation = attestation;
+  const res = await postJson(deps, '/sp/v1/sessions', body, signal, 'E6001');
+  return {...res, attested: attestation !== null};
 }
 
-/** Runs stages 1-5 and returns the parsed `data` object from `trans/token`. */
-export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Promise<Record<string, unknown>> {
-  const {provider, signal} = opts;
-
-  deps.log(`mobile ID 1/5 trans (provider ${provider})`);
-  const trans = await post(deps, 'trans', '/oacx/api/v1.0/trans', {}, signal);
-  requireSuccess('trans', trans);
-  const txId = requireString('trans', trans, 'txId');
-  const transToken = requireString('trans', trans, 'token');
-
-  deps.log('mobile ID 2/5 authen/app/request');
-  const appReq = await post(
-    deps,
-    'app/request',
-    '/oacx/api/v1.0/authen/app/request',
-    {provider, token: transToken, txId, contentInfo: {signType: 'ENT_MID'}, ci: true, telno: true},
-    signal,
-  );
-  requireSuccess('app/request', appReq, provider);
-  const appToken = requireString('app/request', appReq, 'token');
-  const cxId = requireString('app/request', appReq, 'cxId');
-  const data = appReq.data;
-  const links = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-  const linkField = deps.platform === 'ios' ? 'iosLink' : 'androidLink';
-  const link = links[linkField];
-  if (typeof link !== 'string' || link.length === 0) {
-    throw new AppError('E6004', `no ${linkField} for ${deps.platform}`);
+/** Starts the session and checks the signed request carries exactly our key and the nonce the server named. */
+async function startSession(deps: IdImportDeps, svcCode: string, publicKeySpki: Uint8Array, signal: AbortSignal): Promise<ServerSession> {
+  let {status, json, attested} = await postSession(deps, svcCode, publicKeySpki, signal);
+  if (status === 403 && json.reason === 'attestation_failed' && attested) {
+    // A registration the server no longer knows, or a challenge that lapsed: attested afresh, once.
+    deps.log('sessions: the app attestation was refused; attesting once more');
+    await deps.attestation.forgetRegistration();
+    ({status, json, attested} = await postSession(deps, svcCode, publicKeySpki, signal));
   }
-
-  // Only the scheme is logged: the rest of the link carries a transaction token.
-  const scheme = link.split(':')[0];
-  deps.log(`mobile ID 3/5 opening the mobile ID app (${linkField}, scheme "${scheme}:")`);
-  checkCancelled(signal);
-  if (!(await deps.canOpenURL(link))) {
-    throw new AppError('E6004', `nothing on this phone opens "${scheme}:" links (is 모바일 신분증 installed and the scheme declared?)`);
+  if (status === 403 && typeof json.reason === 'string' && ATTESTATION_REFUSALS.has(json.reason)) {
+    throw new AppError('E6011', `sessions: HTTP 403 (${json.reason}, attestation ${attested ? 'sent' : 'not sent'})`);
   }
+  if (status === 400 || status === 404 || status === 429) {
+    throw new AppError('E6008', `sessions: HTTP ${status} (${String(json.reason)})`);
+  }
+  if (status !== 201) throw new AppError('E6001', `sessions: HTTP ${status} (${String(json.reason)})`);
+  const {trxcode, nonce, m200} = json;
+  if (typeof trxcode !== 'string' || !TRXCODE_RE.test(trxcode)) throw new AppError('E6001', 'sessions: no transaction code');
+  if (typeof nonce !== 'string' || !NONCE_RE.test(nonce)) throw new AppError('E6001', 'sessions: no nonce');
+  if (typeof m200 !== 'string') throw new AppError('E6001', 'sessions: no request');
+
+  const decoded = decodeBase64UrlLoose(m200);
+  const text = decoded === null ? null : utf8Decode(decoded);
+  let message: Record<string, unknown> | null = null;
   try {
-    await deps.openURL(link);
-  } catch (err) {
-    throw new AppError('E6004', `opening "${scheme}:" failed: ${err instanceof Error ? err.message : String(err)}`);
+    message = text === null ? null : (JSON.parse(text) as Record<string, unknown>);
+  } catch {
+    message = null;
   }
+  if (!message || message.cmd !== '200' || message.mode !== 'indirect' || message.trxcode !== trxcode || typeof message.profile !== 'string') {
+    throw new AppError('E6001', 'sessions: the request is not an indirect request for this transaction');
+  }
+  const profileBytes = decodeBase64UrlLoose(message.profile);
+  const profileText = profileBytes === null ? null : utf8Decode(profileBytes);
+  let profile: {profile?: {publicKey?: unknown; nonce?: unknown; svcCode?: unknown}} | null = null;
+  try {
+    profile = profileText === null ? null : JSON.parse(profileText);
+  } catch {
+    profile = null;
+  }
+  const signedKey = typeof profile?.profile?.publicKey === 'string' ? decodeBase58(profile.profile.publicKey) : null;
+  if (signedKey === null || encodeBase58(signedKey) !== encodeBase58(publicKeySpki)) {
+    throw new AppError('E6001', 'sessions: the signed request does not carry this phone\'s key');
+  }
+  if (profile?.profile?.nonce !== nonce) throw new AppError('E6001', 'sessions: the signed request carries another nonce');
+  if (profile?.profile?.svcCode !== svcCode) {
+    throw new AppError('E6001', `sessions: the signed request is for service '${String(profile?.profile?.svcCode)}', not '${svcCode}'`);
+  }
+  return {trxcode, nonce, m200};
+}
 
-  deps.log('mobile ID 4/5 polling authen/app/result');
-  const started = deps.now();
-  let resultToken: string | null = null;
-  let polls = 0;
-  while (deps.now() - started < opts.timeoutMs) {
-    checkCancelled(signal);
-    polls++;
-    try {
-      const res = await post(
-        deps,
-        'app/result',
-        '/oacx/api/v1.0/authen/app/result',
-        {provider, token: appToken, txId, cxId},
-        signal,
-      );
-      const verified = typeof res.data === 'object' && res.data !== null && (res.data as Record<string, unknown>).verified === true;
-      if (res.oacxCode === 'OACX_SUCCESS' && verified) {
-        resultToken = requireString('app/result', res, 'token');
-        break;
-      }
-      deps.log(`mobile ID poll ${polls}: oacxCode=${String(res.oacxCode)}`);
-    } catch (err) {
-      if (err instanceof AppError && err.code === 'E6003') throw err;
-      // the relay answers errors while the person is still in the government app.
-      deps.log(`mobile ID poll ${polls}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    await deps.sleep(opts.pollIntervalMs);
-  }
+/** base64 of one RSA-2048 block. */
+const WRAPPED_RE = /^[A-Za-z0-9+/]{342}==$/;
+
+/** Sends only the key block; returns what the server wrapped to this import's key, unwrapped by the native module. */
+async function openKeyBlock(deps: IdImportDeps, trxcode: string, handle: string, keyBlock: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
+  await deps.whenActive(signal);
   checkCancelled(signal);
-  if (resultToken === null) {
-    throw new AppError('E6002', `no verified result after ${opts.timeoutMs} ms (${polls} polls)`);
+  // Sent again after a dropped connection: the server answers the same key block with the same answer.
+  const {status, json} = await postJson(deps, '/sp/v1/key-blocks', {trxcode, keyBlock: encodeBase64(keyBlock)}, signal, 'E6001', NETWORK_RETRY_DELAYS_MS);
+  if (status !== 200) throw new AppError('E6001', `key-blocks: HTTP ${status} (${String(json.reason)})`);
+  const wrapped = typeof json.wrapped === 'string' && WRAPPED_RE.test(json.wrapped) ? decodeBase64(json.wrapped) : null;
+  if (wrapped === null) throw new AppError('E6001', 'key-blocks: malformed answer');
+  try {
+    return await deps.sessionKey.unwrap(handle, wrapped);
+  } catch (err) {
+    throw new AppError('E6001', `key-blocks: the answer did not open with this import's key (${err instanceof Error ? err.message : String(err)})`);
   }
+}
 
-  deps.log('mobile ID 5/5 trans/token');
-  const parsed = await post(deps, 'trans/token', '/oacx/api/v1.0/trans/token', {token: resultToken}, signal);
-  requireSuccess('trans/token', parsed);
-  const parsedData = parsed.data;
-  if (typeof parsedData !== 'object' || parsedData === null || Array.isArray(parsedData)) {
-    throw stageError('trans/token', 'the answer has no data object');
+async function checkCredentials(deps: IdImportDeps, trxcode: string, vcIds: string[], signal: AbortSignal): Promise<void> {
+  const {status, json} = await postJson(deps, '/sp/v1/revocation-checks', {trxcode, vcIds}, signal, 'E6010');
+  if (status !== 200) throw new AppError('E6010', `revocation-checks: HTTP ${status} (${String(json.reason)})`);
+  const vcs = Array.isArray(json.vcs) ? json.vcs : [];
+  if (typeof json.accepted !== 'boolean' || vcs.length !== vcIds.length) throw new AppError('E6010', 'revocation-checks: malformed answer');
+  if (!json.accepted) {
+    const statuses = vcs.map((v) => (v && typeof v === 'object' ? String((v as Record<string, unknown>).status) : '?'));
+    throw new AppError('E6009', `credential status: ${statuses.join(', ')}`);
   }
-  return parsedData as Record<string, unknown>;
+}
+
+/** Settles with the first of: the answer, the time limit, the person cancelling. Cleans up after whichever wins. */
+function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false;
+    const finish = (settle: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      settle();
+    };
+    const timer = setTimeout(() => finish(() => reject(new AppError('E6002', `no answer from the mobile ID app within ${ms} ms`))), ms);
+    const onAbort = () => finish(() => reject(new AppError('E6003', 'import cancelled by the person')));
+    signal.addEventListener('abort', onAbort);
+    p.then(
+      (v) => finish(() => resolve(v)),
+      (e) => finish(() => reject(e)),
+    );
+  });
+}
+
+export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Promise<StoredCard> {
+  const {signal} = opts;
+  // The service code decides which ID the mobile ID app submits; resolved
+  // before anything is generated, so an unmapped card type sends nothing.
+  const svcCode = serviceCodeFor(deps.row, opts.expected);
+  checkCancelled(signal);
+  const key = await deps.sessionKey.generate();
+  try {
+    deps.log('mobile ID import 1/4: signed request');
+    const session = await startSession(deps, svcCode, key.publicKeySpki, signal);
+
+    deps.log('mobile ID import 2/4: opening the mobile ID app');
+    checkCancelled(signal);
+    const outcome = await withTimeout(deps.idApp.launch(session.m200, signal), opts.timeoutMs, signal);
+    if (outcome.kind === 'cancelled') throw new AppError('E6003', 'cancelled in the mobile ID app');
+    if (outcome.kind === 'unavailable') throw new AppError('E6004', outcome.detail);
+
+    deps.log('mobile ID import 3/4: opening the answer on this phone');
+    const answer = parseIdAppAnswer(outcome.data, outcome.success);
+    if (answer.kind === 'failure') throw failureError(answer);
+    const {presentation, ci} = await openAnswer(answer.message, session, (keyBlock) => openKeyBlock(deps, session.trxcode, key.handle, keyBlock, signal));
+    const {card, vcIds} = cardFromPresentation(presentation, new Date(deps.now()), opts.expected, ci);
+
+    deps.log(`mobile ID import 4/4: status of ${vcIds.length} credential(s)`);
+    await checkCredentials(deps, session.trxcode, vcIds, signal);
+    return card;
+  } finally {
+    try {
+      await deps.sessionKey.discard(key.handle);
+    } catch (err) {
+      // The key is in memory only and dies with the process; a failed discard is logged, not shown.
+      deps.log(`mobile ID import: discarding the session key failed (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
 }

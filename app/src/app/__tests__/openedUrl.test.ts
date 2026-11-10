@@ -1,0 +1,53 @@
+/**
+ * Links the OS opens the app with: the mobile ID app's return link goes to the
+ * waiting import and never reaches the proof-request handler; every other link
+ * is a proof request.
+ */
+import {waitForIdAppReturn} from '../../services/idAppReturn';
+import {handleOpenedUrl} from '../deepLinks';
+
+const mockProofRequest = jest.fn(async (_url: string) => 'shown');
+const mockShowError = jest.fn();
+
+jest.mock('../incoming', () => ({createIncomingHandler: () => (url: string) => mockProofRequest(url)}));
+jest.mock('../deps', () => ({answered: {}, answerFlowDeps: {}}));
+jest.mock('../../services/answerFlow', () => ({decline: jest.fn()}));
+jest.mock('../../services/relayAnswer', () => ({isClaimed: () => false}));
+jest.mock('../../config/buildEnv', () => ({currentEnv: () => ({})}));
+jest.mock('../../state/session', () => ({session: {showError: (code: string, detail: string) => mockShowError(code, detail)}}));
+
+beforeEach(() => {
+  mockProofRequest.mockClear();
+  mockShowError.mockClear();
+});
+
+describe('handleOpenedUrl', () => {
+  it('hands the return link to the waiting import, and never treats it as a proof request', async () => {
+    const waiting = waitForIdAppReturn(new AbortController().signal);
+    await handleOpenedUrl('kproof://verify?success=true&data=abc');
+    await expect(waiting).resolves.toEqual({success: true, data: 'abc'});
+    expect(mockProofRequest).not.toHaveBeenCalled();
+    expect(mockShowError).not.toHaveBeenCalled();
+  });
+
+  it('a return link with no import waiting is E6001, not a proof request', async () => {
+    await handleOpenedUrl('kproof://verify?success=true');
+    expect(mockShowError).toHaveBeenCalledWith('E6001', expect.stringContaining('no import was waiting'));
+    expect(mockProofRequest).not.toHaveBeenCalled();
+  });
+
+  it('a malformed return link rejects the waiting import, and is not a proof request', async () => {
+    const waiting = waitForIdAppReturn(new AbortController().signal);
+    await handleOpenedUrl('kproof://verify?success=maybe');
+    await expect(waiting).rejects.toThrow("success='maybe'");
+    expect(mockProofRequest).not.toHaveBeenCalled();
+  });
+
+  it('every other link goes to the proof-request handler unchanged', async () => {
+    for (const url of ['kproof://proof-request?data=x', 'kproof://verifyx', 'https://example.com/verify', '']) {
+      await handleOpenedUrl(url);
+    }
+    expect(mockProofRequest.mock.calls.map((c) => c[0])).toEqual(['kproof://proof-request?data=x', 'kproof://verifyx', 'https://example.com/verify', '']);
+    expect(mockShowError).not.toHaveBeenCalled();
+  });
+});

@@ -3,10 +3,12 @@ import {ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View} from 
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation} from '@react-navigation/native';
 import {useTranslation} from 'react-i18next';
-import {CARD_ORDER, REQUEST_PROVIDER, type CardTypeKey} from '../config/cardTypes';
+import type {CardTypeKey} from '../config/cardTypes';
+import {currentEnv} from '../config/buildEnv';
+import {importableCards} from '../config/env';
 import {idImportDeps} from '../app/deps';
 import {toAppError} from '../errors';
-import {CardMismatchError, cardFromAnswer} from '../services/importCard';
+import {CardMismatchError} from '../services/importCard';
 import {keychain} from '../services/keychainAdapter';
 import {runIdImport} from '../services/idImport';
 import {withCard, writeVault} from '../services/vault';
@@ -16,7 +18,6 @@ import {cardColor, cardName} from '../ui/describe';
 import {colors} from '../ui/theme';
 
 export const IMPORT_TIMEOUT_MS = 180_000;
-export const IMPORT_POLL_MS = 3_000;
 
 export function AddIdScreen() {
   const {t} = useTranslation();
@@ -25,6 +26,8 @@ export function AddIdScreen() {
   const [running, setRunning] = useState(false);
   const [choice, setChoice] = useState<CardTypeKey | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // Only card types this environment has a service code for are offered.
+  const offered = importableCards(currentEnv().idImport);
 
   const start = async () => {
     if (choice === null) return;
@@ -33,13 +36,11 @@ export function AddIdScreen() {
     abort.current = controller;
     setRunning(true);
     try {
-      const data = await runIdImport(idImportDeps(), {
-        provider: REQUEST_PROVIDER,
+      const card = await runIdImport(idImportDeps(), {
+        expected: requested,
         signal: controller.signal,
         timeoutMs: IMPORT_TIMEOUT_MS,
-        pollIntervalMs: IMPORT_POLL_MS,
       });
-      const card = cardFromAnswer(data, new Date(), requested);
       // The person may have been away long enough for the app to lock; the
       // card is written only into the vault they unlock again.
       const current = await session.whenUnlocked();
@@ -77,7 +78,7 @@ export function AddIdScreen() {
         <Txt weight="bold" size={13} color={colors.muted}>
           {t('addId.pick')}
         </Txt>
-        {CARD_ORDER.map((key) => {
+        {offered.map((key) => {
           const selected = choice === key;
           const has = vault?.cards.some((c) => c.type === key) === true;
           const note = has ? t('addId.already') : t('addId.sourceApp');

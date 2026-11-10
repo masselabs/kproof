@@ -1,11 +1,13 @@
+import type {RequestInputs} from '../request';
 import {keccak_256} from '@noble/hashes/sha3';
 import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
 import {canProve, birthYear} from '../predicates';
 import {firstAddressToken} from '../regions';
 
+const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
 const card: CardSecrets = {
-  ci: 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEFG=',
+  ciSlot: utf8Encode(CI),
   name: '홍길동',
   birth: '20070315',
   telno: '01012345678',
@@ -29,18 +31,18 @@ describe('circuit inputs', () => {
     expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 440});
   });
 
-  test('nullifier = keccak(keccak(ci padded to 88) || keccak(scope))', () => {
-    const p = nullifierParts(card.ci, 'demo.koreanproof.com');
+  test('nullifier = keccak(keccak(ci slot, 88 bytes) || keccak(scope))', () => {
+    const p = nullifierParts(card.ciSlot, 'demo.koreanproof.com');
     const ci = new Uint8Array(88);
-    ci.set(utf8Encode(card.ci));
+    ci.set(utf8Encode(CI));
     const expected = keccak_256(Uint8Array.from([...keccak_256(ci), ...keccak_256(utf8Encode('demo.koreanproof.com'))]));
     expect(toHex(p.nullifier)).toBe(toHex(expected));
-    expect(toHex(nullifierParts(card.ci, 'other').nullifier)).not.toBe(toHex(expected));
+    expect(toHex(nullifierParts(card.ciSlot, 'other').nullifier)).not.toBe(toHex(expected));
   });
 
   test('field order per circuit', () => {
     const age = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 19}, 2026);
-    const base = nullifierParts(card.ci, 's');
+    const base = nullifierParts(card.ciSlot, 's');
     expect(toBytes(age.slice(0, 32))).toEqual(base.scope);
     expect(toBytes(age.slice(32, 64))).toEqual(base.nullifier);
     expect(age.slice(64, 66)).toEqual(['19', '2026']);
@@ -60,7 +62,9 @@ describe('circuit inputs', () => {
   });
 
   test('oversized fields and a missing address are refused', () => {
-    expect(() => buildCircuitInputs({...card, ci: 'x'.repeat(89)}, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1}, 2026)).toThrow(/88/);
+    for (const n of [0, 87, 89, 176]) {
+      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1}, 2026)).toThrow(/88/);
+    }
     const noAddress = {...card, address: undefined};
     expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '경기도'}, 2026)).toThrow(/address/);
   });
@@ -88,5 +92,19 @@ describe('feasibility before proving', () => {
 
   test('ownership needs nothing more', () => {
     expect(canProve(card, {circuitId: 'mdl_kr_ownership', scope: 's'}, 2026).ok).toBe(true);
+  });
+
+  test('a card without a ci slot cannot answer any request, before any other check', () => {
+    const noSlot = {...card, ciSlot: undefined};
+    const requests: RequestInputs[] = [
+      {circuitId: 'mdl_kr_ownership', scope: 's'},
+      {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1},
+      {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '경기도'},
+    ];
+    for (const request of requests) {
+      const f = canProve(noSlot, request, 2026);
+      expect(f.ok).toBe(false);
+      expect(f.ok === false && f.why).toBe('noNullifierSource');
+    }
   });
 });

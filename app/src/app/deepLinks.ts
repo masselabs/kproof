@@ -8,8 +8,14 @@ import {decline} from '../services/answerFlow';
 import {isClaimed} from '../services/relayAnswer';
 import {session} from '../state/session';
 import {answered, answerFlowDeps} from './deps';
+import {deliverIdAppReturn, isIdAppReturn} from '../services/idAppReturn';
 import {createIncomingHandler} from './incoming';
 
+/**
+ * A proof request, from a link, the QR scanner or the in-app request. Never
+ * the mobile ID app's return link (a scanned code cannot be one: the scan gate
+ * accepts proof requests only).
+ */
 export const handleIncomingUrl = createIncomingHandler({
   env: currentEnv,
   answered,
@@ -29,3 +35,23 @@ export const handleIncomingUrl = createIncomingHandler({
   },
   log: (message) => console.log(message),
 });
+
+/**
+ * Every link the OS opens the app with. The mobile ID app returning to an
+ * import (iOS `kproof://verify`) goes to the waiting import and is never read
+ * as a proof request; everything else is a proof request.
+ */
+export async function handleOpenedUrl(url: string): Promise<void> {
+  if (isIdAppReturn(url)) {
+    let delivered = false;
+    try {
+      delivered = deliverIdAppReturn(url);
+    } catch (err) {
+      session.showError('E6001', `return link: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!delivered) session.showError('E6001', 'the mobile ID app returned, but no import was waiting');
+    return;
+  }
+  await handleIncomingUrl(url);
+}

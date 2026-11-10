@@ -119,7 +119,8 @@
   "cannot": {
     "ageBelow": "By the birth year on this ID, you are not {{age}} or older.",
     "noAddress": "This ID has no address, so it can't prove where you live.",
-    "regionDiffers": "The address on this ID is not in {{region}}."
+    "regionDiffers": "The address on this ID is not in {{region}}.",
+    "noNullifierSource": "Bring this ID in again to prove with it."
   },
   "proving": {
     "title": "Creating your proof",
@@ -171,8 +172,8 @@
     "title": "Bring your mobile ID\ninto KProof",
     "intro": "KProof receives your ID details once from the mobile ID app and keeps them encrypted on this phone only.",
     "pick": "Choose the ID to bring in",
-    "representative": "The mobile ID app sends whichever ID is set as your primary ID. Set the ID you choose here as primary in that app, then bring it in.",
-    "mismatch": "You chose the {{chose}}, but the mobile ID app sent the {{received}}. Make the {{chose}} your primary ID in the mobile ID app, then try again. ({{detail}})",
+    "representative": "The mobile ID app sends the type of ID you choose here. That ID needs to be in the app.",
+    "mismatch": "KProof asked for the {{chose}}, but the mobile ID app sent the {{received}}. ({{detail}})",
     "sourceApp": "Mobile ID app",
     "already": "Added · bringing it in again replaces it",
     "steps": [
@@ -291,6 +292,7 @@
     "E2002": {"title": "Can't prove this", "body": "The details on this ID can't prove what was asked."},
     "E2003": {"title": "Couldn't prepare the proof circuit", "body": "The circuit files couldn't be downloaded, or they don't match the expected files. Check your connection and try again."},
     "E2004": {"title": "Couldn't create the proof", "body": "Computing the proof on this phone failed."},
+    "E2005": {"title": "Bring your ID in again", "body": "The saved ID details can't be used for a proof. Delete the ID and bring it in again."},
     "E3001": {"title": "Can't reach the server", "body": "Check your connection. Your answer did not reach the service."},
     "E3002": {"title": "The server didn't accept the answer", "body": "The relay server refused this answer."},
     "E3003": {"title": "Server problem", "body": "The relay server returned an error. Your answer may not have reached the service."},
@@ -306,7 +308,10 @@
     "E6004": {"title": "Can't open the mobile ID app", "body": "Check that the mobile ID app is installed on this phone."},
     "E6005": {"title": "Unsupported ID", "body": "KProof doesn't recognize this type of ID."},
     "E6006": {"title": "ID details are incomplete", "body": "The details received are missing required items or are in the wrong format. Nothing was saved."},
-    "E6007": {"title": "A different ID arrived", "body": "Nothing was saved. In the mobile ID app, make the ID you chose your primary ID, then try again. 'Details' shows which ID arrived."},
-    "E6008": {"title": "This ID can't be brought in right now", "body": "The mobile ID request wasn't accepted. Please try again in a moment."}
+    "E6007": {"title": "A different ID arrived", "body": "Nothing was saved. Please try again. 'Details' shows which ID arrived."},
+    "E6008": {"title": "This ID can't be brought in right now", "body": "The mobile ID request wasn't accepted. Please try again in a moment."},
+    "E6009": {"title": "This ID can't be used", "body": "This ID is not in a usable state right now. Nothing was saved."},
+    "E6010": {"title": "Couldn't check the ID's status", "body": "Try bringing it in again in a moment. Nothing was saved."},
+    "E6011": {"title": "Couldn't confirm this app", "body": "KProof couldn't confirm it is the genuine app on this phone, so the ID can't be brought in. Try again with KProof installed from its official source. Nothing was saved."}
   }
 }

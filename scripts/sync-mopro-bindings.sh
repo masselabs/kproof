@@ -26,6 +26,9 @@
 #
 # Then rebuilds lib/ with the app's react-native-builder-bob.
 set -eu
+# Node runs below (package.json pin, bob); a stale --require in NODE_OPTIONS
+# kills it with MODULE_NOT_FOUND (see mopro_build.sh).
+unset NODE_OPTIONS
 
 PROJECT_HOME="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${PROJECT_HOME}/mopro/MoproReactNativeBindings"

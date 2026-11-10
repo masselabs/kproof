@@ -15,12 +15,17 @@ from services with a zero-knowledge proof generated on the device.
 
 | Data | Where it goes | When |
 |---|---|---|
-| The ID data (name, birth date, address, CI, phone number) | The mobile ID relay server, which returns the government mobile ID app's submission to the phone | Only while importing an ID ("신분증 추가") |
+| The public half of a key pair made for one import (RSA-2048; the private half stays in the phone's native code and is discarded after the import) | The KProof server, which signs the request the mobile ID app shows | Only while importing an ID ("신분증 추가") |
+| App attestation for that import: on iOS, once per install, the hardware key's attestation and its id, and for each import a signature over a one-time server challenge, the import's public key and the service code; on Android, for each import, the certificate chain of a hardware key made for that import and deleted afterwards (no ID data, no device identifier) | The KProof server, which checks the request comes from the KProof app on a real device | While importing an ID, before the request is signed |
+| The ids of the credentials the mobile ID app returned (no ID data) | The KProof server, which checks whether each one is still valid | Once per import, after the phone has opened the answer |
 | A proof and its public inputs (scope hash, nullifier, the requested threshold or si/do hash) | The callback URL of the request, which must be a KProof relay on the allow-list | When the person approves a request |
 | `generating`, `cancelled`, `error` + an error code | Same callback | While answering a request |
 | Circuit files (download only) | `raw.githubusercontent.com/zkproofport/circuits/<pinned commit>` | First proof per circuit |
 
-Nothing else is sent. The imported ID data is stored in ONE Keychain item
+Nothing else is sent. The ID data itself (name, birth date, and when the ID
+carries them address, resident registration number, CI and photo) comes back from
+the mobile ID app encrypted to the import's key and is opened on the phone; it
+never passes through a server. It is stored in ONE Keychain item
 (Android: Keystore, AES-GCM) whose access control requires biometrics
 (`BIOMETRY_CURRENT_SET`), or the device passcode on a device with no biometrics
 enrolled. Re-enrolling Face ID / fingerprints invalidates the item; the app then
@@ -34,6 +39,15 @@ Prerequisites: Node `>=20.19.4` (`.nvmrc` says 24), Xcode with an iOS
 simulator, Ruby from `.ruby-version` with Bundler (`Gemfile` pins CocoaPods
 1.16.1), and for the prover the toolchain `../scripts/install-mopro-toolchain.sh`
 installs.
+
+`native/kproof-native` holds the app's own native code (the per-import key and
+the mobile ID app launch, app attestation), autolinked through `react-native.config.js`.
+`cd android && ./gradlew :kproof-native:testDebugUnitTest` and
+`native/kproof-native/ios-test/run.sh` test its key code without a device.
+iOS app attestation needs no entitlement: a locally signed build uses the
+development environment and a TestFlight or App Store build uses production
+(documentation of `com.apple.developer.devicecheck.appattest-environment`).
+Android needs 8.0 (API 26) or later.
 
 ```bash
 ../scripts/mopro_build.sh         # builds the prover from ../mopro into app/mopro_bindings
@@ -94,6 +108,25 @@ embedded, no Metro) and is checked for its signature and bundle before
 `devicectl` installs it. First run 2026-10-27: iPhone 16 Pro Max, profile valid
 to 2027-10-27.
 
+## Physical Android phone
+
+```bash
+scripts/build-android-device.sh <adb-serial> staging
+```
+
+Release builds sign with the KProof upload key and never with the debug key:
+`android/app/build.gradle` reads `KPROOF_UPLOAD_STORE_FILE`,
+`KPROOF_UPLOAD_STORE_PASSWORD`, `KPROOF_UPLOAD_KEY_ALIAS` and
+`KPROOF_UPLOAD_KEY_PASSWORD` (Gradle properties or environment variables), and
+a release task without them stops naming what is missing. Debug builds keep the
+debug key. The script reads the key from `$HOME/.kproof/android-signing`
+(`kproof-release.p12`, alias `kproof`, and `password.txt`; a copy is in the
+team's secret store), checks the APK with `apksigner` and installs only when it
+is signed by the upload certificate, SHA-256
+`46490237dab89fa9e7247afc2bd2c29d3ed2637d2b9aeb5c7550d10f326f3613`. A phone
+holding a KProof signed with another key refuses the update; removing that app
+deletes its data, so the script leaves that to a person.
+
 ## TestFlight
 
 ```bash
@@ -109,7 +142,9 @@ build App Store Connect has. App Store Connect app: KProof (6827592413).
 ## Environments
 
 `src/config/env.ts` holds one row per environment (`development`, `staging`):
-the relay callback allow-list, the circuits commit, and the mobile ID relay URL. An
+the relay callback allow-list, the circuits commit, and the mobile ID import
+(the KProof server origin, the service code, the mobile ID app's package and
+URL scheme). An
 unknown environment name throws. The build's environment is set in
 `src/config/buildEnv.ts`.
 
@@ -140,21 +175,62 @@ Deep link (`kproof://proof-request?data=<base64url JSON>`), parsed by
 | `returnScheme` not a bare custom scheme (`https://`, `bank://pay?x`) | refused, E1005 | `request.test.ts` "returnScheme rules" |
 | Same `requestId` already answered on this phone | not shown again, not re-answered, E1007 | `relayAnswer.test.ts` "a second answer for the same request is not sent", "an answer from an earlier run blocks a new one (persisted)", "answeredStore" |
 
-Mobile ID import (`src/services/idImport.ts`, `src/services/importCard.ts`):
+Mobile ID import (`src/services/idImport.ts`, `src/services/submission.ts`, `src/services/submissionCipher.ts`):
 
 | Case | Expected | Test |
 |---|---|---|
-| Each stage (`trans`, `authen/app/request`, `trans/token`) answers HTTP 5xx, non-JSON, a non-object, a non-success answer code (`trans`, `trans/token`), a missing field, or the network fails | stops with E6001 naming the stage | `idImport.test.ts` "each stage failure names the stage" |
-| `authen/app/request` answers a non-success code | E6008 naming the requested code and the relay's own code and message | `idImport.test.ts` "the relay refusing the request is its own error" |
-| Poll never reports success | E6002 after the timeout (fake clock) | `idImport.test.ts` "poll times out" |
-| Person cancels (taps 취소 in KProof, or returns from the government app without submitting) | polling stops, E6003, nothing stored | `idImport.test.ts` "cancel stops polling" |
-| Poll answers errors while the person is still in the government app | keeps polling | `idImport.test.ts` "keeps polling through errors" |
-| No `iosLink` / `androidLink`; government app not installed (`canOpenURL` false) | E6004 naming the scheme only | `idImport.test.ts` "missing or unopenable deep link" |
-| Unknown provider code (`comxx_v1.5`, `__proto__`) | refused before any network call, E6005 | `importCard.test.ts` "unknown provider" |
-| Returned data missing `ci`, `name`, `birth` (per card type); `birth` not a real YYYYMMDD date; `ci` over 88 bytes; name over 64 bytes; address over 256 bytes | E6006 naming the field, nothing stored | `importCard.test.ts` "required fields per card type" |
-| The government app returns another card than the one the person chose (its representative card) | refused, nothing stored, E6007 tells the person to make the chosen card their representative card | `importCard.test.ts` "a different card than the one chosen is refused, naming both" |
-| Returned `provider` missing or unknown | E6005 naming the value, nothing stored | `importCard.test.ts` "a card the relay does not name, or names unknown" |
-| Resident registration number (`ihidnum`) and other unused fields in the answer | not stored | `importCard.test.ts` "stores only the allow-listed fields" |
+| Happy path | only `{svcCode, publicKey}` and then `{trxcode, vcIds}` reach the server; the card holds name, birth, address, registration number, photo and `ciSource: name_birth_rrn`; no ci; the key is discarded; no personal value in a log line | `idImport.test.ts` "sends only the public key and the credential ids ..." |
+| The answer as JSON or as URL-safe base64 of JSON | both open | `idImport.test.ts` "accepts the answer as URL-safe base64 ..." |
+| The signed request carries another key or another nonce than the server named | refused before the mobile ID app opens, E6001 | `idImport.test.ts` "a signed request carrying another key ...", "... another nonce" |
+| The server refuses (400 / 429) or fails (5xx, network) | E6008 / E6001, key discarded | `idImport.test.ts` "session failure ..." |
+| The person cancels in the mobile ID app or in KProof; no answer within the limit | E6003 / E6002, key discarded | `idImport.test.ts` "outcome ...", "no answer within the time limit ..." |
+| No mobile ID app; an unknown activity result | E6004 naming it | `idImport.test.ts` "outcome ...", `idAppReturn.test.ts` "Android activity result" |
+| The mobile ID app reports a failure (its codes 20901, 90001, 20301, ...) | mapped to E6003 / E6009 / E6004, an unknown code named | `idImport.test.ts` "outcome ...", "an unknown failure code is named" |
+| The answer is for another transaction or nonce, uses another scheme (keyType 2, encryptType 1, presentType 2), is damaged, or names another holder | E6001 naming the reason, nothing sent | `idImport.test.ts` "an answer for ... is refused" |
+| The holder's signed nonce does not contain the request's nonce | E6001 | `idImport.test.ts` "a holder signature over another nonce is refused" |
+| Ciphertext from the verifier library's own encryptor (empty, 1, 15, 16, 17 bytes, UTF-8, photo-sized) | opens byte for byte | `submissionCipher.test.ts` (vectors; `kproof-dev/scripts/check-submission-cipher.sh` regenerates them) |
+| Malformed ciphertext, other key block sizes, a seed of the wrong length | E6001 before the key module is asked | `submissionCipher.test.ts` "what is refused ..." |
+| A revoked, paused or unknown credential; a status check that cannot complete | E6009 / E6010, nothing stored | `idImport.test.ts` "a revoked or paused credential ...", "a status check that cannot be completed ..." |
+| Another card than the one chosen | E6007 naming both, status not checked | `idImport.test.ts` "another card than the one chosen ..." |
+| Unknown credential type (`passportcert`, `__proto__`, empty, upper case) | E6005 naming it | `idImport.test.ts` "credential type ... is refused by name" |
+| Missing or blank name / birth; impossible dates; name over 64 bytes; address over 256 bytes; registration number not 13 digits | E6006 naming the field; 64 / 256 bytes kept | `idImport.test.ts` "... is E6006", "boundaries ..." |
+| No identity credential, two of them, conflicting address updates, 9 credentials, a repeated id, two holders | E6006 | `idImport.test.ts` "structure: ..." |
+| An address-update credential | replaces the printed address; every credential id is checked | `idImport.test.ts` "an address-update credential ..." |
+| Korean, emoji, markup- or SQL-shaped names | kept as data | `idImport.test.ts` "a card with no address ...", "text that looks like markup or SQL is kept as data" |
+| iOS return link: success true/false, `result` instead of `success`, `+` and escapes in `data`, repeated or broken parameters, nobody waiting, a newer import replacing an older wait | parsed, refused or reported as listed | `idAppReturn.test.ts` |
+| A card with no recorded ci-input material, an unknown one (`__proto__`, `toString`, `name_birth`), or one its fields no longer select (recorded CI but a registration number is stored; recorded registration number but none stored; a registration number for another birth date) | not proven, nothing sent, E2005 (import again); no field value in the detail | `answerFlow.test.ts` "a card whose ci-slot material is missing, unknown or no longer selected ...", `ciSlot.test.ts` "a stored card" |
+| A CI card answering a request | the CI's 88 bytes are the circuit's `ci` input | `answerFlow.test.ts` "a CI card proves with the CI itself in the ci input" |
+| App attestation: the bound value `SHA-256(challenge ‖ SHA-256(public key DER) ‖ UTF-8(svcCode))`; 0 / 1 / 31 / 33 / 64-byte challenges; Korean, emoji, `%_\\` and markup-shaped service codes | byte for byte with node and with vectors computed in Python; anything but 32 bytes refused | `appAttestation.test.ts` "the bound value" |
+| iOS: first import, later imports, another server origin | registers once (attestKey over SHA-256 of its own challenge), then one assertion per import; another origin registers again | `appAttestation.test.ts` "first import ...", "later imports ...", "a registration belongs to one server ..." |
+| iOS: unsupported device or simulator, key generation failing, attestKey failing, the attestation service unreachable, a registration refused (400, 403, 500, another key id) or unreachable, a challenge that cannot be had or is malformed (31 / 33 bytes, empty, whitespace, null, number, URL-safe alphabet, markup) | no attestation, a reason code logged, the import goes on; an unreachable attestation service keeps the key for the next import, everything else drops it | `appAttestation.test.ts` "an unsupported device ...", "attestKey failing ...", "... unreachable ...", "a registration the server does not accept ...", "a challenge that cannot be had ..." |
+| iOS: the stored key gone from the device (invalid key), and again after registering a new one; an unreadable stored record (`{`, `null`, `__proto__`, missing fields); storage failing | registered again once, never a third time; replaced; no attestation | `appAttestation.test.ts` "a stored key the device lost ...", "... (no loop)", "an unreadable stored record ...", "storage that fails ..." |
+| Android: the chain from the native key | made with the bound value, passed through unchanged, leaf first; 2 and 10 certificates sent; 0, 1, 11, empty, non-base64, non-string, not an array refused; a native failure or no challenge sends none | `appAttestation.test.ts` "Android" |
+| Android native key: secure element first, the trusted environment when there is none or it refuses; the key deleted after success, after a generation failure, after a chain failure; a failed delete is a failure; challenge of 0 / 1 / 31 / 33 / 64 bytes | as listed | `native/kproof-native/android/src/test/.../AppIntegrityCoreTest.kt` (Gradle) |
+| The session with and without an attestation; a 403 `attestation_required`; a 403 `attestation_failed` once and twice; another 403 (`forbidden`, none, `__proto__`, `toString`) | sent as produced; sent without one; E6011, no retry; attested afresh once (registration forgotten), then E6011 after exactly two sessions; E6001, no retry. Key discarded every time; no attestation value in a log line | `idImport.test.ts` "app attestation on the session" |
+| An unknown platform (`web`, `__proto__`, `toString`, empty) | an error naming it | `appAttestation.test.ts` "platform" |
+| The native key: RSA-2048 e=65537, OAEP SHA-256 opens and SHA-1 does not, wrong handle, short block, discard | as listed | `native/kproof-native/android/src/test/.../SessionKeyCoreTest.kt` (Gradle), `native/kproof-native/ios-test/run.sh` (macOS) |
+
+The circuits' `ci` input (`src/domain/ciSlot.ts`, see "Importing a mobile ID"):
+
+| Case | Expected | Test |
+|---|---|---|
+| Registration number only; CI only; both; neither | `name_birth_rrn`; the CI; `name_birth_rrn` with the CI ignored and not stored; refused (E6006 at import). There is no name + birth date only material | `ciSlot.test.ts` "which material fills the slot", `idImport.test.ts` "the circuits' ci input ..." (4 cases) |
+| Registration number present but malformed while CI is present | an error, never a step down to the CI | `ciSlot.test.ts` "a present but malformed registration number is an error ..." |
+| Same input, repeated calls; two golden vectors computed outside the app (Python NFC + UTF-8 preimage, foundry `cast keccak`) | identical bytes | `ciSlot.test.ts` "golden vector for ...", "the same input gives the same bytes ..." |
+| Korean name in NFD vs NFC; Latin `e` + combining acute vs `é` | identical bytes | `ciSlot.test.ts` "NFD and NFC spellings ..." |
+| An engine whose `normalize()` returns its input | refused before hashing | `ciSlot.test.ts` "an engine whose normalize() does nothing ..."; the Hermes build in `ios/Pods/hermes-engine` (RN 0.81) composes NFD Hangul, checked with its `hermes` CLI |
+| Korean, emoji, Cyrillic + Han + Hangul, markup / SQL / `%_\` names | accepted as data | `ciSlot.test.ts` "Korean, emoji, mixed scripts ..." |
+| Name of 64 bytes after NFC; 65; 129; an NFD name of 127 bytes that composes to 64 | accepted; refused; refused; accepted, same bytes as NFC | `ciSlot.test.ts` "name length ..." |
+| name / birth / rrn / ci each: absent, `null`, empty, whitespace (incl. U+3000), wrong type | refused naming the field and the case | `ciSlot.test.ts` "missing, empty, whitespace and malformed fields" |
+| Name with newline, tab, C1 control, lone surrogate | refused | same |
+| Registration number of 12 / 14 digits, a dash, a letter, full-width digits | refused | same |
+| Registration number whose first six digits are not the birth date's YYMMDD | refused (E6006 at import) | same, `idImport.test.ts` "a registration number for another birth date ..." |
+| Wrong check digit; century digit not matching the birth year | accepted (not validated: numbers assigned since October 2020 end in random digits, and the format of the test environment's numbers is unknown) | `ciSlot.test.ts` "the check digit is not validated ...", "another century, same YYMMDD" |
+| CI of 87 / 89 characters, no `==`, URL-safe alphabet, whitespace only | refused, E6006 at import even when a registration number decides the material | `ciSlot.test.ts`, `idImport.test.ts` "CI that is not 88 base64 characters ..." |
+| CI after the nonce in the holder's signature: present, with a phone number after `&`, empty before `&`, not hex, odd hex, not UTF-8, the nonce not first | stored (phone number dropped); no CI; E6001 for the malformed ones | `idImport.test.ts` "CI in the signed nonce ...", "a signed nonce with ...", "an empty CI before & ..." |
+| Domain separation | a derived slot starts with 0x01, outside the CI alphabet (0x2B-0x7A); the two materials differ for one person; the label is inside the hash | `ciSlot.test.ts` "domain separation" |
+| No personal value in an error, a log line or a server request | asserted | `ciSlot.test.ts` "an error message never carries a field value", `idImport.test.ts` |
+| The 88-byte input accepted by the circuits themselves | not run here: no script in the repository feeds app-built inputs to `nargo execute`. The circuits take any 88 bytes as `ci` and compute only `keccak(keccak(ci) ‖ scope)`, which `mdlInputs.test.ts` checks byte for byte | — |
 
 Storage and lock (`src/services/vault.ts`, `src/domain/lock.ts`):
 
@@ -208,11 +284,41 @@ manual E2E run on a phone with the mobile ID installed:
 
 ## Importing a mobile ID
 
-The person picks a card type. The import asks for 모바일 신분증
-(`coidentitydocument_v1.5`, the generic mobile-ID code), and the government
-app submits the person's representative card, which the answer names in
-`vcTypeCodeList`. A card of another type than the one chosen is not stored; the
-person is told to make the chosen card their representative card (E6007).
+The person picks a card type and the mobile ID app opens (Android: an activity
+result; iOS: a URL scheme round trip back to `kproof://verify`). The phone
+makes an RSA-2048 key pair for the import in native code
+(`native/kproof-native`); the KProof server signs a request carrying its public
+half; the mobile ID app encrypts its answer to that key; the phone opens it,
+checks it answers this request, and builds the card from the credential inside.
+The credential type decides the card (`CREDENTIAL_TYPES` in
+`src/services/submission.ts`); a card of another type than the one chosen is
+not stored, and the person is told to make the chosen card their
+representative card (E6007). The server then checks each credential's status
+by its id. The key pair is discarded whatever the outcome.
+
+### The circuits' `ci` input
+
+Every circuit derives its one-per-person value from a private 88-byte input
+named `ci`: `nullifier = keccak(keccak(ci) ‖ keccak(scope))`. The import decides
+what fills it, with one rule in every environment (`src/domain/ciSlot.ts`):
+
+1. The card carries a resident registration number: a hash of name, birth date
+   and the number (`name_birth_rrn`).
+2. Otherwise the card carries CI: the CI itself (`ci`).
+3. Neither: the card is not stored (E6006).
+
+The material is recorded on the card (`ciSource`); CI is stored only when it is
+the material. A card whose fields later select another material must be
+imported again before it proves (E2005). Layout:
+
+| Material | 88 bytes |
+|---|---|
+| `ci` | the CI as 88 ASCII bytes (86 base64 characters, then `==`) |
+| `name_birth_rrn` | `0x01` ‖ keccak256(preimage) ‖ 55 zero bytes; preimage = `kproof:ci-slot:name-birth-rrn:v1` ‖ `0x00` ‖ name length (1 byte) ‖ name (Unicode NFC, UTF-8, at most 64 bytes) ‖ birth date (`YYYYMMDD`, 8 ASCII digits) ‖ registration number (13 ASCII digits whose first six are the birth date's `YYMMDD`) |
+
+The first byte separates the materials: every CI byte is in `0x2B`-`0x7A`. CI
+arrives after the request's nonce in the holder's signed nonce, as hex of
+UTF-8 `<ci>[&<phone>]`; the phone number is dropped.
 
 The age proof compares birth year with the current year (연 나이); the UI says
 "N세 이상 (출생 연도 기준)".

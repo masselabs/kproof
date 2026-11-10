@@ -1,0 +1,44 @@
+// KProof native helpers (Android): the per-import RSA key and the mobile ID
+// app launch. Autolinked through react-native.config.js in the app.
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+
+def ext(name) {
+  if (!rootProject.ext.has(name)) throw new GradleException("rootProject.ext.${name} is required (android/build.gradle of the app)")
+  return rootProject.ext.get(name)
+}
+
+android {
+  namespace "com.masselabs.kproof.nativebridge"
+  compileSdkVersion ext("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion ext("minSdkVersion")
+    targetSdkVersion ext("targetSdkVersion")
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+}
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  testImplementation "junit:junit:4.13.2"
+}

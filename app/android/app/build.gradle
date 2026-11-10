@@ -72,6 +72,30 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * Release builds sign with the KProof upload key, never with the debug key.
+ * Each setting is a Gradle property (-P<name>) or an environment variable of
+ * the same name; scripts/build-android-device.sh supplies them. A release task
+ * with any of them missing stops and names what is missing.
+ */
+def UPLOAD_SETTINGS = ['KPROOF_UPLOAD_STORE_FILE', 'KPROOF_UPLOAD_STORE_PASSWORD', 'KPROOF_UPLOAD_KEY_ALIAS', 'KPROOF_UPLOAD_KEY_PASSWORD']
+def upload = UPLOAD_SETTINGS.collectEntries { name ->
+    def v = project.hasProperty(name) ? project.property(name) : System.getenv(name)
+    [(name): (v == null || v.toString().trim().isEmpty()) ? null : v.toString()]
+}
+def uploadMissing = UPLOAD_SETTINGS.findAll { upload[it] == null }
+
+gradle.taskGraph.whenReady { graph ->
+    def releaseTasks = graph.allTasks.findAll { it.project == project && it.name ==~ /(package|assemble|bundle|install|sign)Release.*/ }
+    if (releaseTasks.isEmpty()) return
+    if (!uploadMissing.isEmpty()) {
+        throw new GradleException("A KProof release build signs with the upload key, and these settings are missing: ${uploadMissing.join(', ')}. Pass each as -P<name> or an environment variable (scripts/build-android-device.sh does this).")
+    }
+    if (!file(upload.KPROOF_UPLOAD_STORE_FILE).isFile()) {
+        throw new GradleException("KPROOF_UPLOAD_STORE_FILE names a file that does not exist: ${upload.KPROOF_UPLOAD_STORE_FILE}")
+    }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -92,15 +116,22 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (uploadMissing.isEmpty()) {
+            release {
+                storeFile file(upload.KPROOF_UPLOAD_STORE_FILE)
+                storePassword upload.KPROOF_UPLOAD_STORE_PASSWORD
+                keyAlias upload.KPROOF_UPLOAD_KEY_ALIAS
+                keyPassword upload.KPROOF_UPLOAD_KEY_PASSWORD
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Unset when the upload settings are missing; the check above then stops the build.
+            signingConfig uploadMissing.isEmpty() ? signingConfigs.release : null
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

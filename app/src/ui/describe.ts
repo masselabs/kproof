@@ -21,6 +21,8 @@ export function regionName(region: string): string {
 /** Why this card cannot answer the request, for the request screen. */
 export function cannotText(why: Infeasible, inputs: RequestInputs): string {
   switch (why) {
+    case 'noNullifierSource':
+      return t('cannot.noNullifierSource');
     case 'noAddress':
       return t('cannot.noAddress');
     case 'ageBelow':

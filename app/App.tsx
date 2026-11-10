@@ -7,7 +7,7 @@ import {NavigationContainer, createNavigationContainerRef, DefaultTheme} from '@
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {useTranslation} from 'react-i18next';
-import {handleIncomingUrl} from './src/app/deepLinks';
+import {handleOpenedUrl} from './src/app/deepLinks';
 import {session, useSession} from './src/state/session';
 import type {RootStackParamList, TabParamList} from './src/navigation/types';
 import {ErrorModal} from './src/ui/ErrorModal';
@@ -106,11 +106,11 @@ function useAppLifecycle() {
   useEffect(() => {
     Linking.getInitialURL().then(
       (url) => {
-        if (url) handleIncomingUrl(url);
+        if (url) handleOpenedUrl(url);
       },
       (err) => console.log(`[link] initial URL failed: ${String(err)}`),
     );
-    const sub = Linking.addEventListener('url', ({url}) => handleIncomingUrl(url));
+    const sub = Linking.addEventListener('url', ({url}) => handleOpenedUrl(url));
     return () => sub.remove();
   }, []);
 }

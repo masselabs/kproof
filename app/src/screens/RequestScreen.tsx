@@ -7,6 +7,7 @@ import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {answerFlowDeps, kv} from '../app/deps';
 import {canProve} from '../domain/predicates';
+import {ciSlotForCheck} from '../domain/ciSlot';
 import {decline} from '../services/answerFlow';
 import {outcomeErrorCode} from '../services/relayAnswer';
 import {initialCard, nextCard, readPrefs} from '../state/prefs';
@@ -48,8 +49,8 @@ export function RequestScreen() {
   }, [request?.requestId, imported.join(',')]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   if (!request) return <View style={styles.root} />;
@@ -58,7 +59,7 @@ export function RequestScreen() {
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
   const feasibility = stored === undefined ? null : canProve(
-    {ci: stored.fields.ci, name: stored.fields.name, birth: stored.fields.birth, address: stored.fields.address},
+    {ciSlot: ciSlotForCheck(stored.fields), name: stored.fields.name, birth: stored.fields.birth, address: stored.fields.address},
     request.inputs,
     new Date().getFullYear(),
   );
