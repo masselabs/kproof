@@ -1,0 +1,12 @@
+upstream:   https://github.com/zkmopro/noir-rs
+tag:        v1.0.0-beta.19
+commit:     0e4fdc9fc0cb383fcada7d3864dd2424f137316b
+            (2026-04-16, "Upgrade to noir v1.0.0-beta.19 and adopt official barretenberg-rs (#37)")
+vendored:   2026-11-17, from `git archive` of that commit
+removed:    .github/ (upstream CI)
+ported to:  Noir crates tag v1.0.0 (275d3ab1a5c916c6ea73e8d6b943f685f574500c),
+            barretenberg-rs =6.0.0 (crates.io)
+changes:    PATCHES.md, one entry per changed file
+lockfile:   Cargo.lock is regenerated for the port (used only when this crate is
+            built on its own, e.g. srs_downloader); mopro/Cargo.lock decides what
+            the phone links.

@@ -24,9 +24,12 @@ anyhow = "1.0.99"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.94"
 
-noir_rs = { package = "noir", git = "https://github.com/zkmopro/noir-rs", features = [
+# Vendored noir-rs, ported to Noir v1.0.0 / barretenberg-rs =6.0.0 (zkmopro
+# publishes no tag for that pair). Upstream commit and every change:
+# vendor/noir-rs/MANIFEST and vendor/noir-rs/PATCHES.md.
+noir_rs = { package = "noir", path = "vendor/noir-rs/noir", features = [
     "barretenberg",
-], tag = "v1.0.0-beta.19" }
+] }
     
 
 [build-dependencies]
