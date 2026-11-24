@@ -1,0 +1,16 @@
+{
+  "contract": "RelationsLib",
+  "address": "0xb14ef9b8a493e2193545cc93173e4af02986b25d",
+  "txHash": "0xe8bf52cdcf14c9f1c8dd19ca4e822915583106e26535d632ed5475b822bc1105",
+  "blockNumber": 62890884,
+  "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "bbVersion": "6.0.0",
+  "nargoVersion": "1.0.0",
+  "sourceCommit": "a65c78fdecf6c8b5b3df46a0f70cc9618512855e",
+  "codeHash": "0x91e4ccccff025d5ee202982e4a4fea35e96d2818acdb48f1e59dbff288e3b45c",
+  "codeHashOf": "keccak256 of the runtime code with its own address zeroed and the CBOR metadata removed (scripts/lib/verifier-libraries.sh, library_code_hash)",
+  "deployedFrom": "mdl/kr-ownership/target/MdlKrOwnership.sol",
+  "sourceModified": false
+}

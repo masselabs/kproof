@@ -63,9 +63,10 @@ export function lookupCircuit(id: unknown): { id: CircuitId; layout: CircuitLayo
 
 /**
  * Where each circuit's proofs are checked on chain, per KProof environment.
- * Addresses come from zkproofport/circuits deployment records (circuits commit
- * 35a8df4, Base Sepolia, 2026-10-22); the fixture proofs in `fixtures/` verify
- * against them (circuits `scripts/verify-onchain.sh`, 2026-10-27).
+ * Addresses come from this repository's deployment records
+ * (circuits/deployments/base-sepolia/, bb 6.0.0 verifiers, 2026-11-24); the
+ * fixture proofs in `fixtures/` verify against them (circuits
+ * `scripts/verify-onchain.sh`).
  *
  * There is no production row yet: asking for it throws instead of reusing the
  * staging contracts.
@@ -86,9 +87,9 @@ export const NETWORKS = {
     rpcUrl: 'https://sepolia.base.org',
     relayUrl: 'https://stg-api.koreanproof.com',
     verifiers: {
-      mdl_kr_ownership: '0x49c03b925583aa8528bbfba5a1a4e1f9b157c95a',
-      mdl_kr_age: '0x45d4850a9b197ceba185b5069fb13ce0be1dc6d6',
-      mdl_kr_region: '0x044116df792eb424c9648df2deeda97afa617ac0',
+      mdl_kr_ownership: '0x8bd420f52091658d2c78159bccd417217a910ded',
+      mdl_kr_age: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048',
+      mdl_kr_region: '0x5508e6abaedd20f4b2c13ff7048f1c41003034a0',
     },
   },
 } as const satisfies Record<string, Network>;

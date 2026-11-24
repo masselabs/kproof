@@ -1,0 +1,28 @@
+{
+  "circuit": "mdl_kr_age",
+  "contract": "HonkVerifier",
+  "address": "0xe59467436fe9c26cbcb8b9a9a672d3954c040048",
+  "txHash": "0x4215f585ab562ac79a26bc920a1150339788cb740c9def9ee43bfba0d64d5995",
+  "blockNumber": 62890948,
+  "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "bbVersion": "6.0.0",
+  "nargoVersion": "1.0.0",
+  "sourceCommit": "a65c78fdecf6c8b5b3df46a0f70cc9618512855e",
+  "runtimeCodeHash": "0x35f68bacb106e38919617f9d44c2b67dd7e7615b819ad96591cdeac708ebd110",
+  "libraries": {
+    "RelationsLib": {
+      "address": "0xb14ef9b8a493e2193545cc93173e4af02986b25d",
+      "codeHash": "0x91e4ccccff025d5ee202982e4a4fea35e96d2818acdb48f1e59dbff288e3b45c"
+    },
+    "ZKTranscriptLib": {
+      "address": "0x3c82d274fbf3329b5fce346d7e669ce98fa25f33",
+      "codeHash": "0x8a95d4156510e08db99e2410003fb6f3fb8c3411507d8513f34c912c26c6a53e"
+    }
+  },
+  "deployedFrom": "mdl/kr-age/target/MdlKrAge.sol",
+  "sourceSha256": "a9e4b7102e1edd578d90c80756a27a51a06268c981ac112c4b5111add793e7dc",
+  "vkHash": "0x099dbdc2acd407c02c86ecc33ac8edfbb27c1efaaa03a6e4dcd2d77896f3e45f",
+  "sourceModified": false
+}
