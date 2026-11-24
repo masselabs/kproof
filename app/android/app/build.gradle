@@ -1,3 +1,6 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
@@ -104,6 +107,45 @@ android {
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+/**
+ * The circuit files ship inside the app (app/src/config/circuits.ts): this copies
+ * them from the repository's circuits/ into generated assets under circuits/, and
+ * fails the build when one is missing or its sha256 differs from
+ * app/src/config/circuitFiles.json. The copying and checking is
+ * app/scripts/stage-circuit-files.js, the same script the iOS build phase runs.
+ * It runs on every build; the script skips files already staged with the right digest.
+ */
+abstract class StageCircuitFilesTask extends DefaultTask {
+    @Inject abstract ExecOperations getExecOperations()
+    @Input abstract ListProperty<String> getNodeCommand()
+    @Internal abstract DirectoryProperty getAppDir()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void stage() {
+        def circuitsDir = new File(outputDir.get().asFile, "circuits")
+        def command = nodeCommand.get() + ["scripts/stage-circuit-files.js", "stage", circuitsDir.path]
+        execOperations.exec { spec ->
+            spec.workingDir(appDir.get().asFile)
+            spec.commandLine(command)
+        }
+    }
+}
+
+def stageCircuitFiles = tasks.register("stageCircuitFiles", StageCircuitFilesTask) {
+    nodeCommand.set(project.extensions.getByName("react").nodeExecutableAndArgs)
+    appDir.set(layout.projectDirectory.dir("../.."))
+    outputs.upToDateWhen { false }
+}
+
+// AGP picks the output directory (build/generated/assets/stageCircuitFiles) and
+// adds it to every variant's assets.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(stageCircuitFiles) { it.outputDir }
     }
 }
 

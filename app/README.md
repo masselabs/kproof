@@ -8,8 +8,8 @@ from services with a zero-knowledge proof generated on the device.
 
 - No wallet, no account, no server-side proving.
 - Bundle id `com.masselabs.kproof`, display name `KProof`, URL scheme `kproof`.
-- Circuits: `mdl_kr_ownership`, `mdl_kr_age`, `mdl_kr_region`, pinned to one
-  commit of `zkproofport/circuits` (see "Circuits" below).
+- Circuits: `mdl_kr_ownership`, `mdl_kr_age`, `mdl_kr_region`. Their files
+  ship inside the app (see "Circuits" below).
 
 ## What leaves the phone
 
@@ -18,7 +18,6 @@ from services with a zero-knowledge proof generated on the device.
 | The ID data (name, birth date, address, CI, phone number) | The mobile ID relay server, which returns the government mobile ID app's submission to the phone | Only while importing an ID ("신분증 추가") |
 | A proof and its public inputs (scope hash, nullifier, the requested threshold or si/do hash) | The callback URL of the request, which must be a KProof relay on the allow-list | When the person approves a request |
 | `generating`, `cancelled`, `error` + an error code | Same callback | While answering a request |
-| Circuit files (download only) | `raw.githubusercontent.com/zkproofport/circuits/<pinned commit>` | First proof per circuit |
 
 Nothing else is sent. The imported ID data is stored in ONE Keychain item
 (Android: Keystore, AES-GCM) whose access control requires biometrics
@@ -62,15 +61,40 @@ hook into `.git/hooks` on the first install.
 
 ### Circuits
 
-`src/config/circuits.ts` names ONE source, `{repo, commit, root}` --
-`masselabs/kproof` at `362c34cc3ae62381e3f90aa1a31cae4527f02da7`, under
-`circuits/` -- and the sha256 of every file the app downloads from it (circuit
-JSON, SRS, verification key), copied from that commit's `SHA256SUMS`. A file
-whose digest differs is deleted and the proof stops; there is no branch, no
-"latest", and no fallback source. The files there are this repository's CI
-build (nargo 1.0.0, bb 6.0.0); the Base Sepolia verifiers the SDK checks
-against were deployed from them (`circuits/deployments/base-sepolia/`), and
-each verifier's bytecode embeds the `vk_hash` of the pinned key.
+The circuit files (circuit JSON, SRS, verification key) ship inside the app;
+the app downloads nothing to prove. `src/config/circuitFiles.json` lists every
+packaged file with its source under this repository's `circuits/` and its
+sha256 (equal to that build's `SHA256SUMS`); `src/config/circuits.ts` reads it.
+The ownership and age circuits use byte-identical SRS files, so the app carries
+that file once: eight files, about 38 MB.
+
+The build copies them from `circuits/mdl/*/target/` with
+`scripts/stage-circuit-files.js`, which refuses to build when a source is
+missing or its sha256 differs from the table (and when the age SRS no longer
+equals the shared one):
+
+- iOS: the "Bundle circuit files" build phase writes them to `circuits/` in the
+  `.app`. `scripts/build-simulator.sh` and `scripts/build-device.sh` check the
+  built `.app` with `node scripts/stage-circuit-files.js verify <app>/circuits`.
+- Android: the Gradle task `stageCircuitFiles` writes them to generated assets
+  under `circuits/` for every variant.
+
+At run time (`src/services/circuitFiles.ts`, `src/services/circuitStorage.ts`)
+every file is hashed against the table before each proof; a file that differs
+stops the proof with E2003 and is never handed to the prover. On iOS the JSON
+and key are read in the bundle; the SRS is copied once to
+`Library/Caches/circuit-files/`, because the prover writes its reference-string
+folder (`bn254-crs/`) next to the first SRS it loads and the bundle is
+read-only. On Android every file is copied once from the assets to
+`files/circuit-files/`. A copy is written under a temporary name, hashed and
+then renamed, so a copy cut short is redone, never used. Files earlier versions
+downloaded to `Documents/circuits/` are deleted at launch.
+
+The files are this repository's CI build (nargo 1.0.0, bb 6.0.0); the Base
+Sepolia verifiers the SDK checks against were deployed from them
+(`circuits/deployments/base-sepolia/`), and each verifier's bytecode embeds the
+`vk_hash` of the pinned key. Settings shows a fingerprint of the packaged file
+set.
 
 ## App icon and launch screen
 
@@ -109,7 +133,7 @@ build App Store Connect has. App Store Connect app: KProof (6827592413).
 ## Environments
 
 `src/config/env.ts` holds one row per environment (`development`, `staging`):
-the relay callback allow-list, the circuits commit, and the mobile ID relay URL. An
+the relay callback allow-list and the mobile ID relay URL. An
 unknown environment name throws. The build's environment is set in
 `src/config/buildEnv.ts`.
 
@@ -174,7 +198,8 @@ Proving and answering (`src/services/answerFlow.ts`, `src/services/relayAnswer.t
 | Case | Expected | Test |
 |---|---|---|
 | Card's birth year makes the age below the threshold; card has no address; address's si/do differs | not proven, nothing sent; the Request screen says why and only decline is possible (E2002) | `mdlInputs.test.ts` "feasibility before proving", `answerFlow.test.ts` "a card that cannot satisfy the request sends nothing (E2002)" |
-| Circuit file digest differs from the pinned one; HTTP error; dropped download; unpinned source | file deleted, E2003 / throws | `circuitFiles.test.ts` |
+| Circuit file missing from the package; digest differs (bundled file or copy); copy cut short; unknown circuit id | E2003 naming the file, never handed to the prover; a cut-short or changed copy is copied again; unknown id throws naming the known ones | `circuitFiles.test.ts`, `circuitStorage.test.ts`, `answerFlow.test.ts` "a circuit file that does not match ..." |
+| Build step given a missing or changed source file | build refused, nothing written | `stageCircuitFiles.test.ts` |
 | Prover throws | `error` + E2004 sent once | `answerFlow.test.ts` "prover failure answers error E2004 exactly once" |
 | Relay answers 409 `already_answered` / `expired` | no retry; E1007 / E1003 shown | `relayAnswer.test.ts` "relay reply ..." (8 cases) |
 | Relay answers other 4xx | no retry; E3002 shown | `relayAnswer.test.ts` |

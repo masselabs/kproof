@@ -7,7 +7,8 @@ import {currentEnv} from '../config/buildEnv';
 import i18n from '../i18n';
 import {createAnsweredStore, type KeyValueStore} from '../services/answeredStore';
 import type {AnswerFlowDeps} from '../services/answerFlow';
-import {fsAdapter} from '../services/fsAdapter';
+import {removeLegacyDownloads} from '../services/circuitFiles';
+import {circuitStorage} from '../services/fsAdapter';
 import {keychain} from '../services/keychainAdapter';
 import {moproAdapter} from '../services/moproAdapter';
 import type {IdImportDeps} from '../services/idImport';
@@ -28,9 +29,8 @@ export const relayDeps: RelayDeps = {fetch: (...a) => fetch(...a), answered, log
 export const answerFlowDeps: AnswerFlowDeps = {
   relay: relayDeps,
   openVault: () => openVault(keychain, {title: i18n.t('lock.proofPrompt'), cancel: i18n.t('lock.cancel')}),
-  fs: fsAdapter,
+  circuitFiles: circuitStorage,
   prover: moproAdapter,
-  circuits: currentEnv().circuits,
   history: kv,
   now: () => new Date(),
   yieldFrame: () =>
@@ -39,6 +39,16 @@ export const answerFlowDeps: AnswerFlowDeps = {
     }),
   log,
 };
+
+/**
+ * Launch-time removal of the circuit files earlier versions downloaded
+ * (services/circuitFiles.ts removeLegacyDownloads). Nothing waits on it and
+ * no proof needs it: a failure only leaves the old files on disk, it is
+ * logged, and the next launch tries again.
+ */
+export function removeOldCircuitDownloads(): void {
+  removeLegacyDownloads(circuitStorage, log).catch((err) => log(`[circuits] removing old downloaded circuit files failed; next launch retries: ${String(err)}`));
+}
 
 function platform(): 'ios' | 'android' {
   switch (Platform.OS) {

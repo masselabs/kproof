@@ -7,8 +7,8 @@ KProof 모바일 앱입니다(React Native 0.81.4, iOS 우선). 모바일 신분
 
 - 지갑, 계정, 서버 쪽 증명 생성이 없습니다.
 - 번들 ID `com.masselabs.kproof`, 표시 이름 `KProof`, URL 스킴 `kproof`.
-- 회로: `mdl_kr_ownership`, `mdl_kr_age`, `mdl_kr_region`. 한 저장소의 한 커밋에
-  고정합니다(아래 "회로").
+- 회로: `mdl_kr_ownership`, `mdl_kr_age`, `mdl_kr_region`. 회로 파일은 앱 안에
+  들어 있습니다(아래 "회로").
 
 ## 휴대폰 밖으로 나가는 것
 
@@ -17,7 +17,6 @@ KProof 모바일 앱입니다(React Native 0.81.4, iOS 우선). 모바일 신분
 | 신분증 정보(이름, 생년월일, 주소, CI, 전화번호) | 모바일 신분증 중계 서버. 정부 모바일 신분증 앱의 제출을 휴대폰으로 돌려줍니다 | 신분증을 가져올 때만("신분증 추가") |
 | 증명과 공개 입력(scope 해시, nullifier, 요청한 나이 기준이나 시·도 해시) | 요청의 callback URL. 허용 목록에 있는 KProof relay여야 합니다 | 사용자가 요청을 승인할 때 |
 | `generating`, `cancelled`, `error`와 오류 코드 | 같은 callback | 요청에 답하는 동안 |
-| 회로 파일(내려받기만) | `raw.githubusercontent.com/masselabs/kproof/<고정 커밋>/circuits/...` | 회로마다 첫 증명 때 |
 
 그 밖에는 아무것도 보내지 않습니다. 가져온 신분증 정보는 Keychain 항목 하나(Android:
 Keystore, AES-GCM)에 저장하고, 이 항목은 생체 인증(`BIOMETRY_CURRENT_SET`)이 있어야
@@ -57,14 +56,36 @@ barretenberg)로 빌드하고 `../scripts/sync-mopro-bindings.sh`가 여기에 �
 
 ### 회로
 
-`src/config/circuits.ts`는 출처를 하나만 둡니다: `{repo, commit, root}` —
-`masselabs/kproof`의 `362c34cc3ae62381e3f90aa1a31cae4527f02da7`, `circuits/` 아래.
-그리고 거기서 내려받는 모든 파일(회로 JSON, SRS, 검증 키)의 sha256을 그 커밋의
-`SHA256SUMS`에서 옮겨 적어 둡니다. 다이제스트가 다른 파일은 지우고 증명을 멈춥니다.
-브랜치, "최신", 대체 출처는 없습니다. 이 파일들은 이 저장소 CI의 빌드 결과물(nargo 1.0.0,
-bb 6.0.0)이고, SDK가 확인하는 Base Sepolia 검증 컨트랙트가 이 파일들로 배포되었습니다
+회로 파일(회로 JSON, SRS, 검증 키)은 앱 안에 들어 있고, 증명하려고 내려받는 것은
+없습니다. `src/config/circuitFiles.json`이 앱에 넣는 파일마다 이 저장소 `circuits/`
+아래의 원본 경로와 sha256(그 빌드의 `SHA256SUMS`와 같은 값)을 적어 두고,
+`src/config/circuits.ts`가 이 표를 읽습니다. ownership과 age 회로의 SRS 파일은
+바이트 단위로 같아서 앱에는 한 번만 넣습니다. 모두 여덟 파일, 약 38 MB입니다.
+
+빌드가 `scripts/stage-circuit-files.js`로 `circuits/mdl/*/target/`에서 복사합니다.
+원본 파일이 없거나 sha256이 표와 다르면(age의 SRS가 공유 SRS와 달라져도) 빌드를
+거부합니다.
+
+- iOS: "Bundle circuit files" 빌드 단계가 `.app` 안 `circuits/`에 씁니다.
+  `scripts/build-simulator.sh`와 `scripts/build-device.sh`는 만든 `.app`을
+  `node scripts/stage-circuit-files.js verify <app>/circuits`로 확인합니다.
+- Android: Gradle 태스크 `stageCircuitFiles`가 모든 빌드 변형의 생성 에셋
+  `circuits/` 아래에 씁니다.
+
+실행 중에는(`src/services/circuitFiles.ts`, `src/services/circuitStorage.ts`) 증명할
+때마다 모든 파일의 sha256을 표와 비교합니다. 다른 파일은 E2003으로 증명을 멈추고
+prover에 넘기지 않습니다. iOS에서는 JSON과 검증 키를 번들에서 바로 읽고, SRS는
+`Library/Caches/circuit-files/`에 한 번 복사합니다. prover가 처음 읽는 SRS 옆에
+reference string 폴더(`bn254-crs/`)를 쓰는데 번들은 읽기 전용이기 때문입니다.
+Android에서는 모든 파일을 에셋에서 `files/circuit-files/`로 한 번 복사합니다. 복사는
+임시 이름으로 쓰고 sha256을 확인한 뒤에 이름을 바꾸므로, 중간에 끊긴 복사는 다시
+하고 쓰지 않습니다. 이전 버전이 `Documents/circuits/`에 내려받은 파일은 앱을 시작할
+때 지웁니다.
+
+이 파일들은 이 저장소 CI의 빌드 결과물(nargo 1.0.0, bb 6.0.0)이고, SDK가 확인하는
+Base Sepolia 검증 컨트랙트가 이 파일들로 배포되었습니다
 (`circuits/deployments/base-sepolia/`). 각 검증 컨트랙트의 바이트코드에 고정된 키의
-`vk_hash`가 들어 있습니다.
+`vk_hash`가 들어 있습니다. 설정 화면에는 앱에 든 회로 파일 묶음의 지문이 나옵니다.
 
 ## 앱 아이콘과 시작 화면
 
@@ -100,7 +121,7 @@ Connect 앱: KProof (6827592413).
 ## 환경
 
 `src/config/env.ts`에 환경(`development`, `staging`)마다 한 행이 있습니다: relay
-callback 허용 목록, 회로 출처, 모바일 신분증 중계 서버 주소. 모르는 환경 이름은 예외를 던집니다. 빌드의
+callback 허용 목록, 모바일 신분증 중계 서버 주소. 모르는 환경 이름은 예외를 던집니다. 빌드의
 환경은 `src/config/buildEnv.ts`에서 정합니다.
 
 ## 예외 상황

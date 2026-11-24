@@ -4,7 +4,8 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
-import {BUILD_ENV, currentEnv} from '../config/buildEnv';
+import {BUILD_ENV} from '../config/buildEnv';
+import {CIRCUIT_SET_FINGERPRINT} from '../config/circuits';
 import {kv} from '../app/deps';
 import {toAppError} from '../errors';
 import {clearHistory} from '../services/history';
@@ -133,7 +134,7 @@ export function SettingsScreen() {
         </Txt>
         <View style={styles.panel}>
           <Row title={t('settings.environment')} right={BUILD_ENV} />
-          <Row title={t('settings.circuits')} right={`${currentEnv().circuits.repo}@${currentEnv().circuits.commit.slice(0, 7)}`} />
+          <Row title={t('settings.circuits')} right={CIRCUIT_SET_FINGERPRINT} />
           <Row title={t('settings.version')} right={pkg.version} last />
         </View>
 

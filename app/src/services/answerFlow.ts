@@ -5,11 +5,10 @@
  */
 import {AppError, toAppError, type ErrorCode} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
-import type {CircuitsSource} from '../config/circuits';
 import type {ProofRequest} from '../domain/request';
 import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
 import {canProve} from '../domain/predicates';
-import {ensureCircuitFiles, type FsPort} from './circuitFiles';
+import {ensureCircuitFiles, type CircuitStorage} from './circuitFiles';
 import {bufferToHex, type ProverPort} from './prover';
 import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerOutcome, type RelayDeps} from './relayAnswer';
 import {addHistory, type HistoryResult} from './history';
@@ -22,9 +21,9 @@ export interface AnswerFlowDeps {
   relay: RelayDeps;
   /** Reads the vault through the OS prompt (proof re-authentication). */
   openVault(): Promise<Vault>;
-  fs: FsPort;
+  /** The circuit files in the app package and their copies (services/circuitFiles.ts). */
+  circuitFiles: CircuitStorage;
   prover: ProverPort;
-  circuits: CircuitsSource;
   history: KeyValueStore;
   now(): Date;
   /** Lets the screen draw before the synchronous prover blocks the JS thread. */
@@ -151,7 +150,7 @@ async function approveOnce(
   let verifyMs: number;
   try {
     onStep('files');
-    const paths = await ensureCircuitFiles(deps.fs, deps.circuits, request.circuitId, deps.log);
+    const paths = await ensureCircuitFiles(deps.circuitFiles, request.circuitId, deps.log);
 
     onStep('inputs');
     let flat: string[];

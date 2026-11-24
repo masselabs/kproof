@@ -4,8 +4,6 @@
  *
  * An unknown environment name throws. There is no default row.
  */
-import {CIRCUITS_SOURCE, type CircuitsSource} from './circuits';
-
 export interface RelayEndpoint {
   /** `https:` everywhere except a developer's local relay. */
   protocol: 'https:' | 'http:';
@@ -22,8 +20,6 @@ export interface EnvRow {
    * (RELAY_CALLBACK_PATH).
    */
   relays: readonly RelayEndpoint[];
-  /** The repository and commit the circuit files are read from (config/circuits.ts). */
-  circuits: CircuitsSource;
   /** Mobile ID relay server the import talks to. */
   idImportBaseUrl: string;
   /**
@@ -43,14 +39,12 @@ export const ENV = {
       {protocol: 'http:', host: 'localhost', port: '8080'},
       {protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''},
     ],
-    circuits: CIRCUITS_SOURCE,
     idImportBaseUrl: 'https://cx.raonsecure.co.kr:18543',
     // The local relay has no demo site of its own.
     demoUrl: null,
   },
   staging: {
     relays: [{protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''}],
-    circuits: CIRCUITS_SOURCE,
     idImportBaseUrl: 'https://cx.raonsecure.co.kr:18543',
     demoUrl: 'https://stg-demo.koreanproof.com',
   },

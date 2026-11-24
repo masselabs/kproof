@@ -72,6 +72,7 @@ case "$SIGNATURE" in
   *) echo "$APP is not signed by team $TEAM_ID:" >&2; echo "$SIGNATURE" >&2; exit 1 ;;
 esac
 [ -f "$APP/main.jsbundle" ] || { echo "$APP has no embedded main.jsbundle" >&2; exit 1; }
+(cd "$APP_DIR" && node scripts/stage-circuit-files.js verify "$APP/circuits") || { echo "$APP does not carry the pinned circuit files" >&2; exit 1; }
 echo "Built $APP ($(du -sh "$APP" | cut -f1)), signed by $TEAM_ID"
 
 xcrun devicectl device install app --device "$UDID" "$APP" > "$LOG_DIR/install.log" 2>&1 || { cat "$LOG_DIR/install.log" >&2; exit 1; }
