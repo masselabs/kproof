@@ -1,16 +1,17 @@
 /**
  * Off-chain verification against REAL proofs (fixtures/, the proofs the
  * on-chain e2e suite verifies on the deployed contracts) with the real
- * verifier module. Keys are served from this repository's circuits/ through
- * an injected fetch, so the test needs no network.
+ * verifier module and the verification keys this package ships. No network.
  */
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CIRCUITS, type CircuitId } from '../circuits';
-import { MAX_PROOF_BYTES, SRS_G2, VK_SOURCE, resetOffChainVerifier, verifyOffChain, vkUrl, type VerifierModule } from '../offchain';
+import { MAX_PROOF_BYTES, SRS_G2, decodeVerificationKey, resetOffChainVerifier, verifyOffChain, type VerifierModule } from '../offchain';
+import { VERIFICATION_KEYS } from '../verificationKeys';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
@@ -27,15 +28,6 @@ function load(id: CircuitId) {
 }
 const keyFile = (id: CircuitId) => readFileSync(join(repo, 'circuits', CIRCUITS[id].dir, 'target', 'vk', 'vk'));
 
-/** Serves each circuit's key from circuits/ at the pinned URL, and 404 for anything else. */
-function keyServer(override?: (id: CircuitId) => Uint8Array) {
-  return vi.fn(async (url: string | URL | Request) => {
-    const id = IDS.find((c) => vkUrl(c) === String(url));
-    if (!id) return new Response('not found', { status: 404 });
-    return new Response(new Uint8Array(override ? override(id) : keyFile(id)));
-  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
-}
-
 const word = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 
 afterEach(() => resetOffChainVerifier());
@@ -43,19 +35,16 @@ afterEach(() => resetOffChainVerifier());
 describe('verifyOffChain with real proofs', () => {
   it.each(IDS)('%s: the real proof verifies against the pinned key', async (id) => {
     const { proof, words } = load(id);
-    const fetchImpl = keyServer();
-    const out = await verifyOffChain(id, proof, words, { fetchImpl });
+    const out = await verifyOffChain(id, proof, words);
     expect(out.valid).toBe(true);
     expect(out.ms).toBeGreaterThanOrEqual(0);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(String(fetchImpl.mock.calls[0]![0])).toBe(`https://raw.githubusercontent.com/masselabs/kproof/${VK_SOURCE.commit}/circuits/${CIRCUITS[id].dir}/target/vk/vk`);
   }, 60_000);
 
   it.each(IDS)('%s: one flipped public input is rejected', async (id) => {
     const { proof, words } = load(id);
     const flipped = [...words];
     flipped[0] = word(BigInt(words[0]!) === 7n ? 8 : 7);
-    expect((await verifyOffChain(id, proof, flipped, { fetchImpl: keyServer() })).valid).toBe(false);
+    expect((await verifyOffChain(id, proof, flipped)).valid).toBe(false);
   }, 60_000);
 
   const flipByte = (proof: string, at: number) => {
@@ -69,31 +58,32 @@ describe('verifyOffChain with real proofs', () => {
   // answer false. A byte in a point's coordinates is refused before that.
   it('a proof with one byte changed does not verify', async () => {
     const { proof, words } = load('mdl_kr_age');
-    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 6911), words, { fetchImpl: keyServer() })).valid).toBe(false);
+    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 6911), words)).valid).toBe(false);
   }, 60_000);
 
   it('a proof the verifier cannot parse is refused with the reason, and the next good proof still verifies', async () => {
     const { proof, words } = load('mdl_kr_age');
-    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 8767), words, { fetchImpl: keyServer() })).rejects.toThrow(/the verifier could not check this proof: .*not on the curve/);
-    expect((await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer() })).valid).toBe(true);
+    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 8767), words)).rejects.toThrow(/the verifier could not check this proof: .*not on the curve/);
+    expect((await verifyOffChain('mdl_kr_age', proof, words)).valid).toBe(true);
   }, 60_000);
 
   it("a proof checked with another circuit's key does not verify", async () => {
     const { proof, words } = load('mdl_kr_age');
     const ownershipWords = [...words, ...Array.from({ length: 31 }, () => word(0))];
-    const out = await verifyOffChain('mdl_kr_ownership', proof, ownershipWords, { fetchImpl: keyServer() }).then((r) => r.valid, () => false);
+    const out = await verifyOffChain('mdl_kr_ownership', proof, ownershipWords).then((r) => r.valid, () => false);
     expect(out).toBe(false);
   }, 60_000);
 
-  it('downloads each key once and loads the verifier once for repeated checks', async () => {
+  it('makes no network request and loads the verifier once for repeated checks', async () => {
     const { proof, words } = load('mdl_kr_age');
-    const fetchImpl = keyServer();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const bb = await import('@aztec-foundation/bb.js');
     const loadVerifier = vi.fn(async () => bb as unknown as VerifierModule);
-    await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl, loadVerifier });
-    await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl, loadVerifier });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect((await verifyOffChain('mdl_kr_age', proof, words, { loadVerifier })).valid).toBe(true);
+    expect((await verifyOffChain('mdl_kr_age', proof, words, { loadVerifier })).valid).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(loadVerifier).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
   }, 60_000);
 });
 
@@ -104,9 +94,8 @@ describe('verifyOffChain refuses what it cannot check', () => {
   });
 
   it.each([undefined, null, '', 'nope', 'coinbase_attestation', '__proto__', 'toString', 'constructor'])('unknown circuit %s throws naming the known ones', async (id) => {
-    const fetchImpl = keyServer();
-    await expect(verifyOffChain(id, proof, words, { fetchImpl, loadVerifier: noLoad })).rejects.toThrow(/Unknown circuit .* Known: mdl_kr_ownership, mdl_kr_age, mdl_kr_region\./);
-    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(verifyOffChain(id, proof, words, { loadVerifier: noLoad })).rejects.toThrow(/Unknown circuit .* Known: mdl_kr_ownership, mdl_kr_age, mdl_kr_region\./);
+    expect(noLoad).not.toHaveBeenCalled();
   });
 
   it.each<[string, unknown, unknown, RegExp]>([
@@ -126,35 +115,32 @@ describe('verifyOffChain refuses what it cannot check', () => {
     ['a number as public input', proof, [1, ...words.slice(1)], /public input 0 is not/],
     ['a non-hex public input', proof, [...words.slice(0, 65), '0x' + 'g'.repeat(64)], /public input 65 is not/],
   ])('%s', async (_name, p, w, message) => {
-    const fetchImpl = keyServer();
-    await expect(verifyOffChain('mdl_kr_age', p, w, { fetchImpl, loadVerifier: noLoad })).rejects.toThrow(message);
-    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(verifyOffChain('mdl_kr_age', p, w, { loadVerifier: noLoad })).rejects.toThrow(message);
     expect(noLoad).not.toHaveBeenCalled();
   });
 
-  it('refuses a key whose digest is not the pinned one, and retries the download next time', async () => {
-    const swapped = keyServer((id) => keyFile(id === 'mdl_kr_age' ? 'mdl_kr_region' : id));
-    await expect(verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: swapped })).rejects.toThrow(
-      new RegExp(`has sha256 ${CIRCUITS.mdl_kr_region.vkSha256}, expected ${CIRCUITS.mdl_kr_age.vkSha256}`),
+  it("refuses a shipped key whose digest is not the pinned one (another circuit's key)", () => {
+    expect(() => decodeVerificationKey('mdl_kr_age', VERIFICATION_KEYS.mdl_kr_region, CIRCUITS.mdl_kr_age.vkSha256)).toThrow(
+      new RegExp(`shipped for mdl_kr_age has sha256 ${CIRCUITS.mdl_kr_region.vkSha256}, expected ${CIRCUITS.mdl_kr_age.vkSha256}`),
     );
-    expect((await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer() })).valid).toBe(true);
-  }, 60_000);
+  });
 
-  it('refuses a key download that fails', async () => {
-    const down = vi.fn(async () => new Response('gone', { status: 503 })) as unknown as typeof fetch;
-    await expect(verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: down })).rejects.toThrow(/could not download the verification key \(HTTP 503\)/);
-    const offline = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof fetch;
-    await expect(verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: offline })).rejects.toThrow(/Failed to fetch/);
+  it('refuses a shipped key with one byte changed', () => {
+    const key = Buffer.from(VERIFICATION_KEYS.mdl_kr_age, 'base64');
+    key[100] = key[100]! ^ 0x01;
+    expect(() => decodeVerificationKey('mdl_kr_age', key.toString('base64'), CIRCUITS.mdl_kr_age.vkSha256)).toThrow(/has sha256 [0-9a-f]{64}, expected/);
+  });
+
+  it.each([undefined, ''])('refuses a missing shipped key (%s)', (encoded) => {
+    expect(() => decodeVerificationKey('mdl_kr_age', encoded, CIRCUITS.mdl_kr_age.vkSha256)).toThrow('no verification key is shipped for mdl_kr_age');
   });
 
   it('reports a verifier that cannot load, and loads it on the next call', async () => {
     const broken = vi.fn(async (): Promise<VerifierModule> => {
       throw new Error('chunk failed');
     });
-    await expect(verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer(), loadVerifier: broken })).rejects.toThrow('could not load the proof verifier: chunk failed');
-    expect((await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer() })).valid).toBe(true);
+    await expect(verifyOffChain('mdl_kr_age', proof, words, { loadVerifier: broken })).rejects.toThrow('could not load the proof verifier: chunk failed');
+    expect((await verifyOffChain('mdl_kr_age', proof, words)).valid).toBe(true);
   }, 60_000);
 
   it('accepts only an explicit true from the verifier', async () => {
@@ -169,7 +155,7 @@ describe('verifyOffChain refuses what it cannot check', () => {
     });
     for (const answer of [1, 'true', {}, undefined]) {
       resetOffChainVerifier();
-      expect((await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer(), loadVerifier: async () => fake(answer) })).valid).toBe(false);
+      expect((await verifyOffChain('mdl_kr_age', proof, words, { loadVerifier: async () => fake(answer) })).valid).toBe(false);
     }
   });
 });
@@ -177,6 +163,16 @@ describe('verifyOffChain refuses what it cannot check', () => {
 describe('the pinned material is what the circuits in this repository use', () => {
   it.each(IDS)("%s: the pinned digest is the sha256 of the circuit's key", (id) => {
     expect(Buffer.from(sha256(keyFile(id))).toString('hex')).toBe(CIRCUITS[id].vkSha256);
+  });
+
+  it.each(IDS)("%s: the shipped key is the circuit's committed key, byte for byte", (id) => {
+    expect(Buffer.from(VERIFICATION_KEYS[id], 'base64').equals(keyFile(id))).toBe(true);
+  });
+
+  it('the shipped keys file is what scripts/write-verification-keys.mjs writes', () => {
+    const run = spawnSync(process.execPath, [join(here, '..', '..', 'scripts', 'write-verification-keys.mjs'), '--check'], { encoding: 'utf8' });
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
   });
 
   it.each(['kr-age/target/MdlKrAge.sol', 'kr-ownership/target/MdlKrOwnership.sol', 'kr-region/target/MdlKrRegion.sol'])('the G2 point is the one %s pairs with', (sol) => {

@@ -31,7 +31,7 @@ async function verifyCheckout(
   if (method === 'onchain') return verifyAnswer(request, answer, { environment: env.environment, fetchImpl });
   let check: CuCheck;
   try {
-    const result = await verifyOffChain(CU_CIRCUIT, answer.proof, answer.publicInputs, { fetchImpl });
+    const result = await verifyOffChain(CU_CIRCUIT, answer.proof, answer.publicInputs);
     check = {
       name: 'off_chain',
       ok: result.valid,
