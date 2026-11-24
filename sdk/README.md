@@ -51,12 +51,12 @@ const { valid, ms } = await verifyOffChain('mdl_kr_age', status.proof, status.pu
 ```
 
 Checks the proof against the circuit's verification key where the caller runs,
-with no chain involved. The key is read from this repository at the commit the
-app downloads circuits from and refused unless its SHA-256 matches the one
-pinned in `CIRCUITS`. The verifier (about 3 MB) loads on the first call only,
+with no chain involved and no download: the circuits' verification keys ship
+in this package, and each is refused unless its SHA-256 matches the one pinned
+in `CIRCUITS`. The verifier (about 3 MB) loads on the first call only,
 so importing the package index never pulls it in. It rejects, naming the
 reason, when the check cannot run: an unknown circuit, a proof or public inputs
-of the wrong shape, a key that cannot be read or does not match.
+of the wrong shape, a key that does not match its pinned digest.
 
 ## Tests
 

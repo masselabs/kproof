@@ -19,9 +19,9 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   ],
   nullifier: '0x' + '12'.repeat(32),
   issuerVerified: false,
-  network: { chainId: 84532, verifier: '0x45d4850a9b197ceba185b5069fb13ce0be1dc6d6' },
+  network: { chainId: 84532, verifier: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048' },
 });
-const CHAIN = { name: 'Base Sepolia', chainId: 84532, verifier: '0x45d4850a9b197ceba185b5069fb13ce0be1dc6d6' };
+const CHAIN = { name: 'Base Sepolia', chainId: 84532, verifier: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048' };
 const checking = { state: 'checking' } as const;
 const v = (offChain: Step<{ valid: boolean; ms: number }>, answer: Step<VerifyOutcome>): Verification => ({ chain: CHAIN, offChain, answer });
 const passed = v({ state: 'done', value: { valid: true, ms: 123 } }, { state: 'done', value: outcome(true) });

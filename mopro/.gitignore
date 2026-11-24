@@ -12,3 +12,7 @@ MoproAndroidBindings/
 
 # Test artifacts
 *.log
+# Mobile ID test vectors, written by scripts/mopro-test-vectors.sh: copies of
+# circuits/mdl/<dir>/target, and *_inputs.json flattened from that circuit's
+# local Prover.toml -- personal data, never committed.
+test-vectors/noir/mdl_*

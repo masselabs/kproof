@@ -134,6 +134,7 @@
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
+				4B1C0F5E2C0A4D7E9A6B3C21 /* Bundle circuit files */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
@@ -229,6 +230,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-KProof/Pods-KProof-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		4B1C0F5E2C0A4D7E9A6B3C21 /* Bundle circuit files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle circuit files";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -e\n# The circuit files ship in the app (app/src/config/circuits.ts). This copies them from the\n# repository's circuits/ into the .app and fails the build when one is missing or its sha256\n# differs from app/src/config/circuitFiles.json.\n# with-environment.sh, sourced without an argument, only sets NODE_BINARY from .xcode.env.\nsource \"$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh\"\ncd \"$SRCROOT/..\"\n\"$NODE_BINARY\" scripts/stage-circuit-files.js stage \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/circuits\"\n";
 			showEnvVarsInLog = 0;
 		};
 		C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */ = {

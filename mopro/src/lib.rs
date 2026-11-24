@@ -29,6 +29,9 @@ circom_stub!();
 // HALO2_TEMPLATE
 halo2_stub!();
 
+#[cfg(test)]
+mod test_support;
+
 // NOIR_TEMPLATE
 // --- Noir Example of using Ultra Honk proving and verifying circuits ---
 
@@ -94,6 +97,9 @@ mod noir_tests {
     #[test]
     #[serial]
     fn test_noir_multiplier2() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_noir_multiplier2")) {
+            return;
+        }
         let srs_path = "./test-vectors/noir/noir_multiplier2.srs".to_string();
         let circuit_path = "./test-vectors/noir/noir_multiplier2.json".to_string();
         let circuit_inputs = vec!["3".to_string(), "5".to_string()];
@@ -129,6 +135,9 @@ mod noir_tests {
     #[test]
     #[serial]
     fn test_noir_multiplier2_with_existing_vk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_noir_multiplier2_with_existing_vk")) {
+            return;
+        }
         let srs_path = "./test-vectors/noir/noir_multiplier2.srs".to_string();
         let circuit_path = "./test-vectors/noir/noir_multiplier2.json".to_string();
         let vk_path = "./test-vectors/noir/noir_multiplier2.vk".to_string();

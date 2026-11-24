@@ -10,7 +10,7 @@
 // reveals only that the holder is at least `age_threshold` years old in
 // `current_year` (and that they pass the nullifier check).
 
-use dep::mdl_kr_common::{
+use mdl_kr_common::{
     verify_nullifier,
     assert_age,
 };

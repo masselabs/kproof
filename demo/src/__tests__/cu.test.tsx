@@ -197,12 +197,7 @@ describe('CU optional proof verification', () => {
   it('uses local verification without an RPC call when off-chain is selected', async () => {
     await receive();
     await click('오프체인 검증하기');
-    expect(external.offchain).toHaveBeenCalledWith(
-      'mdl_kr_age',
-      '0x1234',
-      expect.any(Array),
-      expect.any(Object)
-    );
+    expect(external.offchain).toHaveBeenCalledWith('mdl_kr_age', '0x1234', expect.any(Array));
     expect(fetch).not.toHaveBeenCalled();
     expect(host.textContent).toContain('오프체인 검증 완료 · 이 브라우저');
     expect(host.querySelector('[aria-label="결제 영수증"]')).toBeNull();

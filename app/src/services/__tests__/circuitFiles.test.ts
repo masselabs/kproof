@@ -1,100 +1,322 @@
 import {AppError} from '../../errors';
-import {CIRCUITS_SOURCE, CIRCUIT_IDS, artifactsFor, circuitFileUrl} from '../../config/circuits';
-import {ensureCircuitFiles, type FsPort} from '../circuitFiles';
+import {CIRCUIT_IDS, PACKAGED_CIRCUIT_FILES, artifactsFor} from '../../config/circuits';
+import {
+  checkStorageLayout,
+  ensureCircuitFiles,
+  isWithin,
+  proverCrsDir,
+  removeLegacyDownloads,
+  type CircuitStorage,
+} from '../circuitFiles';
 
-function fakeFs(serve: (url: string) => {status: number; sha: string} | Error) {
-  const files = new Map<string, string>(); // path -> sha
-  const downloads: string[] = [];
-  const fs: FsPort = {
-    documentDir: '/docs',
-    exists: async (p) => files.has(p) || p === '/docs/circuits/masselabs__kproof/' + CIRCUITS_SOURCE.commit,
-    mkdir: async () => undefined,
-    unlink: async (p) => void files.delete(p),
-    sha256: async (p) => files.get(p)!,
-    download: async (url, path) => {
-      downloads.push(url);
-      const r = serve(url);
-      if (r instanceof Error) {
-        files.set(path, 'partial');
-        throw r;
-      }
-      files.set(path, r.sha);
-      return r.status;
-    },
-  };
-  return {fs, files, downloads};
+const BUNDLE = '/var/containers/Bundle/Application/A1/KProof.app/circuits';
+const IOS_COPY = '/var/mobile/Containers/Data/Application/B2/Library/Caches/circuit-files';
+const IOS_LEGACY = '/var/mobile/Containers/Data/Application/B2/Documents/circuits';
+const ANDROID_COPY = '/data/user/0/com.masselabs.kproof/files/circuit-files';
+const ANDROID_LEGACY = '/data/user/0/com.masselabs.kproof/files/circuits';
+
+const pinned = (name: string) => PACKAGED_CIRCUIT_FILES.find((f) => f.name === name)!.sha256;
+
+interface Fake {
+  storage: CircuitStorage;
+  /** path -> content digest (what sha256 answers). */
+  files: Map<string, string>;
+  dirs: Set<string>;
+  /** package file name -> content digest. */
+  pkg: Map<string, string>;
+  copies: string[];
+  hashes: string[];
+  unlinked: string[];
+  /** When set, the next copy of this name writes half a file and then fails (app killed, disk full). */
+  breakCopyOf: {name?: string};
 }
 
-const rightSha = (url: string) => {
-  for (const id of CIRCUIT_IDS) {
-    const a = artifactsFor(CIRCUITS_SOURCE, id);
-    for (const f of [a.json, a.srs, a.vk]) if (url === circuitFileUrl(CIRCUITS_SOURCE, f)) return f.sha256;
-  }
-  throw new Error(`unexpected url ${url}`);
-};
+function fake(platform: 'ios' | 'android'): Fake {
+  const files = new Map<string, string>();
+  const dirs = new Set<string>();
+  const pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]));
+  const copies: string[] = [];
+  const hashes: string[] = [];
+  const unlinked: string[] = [];
+  const breakCopyOf: {name?: string} = {};
+  const root = platform === 'ios' ? BUNDLE : null;
+  if (root) for (const [name, sha] of pkg) files.set(`${root}/${name}`, sha);
+  const storage: CircuitStorage = {
+    fs: {
+      exists: async (p) => files.has(p) || dirs.has(p) || [...files.keys()].some((f) => f.startsWith(`${p}/`)),
+      mkdir: async (p) => void dirs.add(p),
+      unlink: async (p) => {
+        unlinked.push(p);
+        if (!files.has(p) && !dirs.has(p) && ![...files.keys()].some((f) => f.startsWith(`${p}/`))) throw new Error(`no such file ${p}`);
+        files.delete(p);
+        dirs.delete(p);
+        for (const f of [...files.keys()]) if (f.startsWith(`${p}/`)) files.delete(f);
+      },
+      move: async (from, to) => {
+        if (!files.has(from)) throw new Error(`no such file ${from}`);
+        if (files.has(to)) throw new Error(`${to} exists`);
+        files.set(to, files.get(from)!);
+        files.delete(from);
+      },
+      sha256: async (p) => {
+        hashes.push(p);
+        if (!files.has(p)) throw new Error(`no such file ${p}`);
+        return files.get(p)!;
+      },
+    },
+    packaged: {
+      root,
+      exists: async (name) => pkg.has(name),
+      copyTo: async (name, dest) => {
+        if (!pkg.has(name)) throw new Error(`Asset '${name}' could not be opened`);
+        copies.push(name);
+        if (breakCopyOf.name === name) {
+          breakCopyOf.name = undefined;
+          files.set(dest, 'half-written');
+          throw new Error('ENOSPC: no space left on device');
+        }
+        files.set(dest, pkg.get(name)!);
+      },
+    },
+    copyDir: platform === 'ios' ? IOS_COPY : ANDROID_COPY,
+    legacyDirs: [platform === 'ios' ? IOS_LEGACY : ANDROID_LEGACY],
+  };
+  return {storage, files, dirs, pkg, copies, hashes, unlinked, breakCopyOf};
+}
 
-async function codeOf(p: Promise<unknown>): Promise<string> {
+async function failure(p: Promise<unknown>): Promise<AppError> {
   try {
     await p;
   } catch (err) {
-    if (err instanceof AppError) return err.code;
+    if (err instanceof AppError) return err;
     throw err;
   }
   throw new Error('expected failure');
 }
 
-describe('circuit files', () => {
-  test('downloads from the pinned commit and accepts matching digests', async () => {
-    const {fs, downloads} = fakeFs((url) => ({status: 200, sha: rightSha(url)}));
-    const paths = await ensureCircuitFiles(fs, CIRCUITS_SOURCE, 'mdl_kr_age', () => undefined);
-    expect(paths.json).toBe(`/docs/circuits/masselabs__kproof/${CIRCUITS_SOURCE.commit}/mdl_kr_age.json`);
-    expect(downloads).toEqual([
-      `https://raw.githubusercontent.com/masselabs/kproof/${CIRCUITS_SOURCE.commit}/circuits/mdl/kr-age/target/mdl_kr_age.json`,
-      `https://raw.githubusercontent.com/masselabs/kproof/${CIRCUITS_SOURCE.commit}/circuits/mdl/kr-age/target/mdl_kr_age.srs`,
-      `https://raw.githubusercontent.com/masselabs/kproof/${CIRCUITS_SOURCE.commit}/circuits/mdl/kr-age/target/vk/vk`,
+const quiet = () => undefined;
+
+describe('circuit files from the app package', () => {
+  test('iOS: json and vk are read in the bundle, the srs is copied outside it, and every file is hashed', async () => {
+    const f = fake('ios');
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet);
+    expect(paths).toEqual({
+      json: `${BUNDLE}/mdl_kr_age.json`,
+      srs: `${IOS_COPY}/mdl_kr_ownership_age.srs`,
+      vk: `${BUNDLE}/mdl_kr_age.vk`,
+    });
+    expect(f.copies).toEqual(['mdl_kr_ownership_age.srs']);
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(f.hashes).toEqual(expect.arrayContaining([paths.json, paths.vk, `${paths.srs}.partial`]));
+  });
+
+  test('Android: every file is copied out of the assets, under the copy directory', async () => {
+    const f = fake('android');
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet);
+    expect(paths).toEqual({
+      json: `${ANDROID_COPY}/mdl_kr_region.json`,
+      srs: `${ANDROID_COPY}/mdl_kr_region.srs`,
+      vk: `${ANDROID_COPY}/mdl_kr_region.vk`,
+    });
+    expect(f.copies).toEqual(['mdl_kr_region.json', 'mdl_kr_region.srs', 'mdl_kr_region.vk']);
+    expect([...f.files.keys()].filter((p) => p.endsWith('.partial'))).toEqual([]);
+  });
+
+  test.each(['ios', 'android'] as const)('%s: the second use copies nothing and hashes every file again', async (platform) => {
+    const f = fake(platform);
+    const first = await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);
+    f.copies.length = 0;
+    f.hashes.length = 0;
+    const second = await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);
+    expect(second).toEqual(first);
+    expect(f.copies).toEqual([]);
+    expect(f.hashes.sort()).toEqual([first.json, first.srs, first.vk].sort());
+  });
+
+  test('iOS: a file missing from the bundle is E2003 naming the file', async () => {
+    const f = fake('ios');
+    f.files.delete(`${BUNDLE}/mdl_kr_region.json`);
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toBe('circuit file mdl_kr_region.json is not in the app package');
+  });
+
+  test.each(['ios', 'android'] as const)('%s: a reference string missing from the package is E2003 naming the file', async (platform) => {
+    const f = fake(platform);
+    f.pkg.delete('mdl_kr_ownership_age.srs');
+    f.files.delete(`${BUNDLE}/mdl_kr_ownership_age.srs`);
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toBe('circuit file mdl_kr_ownership_age.srs is not in the app package');
+    // Nothing is left under the shared reference string's name; files checked before it may stay (they are correct copies).
+    expect([...f.files.keys()].filter((p) => p.includes('mdl_kr_ownership_age.srs'))).toEqual([]);
+  });
+
+  test('Android: an asset that exists but cannot be opened is E2003 naming the file, and leaves nothing behind', async () => {
+    const f = fake('android');
+    f.storage.packaged.exists = async () => true;
+    f.pkg.delete('mdl_kr_age.vk');
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toMatch(/^mdl_kr_age\.vk: copy into app storage failed: Asset 'mdl_kr_age\.vk' could not be opened$/);
+    expect(f.files.has(`${ANDROID_COPY}/mdl_kr_age.vk.partial`)).toBe(false);
+  });
+
+  test('iOS: a bundled file whose digest differs is refused and never returned', async () => {
+    const f = fake('ios');
+    f.files.set(`${BUNDLE}/mdl_kr_age.vk`, 'f'.repeat(64));
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toBe(`mdl_kr_age.vk: packaged digest ${'f'.repeat(64)} is not the pinned ${pinned('mdl_kr_age.vk')}`);
+  });
+
+  test.each(['ios', 'android'] as const)('%s: a packaged file whose copy has the wrong digest is refused and the copy deleted', async (platform) => {
+    const f = fake(platform);
+    f.pkg.set('mdl_kr_region.srs', '0'.repeat(64));
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toBe(`mdl_kr_region.srs: copied digest ${'0'.repeat(64)} is not the pinned ${pinned('mdl_kr_region.srs')}`);
+    expect(f.files.has(`${f.storage.copyDir}/mdl_kr_region.srs`)).toBe(false);
+    expect(f.files.has(`${f.storage.copyDir}/mdl_kr_region.srs.partial`)).toBe(false);
+  });
+
+  test('Android: a copy cut short fails this proof, leaves no file under the final name, and is redone next time', async () => {
+    const f = fake('android');
+    f.breakCopyOf.name = 'mdl_kr_region.srs';
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet));
+    expect(err.code).toBe('E2003');
+    expect(err.detail).toMatch(/^mdl_kr_region\.srs: copy into app storage failed: ENOSPC/);
+    expect(f.files.has(`${ANDROID_COPY}/mdl_kr_region.srs`)).toBe(false);
+    expect(f.files.has(`${ANDROID_COPY}/mdl_kr_region.srs.partial`)).toBe(false);
+    f.copies.length = 0;
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet);
+    // The json copied before the failure is kept; the srs is redone and the vk, never reached, is copied now.
+    expect(f.copies).toEqual(['mdl_kr_region.srs', 'mdl_kr_region.vk']);
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_region.srs'));
+  });
+
+  test('Android: a partial copy left by a killed app is thrown away and copied again', async () => {
+    const f = fake('android');
+    f.files.set(`${ANDROID_COPY}/mdl_kr_region.json.partial`, 'half-written');
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_region', quiet);
+    expect(f.copies).toContain('mdl_kr_region.json');
+    expect(f.files.get(paths.json)).toBe(pinned('mdl_kr_region.json'));
+    expect(f.files.has(`${paths.json}.partial`)).toBe(false);
+  });
+
+  test.each(['ios', 'android'] as const)('%s: a copy whose digest changed since (truncated) is copied again before use', async (platform) => {
+    const f = fake(platform);
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);
+    f.files.set(paths.srs, 'truncated');
+    f.copies.length = 0;
+    const logs: string[] = [];
+    await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', (m) => logs.push(m));
+    expect(f.copies).toEqual(['mdl_kr_ownership_age.srs']);
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(logs.join('\n')).toMatch(/copy digest truncated is not the pinned/);
+  });
+
+  test.each(['ios', 'android'] as const)('%s: ownership and age share one reference string, copied once even when both ask at once', async (platform) => {
+    const f = fake(platform);
+    const [own, age] = await Promise.all([
+      ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet),
+      ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet),
     ]);
-    // Second call: everything cached and re-verified, nothing downloaded.
-    downloads.length = 0;
-    await ensureCircuitFiles(fs, CIRCUITS_SOURCE, 'mdl_kr_age', () => undefined);
-    expect(downloads).toEqual([]);
+    expect(own.srs).toBe(age.srs);
+    expect(own.json).not.toBe(age.json);
+    expect(own.vk).not.toBe(age.vk);
+    expect(f.copies.filter((n) => n === 'mdl_kr_ownership_age.srs')).toHaveLength(1);
+    expect(artifactsFor('mdl_kr_ownership').srs).toBe(artifactsFor('mdl_kr_age').srs);
+    expect(artifactsFor('mdl_kr_region').srs).not.toBe(artifactsFor('mdl_kr_age').srs);
   });
 
-  test('a digest that differs from the pinned one is deleted and refused', async () => {
-    const {fs, files} = fakeFs(() => ({status: 200, sha: 'f'.repeat(64)}));
-    expect(await codeOf(ensureCircuitFiles(fs, CIRCUITS_SOURCE, 'mdl_kr_region', () => undefined))).toBe('E2003');
-    expect([...files.keys()]).toEqual([]);
+  test('unknown circuit ids throw naming the known ones', async () => {
+    const known = 'Known: mdl_kr_ownership, mdl_kr_age, mdl_kr_region.';
+    for (const bad of ['toString', '__proto__', 'constructor', '', 'mdl-kr-age', 'MDL_KR_AGE', undefined, null, 7]) {
+      expect(() => artifactsFor(bad as never)).toThrow(known);
+      await expect(ensureCircuitFiles(fake('ios').storage, bad as never, quiet)).rejects.toThrow(known);
+    }
   });
 
-  test('a corrupted cached file is downloaded again', async () => {
-    const {fs, files, downloads} = fakeFs((url) => ({status: 200, sha: rightSha(url)}));
-    await ensureCircuitFiles(fs, CIRCUITS_SOURCE, 'mdl_kr_ownership', () => undefined);
-    const json = [...files.keys()].find((p) => p.endsWith('.json'))!;
-    files.set(json, 'truncated');
-    downloads.length = 0;
-    await ensureCircuitFiles(fs, CIRCUITS_SOURCE, 'mdl_kr_ownership', () => undefined);
-    expect(downloads).toHaveLength(1);
+  test('every circuit resolves to files the package holds', () => {
+    const names = new Set(PACKAGED_CIRCUIT_FILES.map((f) => f.name));
+    for (const id of CIRCUIT_IDS) {
+      const a = artifactsFor(id);
+      for (const file of [a.json, a.srs, a.vk]) expect(names.has(file.name)).toBe(true);
+    }
+    // Three circuits, three files each, one reference string shared: eight files.
+    expect(PACKAGED_CIRCUIT_FILES).toHaveLength(8);
+  });
+});
+
+describe("the prover's reference-string folder", () => {
+  test('is mopro default_crs_dir: bn254-crs beside the first .srs', () => {
+    expect(proverCrsDir('/data/app/files/circuits/mdl_kr_age.srs')).toBe('/data/app/files/circuits/bn254-crs');
+    expect(proverCrsDir('x.srs')).toBe('bn254-crs');
   });
 
-  test('HTTP errors and dropped downloads leave no file behind', async () => {
-    const http = fakeFs(() => ({status: 404, sha: 'x'}));
-    expect(await codeOf(ensureCircuitFiles(http.fs, CIRCUITS_SOURCE, 'mdl_kr_age', () => undefined))).toBe('E2003');
-    expect(http.files.size).toBe(0);
-    const drop = fakeFs(() => new Error('connection reset'));
-    expect(await codeOf(ensureCircuitFiles(drop.fs, CIRCUITS_SOURCE, 'mdl_kr_age', () => undefined))).toBe('E2003');
-    expect(drop.files.size).toBe(0);
+  test.each(['ios', 'android'] as const)('%s: lands in the writable copy directory, outside the package and the old download folder', async (platform) => {
+    const f = fake(platform);
+    for (const id of CIRCUIT_IDS) {
+      const crs = proverCrsDir((await ensureCircuitFiles(f.storage, id, quiet)).srs);
+      expect(crs).toBe(`${f.storage.copyDir}/bn254-crs`);
+      if (f.storage.packaged.root) expect(isWithin(crs, f.storage.packaged.root)).toBe(false);
+      for (const legacy of f.storage.legacyDirs) expect(isWithin(crs, legacy)).toBe(false);
+    }
   });
 
-  test('an unpinned source or a malformed one throws', () => {
-    expect(() => artifactsFor({...CIRCUITS_SOURCE, commit: 'a'.repeat(40)}, 'mdl_kr_age')).toThrow(/No circuit files are pinned/);
-    expect(() => artifactsFor({...CIRCUITS_SOURCE, repo: 'zkproofport/circuits'}, 'mdl_kr_age')).toThrow(/No circuit files are pinned/);
-    expect(() => artifactsFor(CIRCUITS_SOURCE, 'toString' as never)).toThrow(/Unknown circuit/);
-    const file = artifactsFor(CIRCUITS_SOURCE, 'mdl_kr_age').vk;
-    expect(() => circuitFileUrl({...CIRCUITS_SOURCE, commit: 'main'}, file)).toThrow(/40-character/);
-    expect(() => circuitFileUrl({...CIRCUITS_SOURCE, commit: '35a8df4'}, file)).toThrow(/40-character/);
-    expect(() => circuitFileUrl({...CIRCUITS_SOURCE, repo: '../x'}, file)).toThrow(/owner/);
-    expect(() => circuitFileUrl({...CIRCUITS_SOURCE, root: 'circuits'}, file)).toThrow(/root/);
-    expect(circuitFileUrl({repo: 'masselabs/kproof', commit: 'b'.repeat(40), root: 'circuits/'}, file)).toBe(
-      `https://raw.githubusercontent.com/masselabs/kproof/${'b'.repeat(40)}/circuits/mdl/kr-age/target/vk/vk`,
-    );
+  test('a copy directory inside the package or the old download folder is refused before any file is touched', async () => {
+    const inBundle = fake('ios');
+    inBundle.storage.copyDir = `${BUNDLE}/copies`;
+    await expect(ensureCircuitFiles(inBundle.storage, 'mdl_kr_age', quiet)).rejects.toThrow(/overlaps the app package/);
+    const inLegacy = fake('android');
+    inLegacy.storage.copyDir = `${ANDROID_LEGACY}/new`;
+    await expect(ensureCircuitFiles(inLegacy.storage, 'mdl_kr_age', quiet)).rejects.toThrow(/overlaps the old download directory/);
+    await expect(removeLegacyDownloads(inLegacy.storage, quiet)).rejects.toThrow(/overlaps the old download directory/);
+    expect(inLegacy.unlinked).toEqual([]);
+    expect(inLegacy.copies).toEqual([]);
+    const relative = fake('android');
+    relative.storage.copyDir = 'circuit-files';
+    expect(() => checkStorageLayout(relative.storage)).toThrow(/absolute/);
+  });
+
+  test('isWithin compares whole path segments', () => {
+    expect(isWithin('/a/circuits/x', '/a/circuits')).toBe(true);
+    expect(isWithin('/a/circuits', '/a/circuits/')).toBe(true);
+    expect(isWithin('/a/circuit-files/x', '/a/circuits')).toBe(false);
+    expect(isWithin('/a/circuitsX', '/a/circuits')).toBe(false);
+  });
+});
+
+describe('old downloaded circuit files', () => {
+  test.each(['ios', 'android'] as const)('%s: are deleted on the first launch and nothing is deleted afterwards', async (platform) => {
+    const f = fake(platform);
+    const legacy = f.storage.legacyDirs[0];
+    f.files.set(`${legacy}/masselabs__kproof/362c34cc3ae62381e3f90aa1a31cae4527f02da7/mdl_kr_region.srs`, 'old');
+    f.files.set(`${legacy}/masselabs__kproof/362c34cc3ae62381e3f90aa1a31cae4527f02da7/bn254-crs/bn254_g1.dat`, 'old');
+    f.files.set(`${legacy}/zkproofport__circuits/35a8df4/mdl_kr_age.json`, 'old');
+    const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);
+    f.files.set(`${f.storage.copyDir}/bn254-crs/bn254_g1.dat`, 'points');
+
+    expect(await removeLegacyDownloads(f.storage, quiet)).toEqual([legacy]);
+    expect([...f.files.keys()].filter((p) => isWithin(p, legacy))).toEqual([]);
+    expect(f.unlinked).toEqual([legacy]);
+
+    f.unlinked.length = 0;
+    expect(await removeLegacyDownloads(f.storage, quiet)).toEqual([]);
+    expect(f.unlinked).toEqual([]);
+
+    // The new location is untouched by the cleanup.
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(f.files.get(`${f.storage.copyDir}/bn254-crs/bn254_g1.dat`)).toBe('points');
+    f.copies.length = 0;
+    await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);
+    expect(f.copies).toEqual([]);
+  });
+
+  test('a phone that never had downloads deletes nothing', async () => {
+    const f = fake('android');
+    expect(await removeLegacyDownloads(f.storage, quiet)).toEqual([]);
+    expect(f.unlinked).toEqual([]);
   });
 });

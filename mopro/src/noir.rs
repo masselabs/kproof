@@ -1,8 +1,9 @@
 use noir_rs::{
     barretenberg::{
+        api as bb_api,
         prove::{prove_ultra_honk, prove_ultra_honk_keccak},
         srs::setup_srs,
-        utils::get_circuit_size,
+        utils::get_srs_size,
         verify::{
             get_ultra_honk_keccak_verification_key, get_ultra_honk_verification_key,
             verify_ultra_honk, verify_ultra_honk_keccak,
@@ -225,17 +226,48 @@ fn get_noir_verification_keccak_key(
     Ok(vk)
 }
 
-/// Load exactly the reference string the circuit needs.
-///
-/// noir-rs v1.0.0-beta.19's `setup_srs_from_bytecode` asks for EIGHT times
-/// the circuit's dyadic size ("empirically ~8x"), while its own
-/// `srs_downloader` -- which our circuits build uses to publish each
-/// circuit's .srs -- writes the dyadic size plus one point. So a published
-/// file panics on load, and with no file the prover downloads 8x the points
-/// over the network (2^22 points, about 268 MB, for coinbase_attestation).
-/// This asks for what `srs_downloader` writes.
+/// Name of the directory, beside the first `.srs` a process loads, that
+/// holds the reference string barretenberg reads (`bn254_g1.dat`).
+pub const CRS_DIR_NAME: &str = "bn254-crs";
+
+/// The reference-string directory for a process whose first `.srs` is
+/// `srs_path`: `<directory of srs_path>/bn254-crs`. The app keeps every
+/// circuit's files in one directory, so this is one shared directory there.
+pub fn default_crs_dir(srs_path: &str) -> std::path::PathBuf {
+    let parent = std::path::Path::new(srs_path).parent().unwrap_or(std::path::Path::new(""));
+    parent.join(CRS_DIR_NAME)
+}
+
+/// Make sure barretenberg has a directory to read the reference string from.
+/// One already chosen (by an earlier load, or by
+/// `noir_rs::barretenberg::api::set_crs_dir`) is kept: barretenberg's factory
+/// keeps the directory it was created with for the life of the process.
+/// Otherwise it is [`default_crs_dir`] of `srs_path`. Without either there is
+/// nowhere to put the points, and that is an error rather than a guess.
+pub fn ensure_crs_dir(srs_path: Option<&str>) -> Result<(), String> {
+    if bb_api::crs_dir().is_some() {
+        return Ok(());
+    }
+    match srs_path {
+        Some(path) => bb_api::set_crs_dir(default_crs_dir(path)),
+        None => Err(
+            "no reference-string directory: pass a .srs path, or call \
+             noir_rs::barretenberg::api::set_crs_dir first"
+                .to_string(),
+        ),
+    }
+}
+
+/// Load exactly the reference string the circuit needs: its dyadic size,
+/// never below the 512 points a zero-knowledge proof reads however small the
+/// circuit (`get_srs_size`; the vendored noir-rs's `setup_srs_from_bytecode`
+/// and `srs_downloader`, and `circuits/scripts/generate_srs.sh`, size it the
+/// same way, so a published .srs loads). The points go to the shared
+/// reference-string file `<crs dir>/bn254_g1.dat` (see [`ensure_crs_dir`]),
+/// which only grows, so any order of circuit sizes works in one process.
 fn setup_srs_for_circuit(circuit_bytecode: &str, srs_path: Option<&str>) -> Result<u32, String> {
-    let size = get_circuit_size(circuit_bytecode, false);
+    ensure_crs_dir(srs_path)?;
+    let size = get_srs_size(circuit_bytecode);
     if size == 0 {
         return Err("could not size the circuit for its reference string".to_string());
     }
@@ -255,12 +287,18 @@ mod tests {
     const MULTIPLIER2_CIRCUIT_FILE: &str = "./test-vectors/noir/noir_multiplier2.json";
     const SRS_FILE: &str = "./test-vectors/noir/noir_multiplier2.srs";
     const VK_FILE: &str = "./test-vectors/noir/noir_multiplier2.vk";
+    // Written by bb with -t noir-recursive (Poseidon2, ZK). A Poseidon proof
+    // does not take the Keccak key above: barretenberg refuses it by size.
+    const POSEIDON_VK_FILE: &str = "./test-vectors/noir/noir_multiplier2_poseidon.vk";
 
     use super::*;
 
     #[test]
     #[serial_test::serial]
     fn test_proof_multiplier2() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_proof_multiplier2")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_poseidon_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -287,6 +325,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_proof_multiplier2_low_memory() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_proof_multiplier2_low_memory")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_poseidon_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -313,6 +354,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_proof_multiplier2_without_srs_path() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_proof_multiplier2_without_srs_path")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk =
             get_noir_verification_poseidon_key(MULTIPLIER2_CIRCUIT_FILE.to_string(), None, false)
@@ -336,6 +380,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_keccak_proof_multiplier2() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_keccak_proof_multiplier2")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_keccak_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -365,6 +412,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_keccak_proof_multiplier2_disable_zk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_keccak_proof_multiplier2_disable_zk")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_keccak_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -394,6 +444,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_keccak_proof_multiplier2_low_memory() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_keccak_proof_multiplier2_low_memory")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_keccak_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -423,8 +476,13 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_keccak_proof_multiplier2_with_vk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_keccak_proof_multiplier2_with_vk")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = std::fs::read(VK_FILE).unwrap();
+        let computed = get_noir_verification_keccak_key(MULTIPLIER2_CIRCUIT_FILE.to_string(), Some(SRS_FILE.to_string()), false, false).unwrap();
+        assert_eq!(vk, computed, "bb -t evm wrote a different key than this prover computes");
         let proof = generate_noir_proof_with_keccak(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -447,6 +505,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_get_noir_verification_poseidon_key() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_get_noir_verification_poseidon_key")) {
+            return;
+        }
         let vk = get_noir_verification_poseidon_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -459,8 +520,13 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_noir_proof_with_poseidon_and_vk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_noir_proof_with_poseidon_and_vk")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
-        let vk = std::fs::read(VK_FILE).unwrap();
+        let vk = std::fs::read(POSEIDON_VK_FILE).unwrap();
+        let computed = get_noir_verification_poseidon_key(MULTIPLIER2_CIRCUIT_FILE.to_string(), Some(SRS_FILE.to_string()), false).unwrap();
+        assert_eq!(vk, computed, "bb -t noir-recursive wrote a different key than this prover computes");
         let proof = generate_noir_proof_with_poseidon(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -481,6 +547,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_high_level_noir_proof_poseidon() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_high_level_noir_proof_poseidon")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_poseidon_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -511,6 +580,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_high_level_noir_proof_keccak() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_high_level_noir_proof_keccak")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = get_noir_verification_keccak_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -537,8 +609,11 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_high_level_noir_proof_poseidon_with_vk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_high_level_noir_proof_poseidon_with_vk")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
-        let vk = std::fs::read(VK_FILE).unwrap();
+        let vk = std::fs::read(POSEIDON_VK_FILE).unwrap();
         let proof = generate_noir_proof(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -562,6 +637,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_high_level_noir_proof_keccak_with_vk() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_high_level_noir_proof_keccak_with_vk")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk = std::fs::read(VK_FILE).unwrap();
         let proof = generate_noir_proof(
@@ -582,6 +660,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_get_noir_verification_key_poseidon() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_get_noir_verification_key_poseidon")) {
+            return;
+        }
         let vk = get_noir_verification_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -595,6 +676,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_get_noir_verification_key_keccak() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_get_noir_verification_key_keccak")) {
+            return;
+        }
         let vk = get_noir_verification_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
             Some(SRS_FILE.to_string()),
@@ -608,6 +692,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_noir_app_macro() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::test_noir_app_macro")) {
+            return;
+        }
         let witness = vec!["3".to_string(), "5".to_string()];
         let vk_offchain = get_noir_verification_key(
             MULTIPLIER2_CIRCUIT_FILE.to_string(),
@@ -665,242 +752,221 @@ mod tests {
         assert!(verify_result_onchain.is_ok());
         assert!(verify_result_onchain.unwrap());
     }
+}
 
-    /// Test to compare mopro-generated proof with nargo CLI proof for coinbase-kyc circuit
-    /// Uses the same Prover.toml data to ensure identical inputs
+/// Test vectors in `test-vectors/noir`. The mobile ID circuits' files are
+/// copied there by `scripts/mopro-test-vectors.sh` (from
+/// `circuits/mdl/<dir>/target` and the circuit's local `Prover.toml`), and
+/// git ignores them: the inputs are personal data. A missing file fails the
+/// test with that command, never a skip.
+#[cfg(test)]
+mod tv {
+    pub const DIR: &str = "./test-vectors/noir";
+
+    pub fn path(name: &str, suffix: &str) -> String {
+        let p = format!("{DIR}/{name}{suffix}");
+        assert!(
+            std::path::Path::new(&p).is_file(),
+            "{p} is missing. Write the test vectors: scripts/mopro-test-vectors.sh"
+        );
+        p
+    }
+
+    pub fn inputs(name: &str) -> Vec<String> {
+        serde_json::from_str(&std::fs::read_to_string(path(name, "_inputs.json")).unwrap()).unwrap()
+    }
+
+    /// Points in a `.srs` (noir-rs's bincode `Srs`: u64 length + G1 bytes,
+    /// u64 length + G2 bytes, u32 point count), checked against its length.
+    pub fn points_in(srs: &str) -> u32 {
+        let bytes = std::fs::read(srs).unwrap();
+        let n = u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap());
+        assert_eq!(bytes.len() as u64, 8 + n as u64 * 64 + 8 + 128 + 4, "{srs} is not a {n}-point .srs");
+        n
+    }
+}
+
+/// The three circuits the app proves, through the calls the app makes
+/// (`app/src/services/moproAdapter.ts`: on-chain Keccak, low-memory mode).
+#[cfg(test)]
+mod mdl_tests {
+    use super::*;
+    use super::tv;
+
+    fn proves_and_verifies(name: &str) {
+        let circuit = tv::path(name, ".json");
+        let srs = tv::path(name, ".srs");
+        let vk = std::fs::read(tv::path(name, ".vk")).unwrap();
+
+        let computed = get_noir_verification_key(circuit.clone(), Some(srs.clone()), true, true).unwrap();
+        assert_eq!(vk, computed, "{name}: bb -t evm wrote a different key than this prover computes");
+
+        let start = std::time::Instant::now();
+        let proof = generate_noir_proof(circuit.clone(), Some(srs), tv::inputs(name), true, vk.clone(), true)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        eprintln!("{name}: proved in {:?}, {} bytes", start.elapsed(), proof.len());
+        assert!(verify_noir_proof(circuit.clone(), proof.clone(), true, vk.clone(), true).unwrap(), "{name}");
+        if std::env::var("MOPRO_BB_VERIFY").as_deref() == Ok("1") {
+            crate::test_support::bb_cli_verify(&proof, &vk, name);
+        }
+
+        // [u32 BE count][public inputs, 32 bytes each][proof]: change the
+        // last byte of the first public input. Not valid, never Ok(true).
+        let n = u32::from_be_bytes(proof[..4].try_into().unwrap());
+        assert!(n > 0, "{name}: no public inputs");
+        let mut changed = proof;
+        changed[4 + 31] ^= 1;
+        assert!(
+            !matches!(verify_noir_proof(circuit, changed, true, vk, true), Ok(true)),
+            "{name}: a changed public input verified"
+        );
+    }
+
     #[test]
     #[serial_test::serial]
-    #[ignore] // Run manually with: cargo test test_coinbase_kyc_proof_comparison -- --ignored --nocapture
-    fn test_coinbase_kyc_proof_comparison() {
-        const COINBASE_CIRCUIT_FILE: &str = "./test-vectors/noir/zk_coinbase_attestor.json";
-        const COINBASE_SRS_FILE: &str = "./test-vectors/noir/zk_coinbase_attestor.srs";
-
-        // Inputs from Prover.toml (in exact ABI order)
-        let mut inputs: Vec<String> = Vec::new();
-
-        // signal_hash [32]
-        let signal_hash: [u8; 32] = [
-            0x95, 0x71, 0x18, 0x85, 0x79, 0xf1, 0xda, 0xa3,
-            0x4f, 0xda, 0x2d, 0x83, 0xd7, 0xdd, 0xd2, 0xcc,
-            0x84, 0x01, 0xb4, 0xfe, 0xd0, 0x52, 0x23, 0xce,
-            0xad, 0xf9, 0xae, 0x10, 0x65, 0x2f, 0x45, 0xa0
-        ];
-        inputs.extend(signal_hash.iter().map(|b| b.to_string()));
-
-        // signer_list_merkle_root [32]
-        let merkle_root: [u8; 32] = [
-            0xb6, 0x0d, 0xa9, 0x81, 0x5c, 0x76, 0x26, 0x1b,
-            0x61, 0xa1, 0xe9, 0x1f, 0x19, 0x9d, 0xe5, 0x84,
-            0x5f, 0xc1, 0x71, 0xa6, 0x50, 0x0e, 0x57, 0xc4,
-            0x24, 0x0d, 0x2a, 0xc6, 0x1d, 0x85, 0xe2, 0xbf
-        ];
-        inputs.extend(merkle_root.iter().map(|b| b.to_string()));
-
-        // user_address [20]
-        let user_address: [u8; 20] = [
-            0xd6, 0xc7, 0x14, 0x24, 0x70, 0x37, 0xe5, 0x20,
-            0x1b, 0x7e, 0x3d, 0xec, 0x97, 0xa3, 0xab, 0x59,
-            0xa9, 0xd2, 0xf7, 0x39
-        ];
-        inputs.extend(user_address.iter().map(|b| b.to_string()));
-
-        // user_signature [64]
-        let user_signature: [u8; 64] = [
-            0x64, 0x9f, 0x62, 0xc9, 0xe7, 0x3b, 0xc0, 0x99,
-            0x9d, 0xb2, 0xcc, 0x39, 0x55, 0xcb, 0x08, 0x59,
-            0x8d, 0x60, 0x54, 0x6c, 0x21, 0xc0, 0x50, 0x6a,
-            0x24, 0xac, 0x4f, 0x96, 0xf0, 0x4d, 0x67, 0x2d,
-            0x5c, 0x5c, 0xf7, 0x7e, 0x53, 0xef, 0x1e, 0x8e,
-            0x07, 0xf1, 0xd8, 0x2f, 0xfa, 0x75, 0x4e, 0xb3,
-            0xb2, 0xe7, 0xef, 0x9d, 0x1d, 0x14, 0xef, 0x69,
-            0x17, 0xb5, 0x81, 0x18, 0x38, 0x6e, 0x80, 0x54
-        ];
-        inputs.extend(user_signature.iter().map(|b| b.to_string()));
-
-        // user_pubkey_x [32]
-        let user_pubkey_x: [u8; 32] = [
-            0x2c, 0x4a, 0x80, 0x9f, 0x4b, 0xd5, 0x43, 0x5d,
-            0x12, 0x44, 0x38, 0xb3, 0x73, 0x12, 0xfe, 0x3e,
-            0x4e, 0xa7, 0xff, 0x64, 0x1b, 0x79, 0x29, 0xc2,
-            0xaa, 0xa8, 0xdf, 0x30, 0x54, 0xd9, 0xbd, 0xb3
-        ];
-        inputs.extend(user_pubkey_x.iter().map(|b| b.to_string()));
-
-        // user_pubkey_y [32]
-        let user_pubkey_y: [u8; 32] = [
-            0x26, 0x31, 0x2d, 0xee, 0xa3, 0x17, 0x5b, 0x65,
-            0x40, 0x75, 0x7a, 0xdc, 0x16, 0x56, 0x3c, 0x98,
-            0x5f, 0x23, 0xe5, 0x46, 0x2d, 0x51, 0x4d, 0x0a,
-            0xeb, 0xe0, 0x57, 0xc6, 0x29, 0xf2, 0x86, 0xb8
-        ];
-        inputs.extend(user_pubkey_y.iter().map(|b| b.to_string()));
-
-        // raw_transaction [300] - first 149 bytes are actual tx, rest are zeros
-        let raw_tx_data: [u8; 149] = [
-            0x02, 0xf8, 0x92, 0x82, 0x21, 0x05, 0x83, 0x04,
-            0xa5, 0xda, 0x82, 0x75, 0x30, 0x84, 0x1f, 0x41,
-            0xa6, 0xc6, 0x83, 0x09, 0x27, 0xc0, 0x94, 0x35,
-            0x74, 0x58, 0x73, 0x9f, 0x90, 0x46, 0x1b, 0x99,
-            0x78, 0x93, 0x50, 0x86, 0x8c, 0xd7, 0xcf, 0x33,
-            0x0d, 0xd7, 0xee, 0x80, 0xa4, 0x56, 0xfe, 0xed,
-            0x5e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0xd6, 0xc7, 0x14,
-            0x24, 0x70, 0x37, 0xe5, 0x20, 0x1b, 0x7e, 0x3d,
-            0xec, 0x97, 0xa3, 0xab, 0x59, 0xa9, 0xd2, 0xf7,
-            0x39, 0xc0, 0x01, 0xa0, 0x37, 0x93, 0x21, 0xc8,
-            0x17, 0xd3, 0x5f, 0x4a, 0x18, 0x0e, 0xea, 0x0a,
-            0xbd, 0xba, 0x30, 0x3b, 0xa4, 0x06, 0x50, 0x27,
-            0x9b, 0x5b, 0xc7, 0xe6, 0x80, 0x21, 0x45, 0xf9,
-            0x94, 0xf2, 0xcd, 0xf1, 0xa0, 0x35, 0x25, 0xce,
-            0x1b, 0xf6, 0xf0, 0x15, 0x06, 0xb3, 0x1c, 0x1d,
-            0xd8, 0x92, 0x19, 0x08, 0xf2, 0xf0, 0xb7, 0x43,
-            0x17, 0xc2, 0xa5, 0x06, 0x9e, 0x17, 0x90, 0x2f,
-            0xf3, 0x2f, 0xaa, 0x1b, 0xc0
-        ];
-        inputs.extend(raw_tx_data.iter().map(|b| b.to_string()));
-        // Pad with zeros to 300 bytes
-        for _ in 0..(300 - 149) {
-            inputs.push("0".to_string());
+    fn mdl_kr_ownership_proves_and_verifies() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::mdl_kr_ownership_proves_and_verifies")) {
+            return;
         }
+        proves_and_verifies("mdl_kr_ownership");
+    }
 
-        // tx_length (u32)
-        inputs.push("149".to_string());
-
-        // coinbase_attester_pubkey_x [32]
-        let attester_pubkey_x: [u8; 32] = [
-            0x8b, 0x7d, 0xf4, 0x09, 0x8c, 0x0a, 0x08, 0x36,
-            0xc2, 0xd8, 0xf5, 0xa5, 0xd1, 0xfc, 0x35, 0xb2,
-            0x54, 0x46, 0x95, 0xdd, 0xbc, 0x03, 0xce, 0x16,
-            0x42, 0xf2, 0x98, 0xc4, 0xb6, 0x7e, 0xdb, 0x2a
-        ];
-        inputs.extend(attester_pubkey_x.iter().map(|b| b.to_string()));
-
-        // coinbase_attester_pubkey_y [32]
-        let attester_pubkey_y: [u8; 32] = [
-            0xe7, 0xeb, 0xa4, 0xbb, 0x99, 0x49, 0x03, 0x60,
-            0x46, 0x6c, 0x94, 0xe3, 0x91, 0x48, 0xd8, 0x92,
-            0x9d, 0xb3, 0x31, 0xa5, 0x2c, 0xa9, 0x7b, 0xfc,
-            0x92, 0xc5, 0xfa, 0x22, 0xa8, 0xa1, 0x36, 0x2a
-        ];
-        inputs.extend(attester_pubkey_y.iter().map(|b| b.to_string()));
-
-        // coinbase_signer_merkle_proof [[u8; 32]; 8]
-        let merkle_proof: [[u8; 32]; 8] = [
-            [0x1f, 0xb8, 0x5b, 0x65, 0xf4, 0xc4, 0x92, 0x97, 0x96, 0xfc, 0x44, 0x35, 0x72, 0x69, 0x7e, 0xc3, 0xc8, 0x71, 0x95, 0xf7, 0x05, 0x2f, 0xd8, 0x0c, 0xcb, 0xee, 0xab, 0x7b, 0x1d, 0x28, 0x5e, 0xa5],
-            [0xb2, 0x7c, 0xbe, 0x1e, 0x62, 0xa1, 0x6d, 0xa3, 0x76, 0xe5, 0x6c, 0x0b, 0xca, 0x72, 0xa9, 0x13, 0xec, 0x23, 0x6b, 0x11, 0x9e, 0xcc, 0x62, 0x0b, 0xd0, 0x7b, 0x87, 0x2d, 0x44, 0xd7, 0xec, 0xd2],
-            [0; 32], [0; 32], [0; 32], [0; 32], [0; 32], [0; 32]
-        ];
-        for proof_elem in &merkle_proof {
-            inputs.extend(proof_elem.iter().map(|b| b.to_string()));
+    #[test]
+    #[serial_test::serial]
+    fn mdl_kr_age_proves_and_verifies() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::mdl_kr_age_proves_and_verifies")) {
+            return;
         }
+        proves_and_verifies("mdl_kr_age");
+    }
 
-        // coinbase_signer_leaf_index (u32)
-        inputs.push("0".to_string());
-
-        // merkle_proof_depth (u32)
-        inputs.push("2".to_string());
-
-        println!("Total inputs: {}", inputs.len());
-        println!("First 10 inputs: {:?}", &inputs[..10]);
-
-        // Generate VK
-        println!("\n=== Generating VK ===");
-        let vk = get_noir_verification_keccak_key(
-            COINBASE_CIRCUIT_FILE.to_string(),
-            Some(COINBASE_SRS_FILE.to_string()),
-            false, // disable_zk = false (ZK mode ON)
-            false, // low_memory_mode
-        ).expect("Failed to generate VK");
-        println!("VK size: {} bytes", vk.len());
-
-        // Generate proof
-        println!("\n=== Generating Proof ===");
-        let proof = generate_noir_proof_with_keccak(
-            COINBASE_CIRCUIT_FILE.to_string(),
-            Some(COINBASE_SRS_FILE.to_string()),
-            inputs,
-            false, // disable_zk = false (ZK mode ON)
-            vk.clone(),
-            false, // low_memory_mode
-        ).expect("Failed to generate proof");
-
-        println!("Mopro proof size: {} bytes", proof.len());
-        println!("Expected: 18304 bytes (2048 public_inputs + 16256 proof)");
-
-        // Extract public inputs (first 2048 bytes = 64 fields)
-        let public_inputs_bytes = &proof[..2048];
-        let proof_bytes = &proof[2048..];
-
-        println!("\n=== Proof Structure ===");
-        println!("Public inputs size: {} bytes", public_inputs_bytes.len());
-        println!("Proof size: {} bytes (expected: 16256)", proof_bytes.len());
-
-        // Compare with nargo proof
-        let nargo_proof = std::fs::read("../circuits/coinbase-kyc/target/proof/proof")
-            .expect("Failed to read nargo proof");
-        let nargo_public_inputs = std::fs::read("../circuits/coinbase-kyc/target/proof/public_inputs")
-            .expect("Failed to read nargo public inputs");
-
-        println!("\n=== Nargo Files ===");
-        println!("Nargo proof size: {} bytes", nargo_proof.len());
-        println!("Nargo public_inputs size: {} bytes", nargo_public_inputs.len());
-
-        // Compare first 64 bytes of proof
-        println!("\n=== First 64 bytes of PROOF comparison ===");
-        println!("Mopro : {:02x?}", &proof_bytes[..64.min(proof_bytes.len())]);
-        println!("Nargo : {:02x?}", &nargo_proof[..64.min(nargo_proof.len())]);
-
-        let proofs_match = proof_bytes.len() == nargo_proof.len() &&
-            proof_bytes.iter().zip(nargo_proof.iter()).all(|(a, b)| a == b);
-        println!("\nProofs match: {}", proofs_match);
-
-        // Compare public inputs
-        println!("\n=== First 64 bytes of PUBLIC INPUTS comparison ===");
-        println!("Mopro : {:02x?}", &public_inputs_bytes[..64.min(public_inputs_bytes.len())]);
-        println!("Nargo : {:02x?}", &nargo_public_inputs[..64.min(nargo_public_inputs.len())]);
-
-        let public_inputs_match = public_inputs_bytes.len() == nargo_public_inputs.len() &&
-            public_inputs_bytes.iter().zip(nargo_public_inputs.iter()).all(|(a, b)| a == b);
-        println!("\nPublic inputs match: {}", public_inputs_match);
-
-        // If they don't match, find first difference
-        if !proofs_match {
-            for (i, (a, b)) in proof_bytes.iter().zip(nargo_proof.iter()).enumerate() {
-                if a != b {
-                    println!("\nFirst proof difference at byte {}: mopro={:02x}, nargo={:02x}", i, a, b);
-                    println!("Context (mopro bytes {}..{}): {:02x?}", i.saturating_sub(4), i+5, &proof_bytes[i.saturating_sub(4)..(i+5).min(proof_bytes.len())]);
-                    println!("Context (nargo bytes {}..{}): {:02x?}", i.saturating_sub(4), i+5, &nargo_proof[i.saturating_sub(4)..(i+5).min(nargo_proof.len())]);
-                    break;
-                }
-            }
+    #[test]
+    #[serial_test::serial]
+    fn mdl_kr_region_proves_and_verifies() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::mdl_kr_region_proves_and_verifies")) {
+            return;
         }
+        proves_and_verifies("mdl_kr_region");
+    }
+}
 
-        // Verify with mopro
-        println!("\n=== Off-chain Verification ===");
-        let is_valid = verify_noir_proof_with_keccak(
-            COINBASE_CIRCUIT_FILE.to_string(),
-            proof.clone(),
-            false,
-            vk,
-            false,
+#[cfg(test)]
+mod srs_order_tests {
+    use super::*;
+    use super::tv;
+
+    struct Circuit {
+        name: &'static str,
+        inputs: Vec<String>,
+    }
+
+    fn multiplier() -> Circuit {
+        Circuit { name: "noir_multiplier2", inputs: vec!["3".to_string(), "5".to_string()] }
+    }
+
+    /// The largest circuit the app proves (2^19).
+    fn region() -> Circuit {
+        Circuit { name: "mdl_kr_region", inputs: tv::inputs("mdl_kr_region") }
+    }
+
+    /// Prove `c` with its own published .srs and vk, verify in-process, and
+    /// (with MOPRO_BB_VERIFY=1) with the pinned bb CLI as well.
+    fn prove_and_verify(c: &Circuit, step: usize) {
+        let circuit = tv::path(c.name, ".json");
+        let srs = tv::path(c.name, ".srs");
+        let vk = std::fs::read(tv::path(c.name, ".vk")).unwrap();
+        let start = std::time::Instant::now();
+        let proof = generate_noir_proof(circuit.clone(), Some(srs), c.inputs.clone(), true, vk.clone(), false)
+            .unwrap_or_else(|e| panic!("step {step} ({}): {e:?}", c.name));
+        eprintln!(
+            "step {step}: {} proved in {:?}; shared file holds {} points",
+            c.name,
+            start.elapsed(),
+            bb_api::srs_points_available()
         );
-        println!("Mopro off-chain verification: {}", is_valid);
-
-        // Save proof for on-chain testing
-        let proof_hex: String = proof_bytes.iter().map(|b| format!("{:02x}", b)).collect();
-        std::fs::write("/tmp/mopro_proof.hex", &proof_hex).expect("Failed to write proof");
-        println!("\n=== Saved mopro proof to /tmp/mopro_proof.hex ===");
-        println!("Proof hex (first 128 chars): {}...", &proof_hex[..128.min(proof_hex.len())]);
-
-        // Format public inputs for Solidity
-        println!("\n=== Public Inputs for On-Chain (bytes32[]) ===");
-        for i in 0..64 {
-            let start = i * 32;
-            let end = start + 32;
-            let field: String = public_inputs_bytes[start..end].iter().map(|b| format!("{:02x}", b)).collect();
-            println!("0x{}", field);
+        assert!(verify_noir_proof(circuit, proof.clone(), true, vk.clone(), false).unwrap(), "step {step}");
+        if std::env::var("MOPRO_BB_VERIFY").as_deref() == Ok("1") {
+            crate::test_support::bb_cli_verify(&proof, &vk, &format!("step{step}-{}", c.name));
         }
+    }
 
-        assert!(is_valid, "Off-chain verification should pass");
+    /// The order barretenberg 6.0.0's in-memory loader could not serve:
+    /// small, large, small, large in one process. Every proof verifies, and
+    /// the shared reference-string file grows once (to the region .srs's
+    /// 2^19 + 1 points) and never shrinks.
+    #[test]
+    #[serial_test::serial]
+    fn small_large_small_large_all_prove_in_one_process() {
+        if !crate::test_support::own_process(concat!(module_path!(), "::small_large_small_large_all_prove_in_one_process")) {
+            return;
+        }
+        let small = multiplier();
+        let large = region();
+        let small_points = tv::points_in(&tv::path(small.name, ".srs"));
+        let large_points = tv::points_in(&tv::path(large.name, ".srs"));
+        assert_eq!((small_points, large_points), (513, (1 << 19) + 1));
+
+        assert_eq!(bb_api::srs_points_available(), 0);
+        prove_and_verify(&small, 1);
+        assert_eq!(bb_api::srs_points_available(), small_points);
+        prove_and_verify(&large, 2);
+        assert_eq!(bb_api::srs_points_available(), large_points);
+        prove_and_verify(&small, 3);
+        assert_eq!(bb_api::srs_points_available(), large_points, "a smaller .srs never shrinks the shared file");
+        prove_and_verify(&large, 4);
+        assert_eq!(bb_api::srs_points_available(), large_points);
+    }
+
+    /// The file lives where `default_crs_dir` says when nothing chose one:
+    /// beside the first .srs. Pure path arithmetic; nothing is loaded.
+    #[test]
+    fn the_default_directory_is_beside_the_srs() {
+        assert_eq!(
+            default_crs_dir("/data/app/files/circuits/mdl_kr_age.srs"),
+            std::path::Path::new("/data/app/files/circuits/bn254-crs")
+        );
+        assert_eq!(default_crs_dir("x.srs"), std::path::Path::new("bn254-crs"));
+    }
+
+    /// With no directory chosen and no .srs path there is nowhere for the
+    /// points to go: an error naming the fix, before any download.
+    #[test]
+    #[serial_test::serial]
+    fn no_srs_path_and_no_directory_is_an_error() {
+        if !crate::test_support::own_process_without_crs_dir(concat!(module_path!(), "::no_srs_path_and_no_directory_is_an_error")) {
+            return;
+        }
+        let err = generate_noir_proof(
+            tv::path("noir_multiplier2", ".json"),
+            None,
+            vec!["3".to_string(), "5".to_string()],
+            true,
+            std::fs::read(tv::path("noir_multiplier2", ".vk")).unwrap(),
+            false,
+        )
+        .unwrap_err();
+        assert!(format!("{err:?}").contains("set_crs_dir"), "{err:?}");
+    }
+
+    /// With no directory chosen, the first .srs decides it: `bn254-crs`
+    /// beside that file. Uses a copy of the multiplier's files in a fresh
+    /// directory, so nothing is written next to the test vectors.
+    #[test]
+    #[serial_test::serial]
+    fn the_first_srs_decides_the_directory() {
+        if !crate::test_support::own_process_without_crs_dir(concat!(module_path!(), "::the_first_srs_decides_the_directory")) {
+            return;
+        }
+        let dir = crate::test_support::fresh_dir("mopro-test-srs-home");
+        for ext in ["json", "srs", "vk"] {
+            std::fs::copy(tv::path("noir_multiplier2", &format!(".{ext}")), dir.join(format!("noir_multiplier2.{ext}"))).unwrap();
+        }
+        let p = |ext: &str| dir.join(format!("noir_multiplier2.{ext}")).to_string_lossy().into_owned();
+        let vk = std::fs::read(p("vk")).unwrap();
+        let proof = generate_noir_proof(p("json"), Some(p("srs")), vec!["3".into(), "5".into()], true, vk.clone(), false).unwrap();
+        assert!(verify_noir_proof(p("json"), proof, true, vk, false).unwrap());
+        assert_eq!(bb_api::crs_dir().unwrap(), dir.join(CRS_DIR_NAME));
+        assert_eq!(std::fs::metadata(dir.join(CRS_DIR_NAME).join(bb_api::CRS_G1_FILE)).unwrap().len(), 513 * 64);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

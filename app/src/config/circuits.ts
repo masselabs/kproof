@@ -1,23 +1,28 @@
 /**
  * The three Korea Mobile ID circuits, with the canonical ids from their
- * Nargo.toml, and the exact files the app downloads for each.
+ * Nargo.toml, and the exact files the app package carries for each.
  *
- * Files are read from ONE repository at ONE commit (CIRCUITS_SOURCE) and each
- * one is checked against the sha256 recorded here, copied from that commit's
- * `circuits/mdl/kr-*\/target/SHA256SUMS` and `target/vk/SHA256SUMS`. The
- * digests live in the app rather than being downloaded beside the files, so a
- * changed file on the server cannot bring its own matching manifest. Another
- * source has no row: asking for it throws instead of reading files nobody
- * checked.
+ * The table is `circuitFiles.json`, read by two programs: this module (the
+ * app checks every file's sha256 before the prover may use it) and
+ * `scripts/stage-circuit-files.js` (the iOS build phase and the Android Gradle
+ * step copy the files from this repository's `circuits/` into the package,
+ * and refuse to build when a file is missing or its sha256 differs). One file,
+ * so the build and the app cannot disagree about which bytes are right.
  *
- * masselabs/kproof 2eecca9 carries these files byte-identical to
- * zkproofport/circuits 35a8df4 (same sha256 for every file), the commit the
- * Base Sepolia verifiers were deployed from (proofport-app-sdk
- * pinnedVerifiers.generated.ts, circuitsCommit '35a8df4'); each deployed
- * verifier's bytecode embeds the vk_hash of the key below. Built with nargo
- * 1.0.0-beta.19 / bb 4.2.0-aztecnr-rc.2, the barretenberg the mopro bindings
- * link.
+ * Each `source` is a path under the repository's `circuits/`; the digests
+ * equal that build's `target/SHA256SUMS` and `target/vk/SHA256SUMS`. It is the
+ * CI build of these circuits with nargo 1.0.0 / bb 6.0.0, the barretenberg the
+ * mopro bindings link. The Base Sepolia verifiers were deployed from it
+ * (circuits/deployments/base-sepolia/); each verifier's bytecode embeds the
+ * vk_hash of the key below.
+ *
+ * The ownership and age circuits use byte-identical reference strings, so the
+ * package holds that file once (`sameAs` makes the build check the second
+ * copy still equals it).
  */
+import {sha256} from '@noble/hashes/sha2';
+import {bytesToHex, utf8ToBytes} from '@noble/hashes/utils';
+import table from './circuitFiles.json';
 
 export const CIRCUIT_IDS = ['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region'] as const;
 export type CircuitId = (typeof CIRCUIT_IDS)[number];
@@ -26,9 +31,12 @@ export function isCircuitId(id: unknown): id is CircuitId {
   return typeof id === 'string' && (CIRCUIT_IDS as readonly string[]).includes(id);
 }
 
+/** Directory inside the app package (iOS bundle, Android assets) that holds the files. */
+export const PACKAGED_CIRCUITS_DIR = 'circuits';
+
 export interface CircuitFile {
-  /** Path inside the circuits repository. */
-  path: string;
+  /** File name inside the package directory (and of its copy in app storage). */
+  name: string;
   sha256: string;
 }
 
@@ -38,72 +46,60 @@ export interface CircuitArtifacts {
   vk: CircuitFile;
 }
 
-const SHARED_SMALL_SRS = '2063ff0d8655f90f64bda1023b486f80c99ecdfc41dd39d1340e076fdf071585';
+const KINDS = ['json', 'srs', 'vk'] as const;
+const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+function readTable(): {files: readonly CircuitFile[]; circuits: Readonly<Record<CircuitId, CircuitArtifacts>>} {
+  const files: Record<string, CircuitFile> = {};
+  for (const [name, row] of Object.entries(table.files)) {
+    if (!/^[a-z0-9_]+\.(json|srs|vk)$/.test(name)) throw new Error(`circuitFiles.json: bad file name '${name}'`);
+    if (!/^[0-9a-f]{64}$/.test(row.sha256)) throw new Error(`circuitFiles.json: ${name} has no lowercase sha256`);
+    files[name] = {name, sha256: row.sha256};
+  }
+  const names = Object.keys(table.circuits);
+  const unknown = names.filter((id) => !isCircuitId(id));
+  const missing = CIRCUIT_IDS.filter((id) => !names.includes(id));
+  if (unknown.length || missing.length) {
+    throw new Error(`circuitFiles.json circuits must be exactly ${CIRCUIT_IDS.join(', ')}; unknown: [${unknown.join(', ')}], missing: [${missing.join(', ')}]`);
+  }
+  const used = new Set<string>();
+  const circuits = {} as Record<CircuitId, CircuitArtifacts>;
+  for (const id of CIRCUIT_IDS) {
+    const row = table.circuits[id] as Record<string, string>;
+    const artifacts = {} as Record<(typeof KINDS)[number], CircuitFile>;
+    for (const kind of KINDS) {
+      const name = row[kind];
+      if (typeof name !== 'string' || !has(files, name)) {
+        throw new Error(`circuitFiles.json: ${id}.${kind} names '${String(name)}', which is not in files. Known: ${Object.keys(files).join(', ')}.`);
+      }
+      if (!name.endsWith(`.${kind}`)) throw new Error(`circuitFiles.json: ${id}.${kind} names '${name}'`);
+      artifacts[kind] = files[name];
+      used.add(name);
+    }
+    circuits[id] = artifacts;
+  }
+  const unused = Object.keys(files).filter((n) => !used.has(n));
+  if (unused.length) throw new Error(`circuitFiles.json: files no circuit uses: ${unused.join(', ')}`);
+  return {files: Object.values(files), circuits};
+}
+
+const TABLE = readTable();
+
+/** Every file in the package, each once. */
+export const PACKAGED_CIRCUIT_FILES: readonly CircuitFile[] = TABLE.files;
 
 /**
- * Where the circuit files come from: ONE repository at ONE commit. `root` is
- * the directory inside that repository the artifact paths below start from.
- * Changing this entry is the whole switch; the digests below must then be
- * re-read from the new commit's SHA256SUMS.
+ * Short fingerprint of the packaged file set (sha256 over the sorted
+ * `name sha256` lines, first 12 hex digits), shown in Settings. It changes
+ * exactly when a packaged file changes.
  */
-export interface CircuitsSource {
-  repo: string;
-  commit: string;
-  root: string;
-}
+export const CIRCUIT_SET_FINGERPRINT: string = bytesToHex(
+  sha256(utf8ToBytes(PACKAGED_CIRCUIT_FILES.map((f) => `${f.name} ${f.sha256}\n`).sort().join(''))),
+).slice(0, 12);
 
-export const CIRCUITS_SOURCE: CircuitsSource = {
-  repo: 'masselabs/kproof',
-  commit: '2eecca9958c4527765111386645e1654408eb3a0',
-  root: 'circuits/',
-};
-
-/** Digests per source, keyed `<repo>@<commit>`. */
-export const CIRCUIT_ARTIFACTS: Readonly<Record<string, Readonly<Record<CircuitId, CircuitArtifacts>>>> = {
-  'masselabs/kproof@2eecca9958c4527765111386645e1654408eb3a0': {
-    mdl_kr_ownership: {
-      json: {path: 'mdl/kr-ownership/target/mdl_kr_ownership.json', sha256: '323d0401769b14f99c866263fd74aff3077e9e1059fcc187d510a18462ac6f31'},
-      srs: {path: 'mdl/kr-ownership/target/mdl_kr_ownership.srs', sha256: SHARED_SMALL_SRS},
-      vk: {path: 'mdl/kr-ownership/target/vk/vk', sha256: '5a8ffb281836e1090f3f3362687d4fc088ef6b0a413a5c46fa869377071bba82'},
-    },
-    mdl_kr_age: {
-      json: {path: 'mdl/kr-age/target/mdl_kr_age.json', sha256: 'd58ce0bc24d1fab8557166c44ed612b19cdf40b017d52071250419294573392d'},
-      srs: {path: 'mdl/kr-age/target/mdl_kr_age.srs', sha256: SHARED_SMALL_SRS},
-      vk: {path: 'mdl/kr-age/target/vk/vk', sha256: 'b3207f9767612cf404ae48457c1dd2cf5fe600c71459a4381888de44656cb353'},
-    },
-    mdl_kr_region: {
-      json: {path: 'mdl/kr-region/target/mdl_kr_region.json', sha256: 'd4b5c9a344f151d97fcc24b14fce0fd56d54d7fa290597d7ffd14af386a3943d'},
-      srs: {path: 'mdl/kr-region/target/mdl_kr_region.srs', sha256: '49107e2302da935a175adbf5692d9944fe8ed4d272c23883027fb8a9d643fb7a'},
-      vk: {path: 'mdl/kr-region/target/vk/vk', sha256: 'd4a51be6959c5e10f93ac93b7a9fc6a8fa44c6e71730e43456c5e3a33b5cddde'},
-    },
-  },
-};
-
-export function sourceKey(source: CircuitsSource): string {
-  return `${source.repo}@${source.commit}`;
-}
-
-export function artifactsFor(source: CircuitsSource, circuit: CircuitId): CircuitArtifacts {
-  const key = sourceKey(source);
-  if (!Object.prototype.hasOwnProperty.call(CIRCUIT_ARTIFACTS, key)) {
-    throw new Error(`No circuit files are pinned for '${key}'. Known: ${Object.keys(CIRCUIT_ARTIFACTS).join(', ')}.`);
+export function artifactsFor(circuit: CircuitId): CircuitArtifacts {
+  if (typeof circuit !== 'string' || !has(TABLE.circuits, circuit)) {
+    throw new Error(`Unknown circuit '${String(circuit)}'. Known: ${Object.keys(TABLE.circuits).join(', ')}.`);
   }
-  const row = CIRCUIT_ARTIFACTS[key];
-  if (!Object.prototype.hasOwnProperty.call(row, circuit)) {
-    throw new Error(`Unknown circuit '${circuit}'. Known: ${Object.keys(row).join(', ')}.`);
-  }
-  return row[circuit];
-}
-
-export function circuitFileUrl(source: CircuitsSource, file: CircuitFile): string {
-  if (!/^[0-9a-f]{40}$/.test(source.commit)) {
-    throw new Error(`circuits commit must be a full 40-character sha, got '${source.commit}'`);
-  }
-  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(source.repo)) {
-    throw new Error(`circuits repo must be <owner>/<name>, got '${source.repo}'`);
-  }
-  if (source.root !== '' && !/^[A-Za-z0-9._/-]+\/$/.test(source.root)) {
-    throw new Error(`circuits root must be '' or end with '/', got '${source.root}'`);
-  }
-  return `https://raw.githubusercontent.com/${source.repo}/${source.commit}/${source.root}${file.path}`;
+  return TABLE.circuits[circuit];
 }

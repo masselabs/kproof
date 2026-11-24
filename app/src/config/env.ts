@@ -5,7 +5,6 @@
  * An unknown environment name throws. There is no default row.
  */
 import {CARD_ORDER, cardType, type CardTypeKey} from './cardTypes';
-import {CIRCUITS_SOURCE, type CircuitsSource} from './circuits';
 
 export interface RelayEndpoint {
   /** `https:` everywhere except a developer's local relay. */
@@ -23,8 +22,6 @@ export interface EnvRow {
    * (RELAY_CALLBACK_PATH).
    */
   relays: readonly RelayEndpoint[];
-  /** The repository and commit the circuit files are read from (config/circuits.ts). */
-  circuits: CircuitsSource;
   /**
    * The demo site for this environment's relay, linked from the home screen;
    * null when the environment has none, and then no link is shown.
@@ -78,7 +75,6 @@ export const ENV = {
       {protocol: 'http:', host: 'localhost', port: '8080'},
       {protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''},
     ],
-    circuits: CIRCUITS_SOURCE,
     // The local relay has no demo site of its own.
     demoUrl: null,
     // The mobile ID side only answers the staging server's registered address.
@@ -86,7 +82,6 @@ export const ENV = {
   },
   staging: {
     relays: [{protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''}],
-    circuits: CIRCUITS_SOURCE,
     demoUrl: 'https://stg-demo.koreanproof.com',
     idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP},
   },

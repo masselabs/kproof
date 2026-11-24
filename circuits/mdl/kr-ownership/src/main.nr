@@ -19,7 +19,7 @@
 //
 // Anonymous mode (disclose_flags == 0) forces owner_commit = zero.
 
-use dep::mdl_kr_common::{
+use mdl_kr_common::{
     verify_nullifier,
     assert_owner_commit,
 };

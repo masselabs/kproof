@@ -1,10 +1,11 @@
 /**
  * The SDK against the REAL Base Sepolia verifiers, with REAL proofs.
  *
- * fixtures/mdl_* are the proofs zkproofport/circuits builds for each
- * mobile ID circuit (circuits commit 973b9e9, mdl/ unchanged since 35a8df4,
- * the commit the verifiers were deployed from). They are binary files exactly
- * as bb writes them: `proof` raw bytes, `public_inputs` 32-byte words.
+ * fixtures/mdl_* are proofs of each mobile ID circuit written by
+ * circuits/scripts/write-sdk-fixtures.sh with the toolchain.env pair (nargo
+ * 1.0.0 / bb 6.0.0), the same build the verifiers were deployed from. They
+ * are binary files exactly as bb writes them: `proof` raw bytes,
+ * `public_inputs` 32-byte words.
  * The age fixture's Prover.toml sets age_threshold = 41 and current_year =
  * 2026, which pins the layout offsets against a real proof.
  */

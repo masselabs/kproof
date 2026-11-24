@@ -10,26 +10,20 @@
  *
  * Three things must match how the app proves, or a good proof fails:
  *
- *  - The verifier build: `@aztec/bb.js` at exactly BB_VERSION from
- *    circuits/toolchain.env (4.2.0-aztecnr-rc.2), the barretenberg the app's
+ *  - The verifier build: `@aztec-foundation/bb.js` at exactly BB_VERSION from
+ *    circuits/toolchain.env (6.0.0; bb 4.x was published as `@aztec/bb.js`), the barretenberg the app's
  *    prover links.
  *  - The flavour: the app proves for the EVM target (keccak transcript, ZK),
  *    so the check is `verifierTarget: 'evm'`. Other flavours answer false for a
  *    good proof or fail outright.
- *  - The key: fetched from ONE repository at ONE commit, the files the app
- *    downloads (app/src/config/circuits.ts CIRCUITS_SOURCE), and refused unless
- *    its SHA-256 is the one pinned in `CIRCUITS` -- the key the deployed
- *    verifiers embed.
+ *  - The key: shipped in this package (verificationKeys.ts, generated from
+ *    circuits/<dir>/target/vk/vk), and refused unless its SHA-256 is the one
+ *    pinned in `CIRCUITS` -- the key the deployed verifiers embed. Nothing is
+ *    downloaded.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { lookupCircuit, type CircuitId } from './circuits.js';
-
-/** Where verification keys are read from. Not configurable: a caller who could move it could choose the key. */
-export const VK_SOURCE = {
-  repo: 'masselabs/kproof',
-  commit: '2eecca9958c4527765111386645e1654408eb3a0',
-  root: 'circuits/',
-} as const;
+import { VERIFICATION_KEYS } from './verificationKeys.js';
 
 /** Largest proof accepted, in bytes. The KProof circuits' proofs are 8768 and 9920 bytes. */
 export const MAX_PROOF_BYTES = 65_536;
@@ -60,7 +54,7 @@ export interface OffChainResult {
   ms: number;
 }
 
-/** What the check needs from the verifier module; the shape of `@aztec/bb.js` this file uses. */
+/** What the check needs from the verifier module; the shape of `@aztec-foundation/bb.js` this file uses. */
 export interface VerifierModule {
   BarretenbergSync: { new: (options: { backend: never }) => Promise<VerifierApi> };
   BackendType: { Wasm: unknown };
@@ -76,9 +70,6 @@ interface VerifierApi {
 }
 
 export interface OffChainOptions {
-  fetchImpl?: typeof fetch;
-  /** Milliseconds before a key download is abandoned. Default 30000. */
-  timeoutMs?: number;
   /** @internal Test seam: loads the verifier module instead of the dynamic import. */
   loadVerifier?: () => Promise<VerifierModule>;
 }
@@ -91,39 +82,36 @@ function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
-/** The URL of a circuit's verification key at the pinned commit. */
-export function vkUrl(circuitId: CircuitId): string {
-  const { layout } = lookupCircuit(circuitId);
-  return `https://raw.githubusercontent.com/${VK_SOURCE.repo}/${VK_SOURCE.commit}/${VK_SOURCE.root}${layout.dir}/target/vk/vk`;
+const keyCache = new Map<CircuitId, Uint8Array>();
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
-const vkCache = new Map<CircuitId, Promise<Uint8Array>>();
-
-async function downloadKey(id: CircuitId, expected: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<Uint8Array> {
-  const url = vkUrl(id);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetchImpl(url, { signal: controller.signal });
-    if (!res.ok) throw new Error(`could not download the verification key (HTTP ${res.status}) from ${url}`);
-    const key = new Uint8Array(await res.arrayBuffer());
-    const got = toHex(sha256(key));
-    if (got !== expected) throw new Error(`the verification key from ${url} has sha256 ${got}, expected ${expected}`);
-    return key;
-  } finally {
-    clearTimeout(timer);
-  }
+/**
+ * @internal The circuit's key decoded from `encoded`, refused unless its
+ * sha256 is `expected`. Exported for tests; verifyOffChain passes the shipped
+ * key and the pinned digest.
+ */
+export function decodeVerificationKey(id: CircuitId, encoded: string | undefined, expected: string): Uint8Array {
+  if (typeof encoded !== 'string' || encoded === '') throw new Error(`no verification key is shipped for ${id}`);
+  const key = base64ToBytes(encoded);
+  const got = toHex(sha256(key));
+  if (got !== expected) throw new Error(`the verification key shipped for ${id} has sha256 ${got}, expected ${expected}`);
+  return key;
 }
 
-/** The pinned key for a circuit, downloaded once per page and checked against its digest. */
-function verificationKey(id: CircuitId, expected: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<Uint8Array> {
-  let pending = vkCache.get(id);
-  if (!pending) {
-    pending = downloadKey(id, expected, fetchImpl, timeoutMs);
-    vkCache.set(id, pending);
-    pending.catch(() => vkCache.delete(id));
+/** The shipped key for a circuit, checked against its pinned digest once per page. */
+function verificationKey(id: CircuitId, expected: string): Uint8Array {
+  let key = keyCache.get(id);
+  if (!key) {
+    key = decodeVerificationKey(id, VERIFICATION_KEYS[id], expected);
+    keyCache.set(id, key);
   }
-  return pending;
+  return key;
 }
 
 let verifierPromise: Promise<{ backend: InstanceType<VerifierModule['UltraHonkVerifierBackend']> }> | undefined;
@@ -151,7 +139,7 @@ function verifier(load: () => Promise<VerifierModule>) {
   return verifierPromise;
 }
 
-const defaultLoad = () => import('@aztec/bb.js') as unknown as Promise<VerifierModule>;
+const defaultLoad = () => import('@aztec-foundation/bb.js') as unknown as Promise<VerifierModule>;
 
 /** Throws when the proof or the public inputs cannot be what this circuit produces. */
 function checkShape(id: CircuitId, publicInputCount: number, proof: unknown, publicInputs: unknown): asserts proof is string {
@@ -171,18 +159,15 @@ function checkShape(id: CircuitId, publicInputCount: number, proof: unknown, pub
  * Resolves `{ valid }` once the check ran: `valid` is false for a proof that
  * does not verify. Rejects when the check could not run, with the reason: an
  * unknown circuit (naming the known ones), a proof or public inputs of the
- * wrong shape, a key that cannot be downloaded or does not match its digest,
- * or a verifier that cannot be loaded.
+ * wrong shape, a shipped key that does not match its digest, or a verifier
+ * that cannot be loaded.
  */
 export async function verifyOffChain(circuitId: unknown, proof: unknown, publicInputs: unknown, options: OffChainOptions = {}): Promise<OffChainResult> {
   const started = Date.now();
   const { id, layout } = lookupCircuit(circuitId);
   checkShape(id, layout.publicInputs, proof, publicInputs);
-  const fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
-  const [key, { backend }] = await Promise.all([
-    verificationKey(id, layout.vkSha256, fetchImpl, options.timeoutMs ?? 30_000),
-    verifier(options.loadVerifier ?? defaultLoad),
-  ]);
+  const key = verificationKey(id, layout.vkSha256);
+  const { backend } = await verifier(options.loadVerifier ?? defaultLoad);
   let valid: boolean;
   try {
     valid = await backend.verifyProof(
@@ -199,6 +184,6 @@ export async function verifyOffChain(circuitId: unknown, proof: unknown, publicI
 
 /** @internal Test seam: forget cached keys and the loaded verifier. */
 export function resetOffChainVerifier(): void {
-  vkCache.clear();
+  keyCache.clear();
   verifierPromise = undefined;
 }

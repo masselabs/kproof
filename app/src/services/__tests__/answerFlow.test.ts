@@ -1,11 +1,11 @@
 import {AppError} from '../../errors';
-import {CIRCUITS_SOURCE, CIRCUIT_IDS, artifactsFor, circuitFileUrl} from '../../config/circuits';
+import {PACKAGED_CIRCUIT_FILES} from '../../config/circuits';
 import type {ProofRequest} from '../../domain/request';
 import {approveAndProve, decline, type AnswerFlowDeps} from '../answerFlow';
 import {readHistory} from '../history';
 import {createAnsweredStore} from '../answeredStore';
 import {resetClaimsForTests} from '../relayAnswer';
-import type {FsPort} from '../circuitFiles';
+import type {CircuitStorage} from '../circuitFiles';
 import type {Vault} from '../vault';
 import {memoryKv} from '../../testing/memoryKv';
 
@@ -23,25 +23,27 @@ const vault: Vault = {
   cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}}],
 };
 
-function okFs(): FsPort {
+/** An Android-shaped package (every file copied out) whose files all match the pinned digests. */
+function okStorage(pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]))): CircuitStorage {
   const files = new Map<string, string>();
-  const sha = (url: string) => {
-    for (const id of CIRCUIT_IDS) {
-      const a = artifactsFor(CIRCUITS_SOURCE, id);
-      for (const f of [a.json, a.srs, a.vk]) if (url === circuitFileUrl(CIRCUITS_SOURCE, f)) return f.sha256;
-    }
-    throw new Error(url);
-  };
   return {
-    documentDir: '/d',
-    exists: async (p) => files.has(p),
-    mkdir: async () => undefined,
-    unlink: async (p) => void files.delete(p),
-    sha256: async (p) => files.get(p)!,
-    download: async (url, p) => {
-      files.set(p, sha(url));
-      return 200;
+    fs: {
+      exists: async (p) => files.has(p),
+      mkdir: async () => undefined,
+      unlink: async (p) => void files.delete(p),
+      move: async (a, b) => {
+        files.set(b, files.get(a)!);
+        files.delete(a);
+      },
+      sha256: async (p) => files.get(p)!,
     },
+    packaged: {
+      root: null,
+      exists: async (name) => pkg.has(name),
+      copyTo: async (name, dest) => void files.set(dest, pkg.get(name)!),
+    },
+    copyDir: '/d/circuit-files',
+    legacyDirs: ['/d/circuits'],
   };
 }
 
@@ -65,7 +67,7 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
       order.push('auth');
       return vault;
     },
-    fs: okFs(),
+    circuitFiles: okStorage(),
     prover: {
       generate: (_c, _s, inputs) => {
         order.push(`prove:${inputs.length}`);
@@ -79,7 +81,6 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
         return true;
       },
     },
-    circuits: CIRCUITS_SOURCE,
     history: kv,
     now: () => new Date('2026-10-27T12:00:00Z'),
     yieldFrame: async () => undefined,
@@ -196,12 +197,25 @@ describe('approveAndProve', () => {
     expect((await readHistory(kv))[0]).toMatchObject({result: 'failed', errorCode: 'E2004'});
   });
 
-  test('circuit file failure answers error E2003', async () => {
-    const fs = okFs();
-    fs.download = async () => 503;
-    const {deps, posts} = setup({fs});
-    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({answered: true, code: 'E2003'});
+  test('a circuit file that does not match its pinned digest answers error E2003 and is never proved with', async () => {
+    const pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]));
+    pkg.set('mdl_kr_age.json', 'f'.repeat(64));
+    const {deps, posts, order} = setup({circuitFiles: okStorage(pkg)});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    expect(r).toMatchObject({answered: true, code: 'E2003'});
+    expect(r.ok === false && r.detail).toMatch(/^mdl_kr_age\.json: copied digest f{64} is not the pinned [0-9a-f]{64}$/);
     expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2003'});
+    expect(order.filter((o) => o.startsWith('prove') || o.startsWith('verify'))).toEqual([]);
+  });
+
+  test('a circuit file missing from the app package answers error E2003 naming it', async () => {
+    const pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]));
+    pkg.delete('mdl_kr_ownership_age.srs');
+    const {deps, posts, order} = setup({circuitFiles: okStorage(pkg)});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    expect(r).toMatchObject({answered: true, code: 'E2003', detail: 'circuit file mdl_kr_ownership_age.srs is not in the app package'});
+    expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2003'});
+    expect(order.filter((o) => o.startsWith('prove'))).toEqual([]);
   });
 
   test('relay refuses the proof: the person sees why', async () => {

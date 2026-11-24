@@ -30,7 +30,7 @@ export interface CircuitLayout {
 export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   mdl_kr_ownership: {
     dir: 'mdl/kr-ownership',
-    vkSha256: '5a8ffb281836e1090f3f3362687d4fc088ef6b0a413a5c46fa869377071bba82',
+    vkSha256: '96a25113305df5350263b1a7772403e982678089c5ab4f4d1a1fc0f9c57da1d4',
     publicInputs: 97,
     scope: 0,
     nullifier: 32,
@@ -38,7 +38,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_age: {
     dir: 'mdl/kr-age',
-    vkSha256: 'b3207f9767612cf404ae48457c1dd2cf5fe600c71459a4381888de44656cb353',
+    vkSha256: 'fdfef3d8adc6d03b509e397085f1cb7c9c76618da19395f635bfab8d7d8dd8a2',
     publicInputs: 66,
     scope: 0,
     nullifier: 32,
@@ -46,7 +46,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_region: {
     dir: 'mdl/kr-region',
-    vkSha256: 'd4a51be6959c5e10f93ac93b7a9fc6a8fa44c6e71730e43456c5e3a33b5cddde',
+    vkSha256: 'cc1aa0dba26618852c460618f219fc818f52f21e65c522d8fa09a6f7d0cccefe',
     publicInputs: 96,
     scope: 0,
     nullifier: 32,
@@ -63,9 +63,10 @@ export function lookupCircuit(id: unknown): { id: CircuitId; layout: CircuitLayo
 
 /**
  * Where each circuit's proofs are checked on chain, per KProof environment.
- * Addresses come from zkproofport/circuits deployment records (circuits commit
- * 35a8df4, Base Sepolia, 2026-10-22); the fixture proofs in `fixtures/` verify
- * against them (circuits `scripts/verify-onchain.sh`, 2026-10-27).
+ * Addresses come from this repository's deployment records
+ * (circuits/deployments/base-sepolia/, bb 6.0.0 verifiers, 2026-11-24); the
+ * fixture proofs in `fixtures/` verify against them (circuits
+ * `scripts/verify-onchain.sh`).
  *
  * There is no production row yet: asking for it throws instead of reusing the
  * staging contracts.
@@ -86,9 +87,9 @@ export const NETWORKS = {
     rpcUrl: 'https://sepolia.base.org',
     relayUrl: 'https://stg-api.koreanproof.com',
     verifiers: {
-      mdl_kr_ownership: '0x49c03b925583aa8528bbfba5a1a4e1f9b157c95a',
-      mdl_kr_age: '0x45d4850a9b197ceba185b5069fb13ce0be1dc6d6',
-      mdl_kr_region: '0x044116df792eb424c9648df2deeda97afa617ac0',
+      mdl_kr_ownership: '0x8bd420f52091658d2c78159bccd417217a910ded',
+      mdl_kr_age: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048',
+      mdl_kr_region: '0x5508e6abaedd20f4b2c13ff7048f1c41003034a0',
     },
   },
 } as const satisfies Record<string, Network>;

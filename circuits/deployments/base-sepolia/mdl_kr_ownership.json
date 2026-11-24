@@ -1,0 +1,28 @@
+{
+  "circuit": "mdl_kr_ownership",
+  "contract": "HonkVerifier",
+  "address": "0x8bd420f52091658d2c78159bccd417217a910ded",
+  "txHash": "0x5f8fa070093a9d5314d148ba00b9cea9cc5c41b2ad34cf521d7243f7790900bd",
+  "blockNumber": 62890929,
+  "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "bbVersion": "6.0.0",
+  "nargoVersion": "1.0.0",
+  "sourceCommit": "a65c78fdecf6c8b5b3df46a0f70cc9618512855e",
+  "runtimeCodeHash": "0x373388fd7e4830d712618c1f578b0d651f44a0e7f389720da36eb31f7ea2107f",
+  "libraries": {
+    "RelationsLib": {
+      "address": "0xb14ef9b8a493e2193545cc93173e4af02986b25d",
+      "codeHash": "0x91e4ccccff025d5ee202982e4a4fea35e96d2818acdb48f1e59dbff288e3b45c"
+    },
+    "ZKTranscriptLib": {
+      "address": "0x3c82d274fbf3329b5fce346d7e669ce98fa25f33",
+      "codeHash": "0x8a95d4156510e08db99e2410003fb6f3fb8c3411507d8513f34c912c26c6a53e"
+    }
+  },
+  "deployedFrom": "mdl/kr-ownership/target/MdlKrOwnership.sol",
+  "sourceSha256": "b540486af061e71b715eb469fa62a726480ed791cb74b900f1767d2d10a760b7",
+  "vkHash": "0x05119c0705af83f5601623cde6d34412274df5f495ce29408dd6cdb61d805b95",
+  "sourceModified": false
+}

@@ -290,7 +290,7 @@
     "E1008": {"title": "Not a KProof proof request QR code", "body": "Point the camera at the proof request QR code shown by the service."},
     "E2001": {"title": "No ID", "body": "Add the ID needed for this proof first."},
     "E2002": {"title": "Can't prove this", "body": "The details on this ID can't prove what was asked."},
-    "E2003": {"title": "Couldn't prepare the proof circuit", "body": "The circuit files couldn't be downloaded, or they don't match the expected files. Check your connection and try again."},
+    "E2003": {"title": "Couldn't prepare the proof circuit", "body": "The app's circuit files couldn't be prepared, or they don't match the expected files. Restart the app and try again. If it keeps happening, reinstall the app."},
     "E2004": {"title": "Couldn't create the proof", "body": "Computing the proof on this phone failed."},
     "E2005": {"title": "Bring your ID in again", "body": "The saved ID details can't be used for a proof. Delete the ID and bring it in again."},
     "E3001": {"title": "Can't reach the server", "body": "Check your connection. Your answer did not reach the service."},

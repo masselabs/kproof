@@ -1,0 +1,42 @@
+{
+  "files": {
+    "mdl_kr_ownership.json": {
+      "source": "mdl/kr-ownership/target/mdl_kr_ownership.json",
+      "sha256": "e413b6ff6f5bfea31c39cb977c9f8b8ceae16f6e7a80631e824569720d011cad"
+    },
+    "mdl_kr_ownership.vk": {
+      "source": "mdl/kr-ownership/target/vk/vk",
+      "sha256": "96a25113305df5350263b1a7772403e982678089c5ab4f4d1a1fc0f9c57da1d4"
+    },
+    "mdl_kr_age.json": {
+      "source": "mdl/kr-age/target/mdl_kr_age.json",
+      "sha256": "da36dfbbb4547ef0ca00f0bbed9f0bf8665a3da1428ef78aeded75e03a1bdbe1"
+    },
+    "mdl_kr_age.vk": {
+      "source": "mdl/kr-age/target/vk/vk",
+      "sha256": "fdfef3d8adc6d03b509e397085f1cb7c9c76618da19395f635bfab8d7d8dd8a2"
+    },
+    "mdl_kr_ownership_age.srs": {
+      "source": "mdl/kr-ownership/target/mdl_kr_ownership.srs",
+      "sameAs": ["mdl/kr-age/target/mdl_kr_age.srs"],
+      "sha256": "2063ff0d8655f90f64bda1023b486f80c99ecdfc41dd39d1340e076fdf071585"
+    },
+    "mdl_kr_region.json": {
+      "source": "mdl/kr-region/target/mdl_kr_region.json",
+      "sha256": "e5d8566b8ec3e2bb663dfc517c6f27eeaa7cf3bae307642ada0745939c80c818"
+    },
+    "mdl_kr_region.vk": {
+      "source": "mdl/kr-region/target/vk/vk",
+      "sha256": "cc1aa0dba26618852c460618f219fc818f52f21e65c522d8fa09a6f7d0cccefe"
+    },
+    "mdl_kr_region.srs": {
+      "source": "mdl/kr-region/target/mdl_kr_region.srs",
+      "sha256": "49107e2302da935a175adbf5692d9944fe8ed4d272c23883027fb8a9d643fb7a"
+    }
+  },
+  "circuits": {
+    "mdl_kr_ownership": {"json": "mdl_kr_ownership.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_ownership.vk"},
+    "mdl_kr_age": {"json": "mdl_kr_age.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_age.vk"},
+    "mdl_kr_region": {"json": "mdl_kr_region.json", "srs": "mdl_kr_region.srs", "vk": "mdl_kr_region.vk"}
+  }
+}

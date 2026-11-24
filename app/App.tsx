@@ -8,6 +8,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {useTranslation} from 'react-i18next';
 import {handleOpenedUrl} from './src/app/deepLinks';
+import {removeOldCircuitDownloads} from './src/app/deps';
 import {session, useSession} from './src/state/session';
 import type {RootStackParamList, TabParamList} from './src/navigation/types';
 import {ErrorModal} from './src/ui/ErrorModal';
@@ -95,6 +96,8 @@ function Tabs() {
 }
 
 function useAppLifecycle() {
+  useEffect(() => removeOldCircuitDownloads(), []);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'background') session.background(Date.now());

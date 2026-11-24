@@ -3,10 +3,11 @@
 #
 #   ./scripts/install-mopro-toolchain.sh
 #
-# Zig is needed since mopro 0.3.7: the barretenberg-rs prebuilt that noir-rs
-# v1.0.0-beta.19 links is built against Zig's libc++ (std::__1), so the
-# Android library must be linked with Zig; the NDK's libc++ (std::__ndk1) is
-# ABI-incompatible. mopro's own CI uses Zig 0.16.0. Zig goes to
+# Zig is needed since mopro 0.3.7: the barretenberg-rs prebuilt that the
+# vendored noir-rs links (=6.0.0) is built against Zig's libc++ (std::__1), so
+# the Android library must be linked with Zig -- and the vendored noir-rs
+# compiles its reference-string shim with `zig c++` for Android; the NDK's
+# libc++ (std::__ndk1) is ABI-incompatible. mopro's own CI uses Zig 0.16.0. Zig goes to
 # ~/.zig/<version>/ (checked against ziglang.org's published SHA-256) so it
 # does not displace another Zig on PATH; mopro_build.sh puts it first.
 #
@@ -31,7 +32,28 @@ UBRN_REV=f110658c9dc5d8ee7481341fff1165e4532c2c27
 # rustup puts cargo in ~/.cargo/bin and edits only interactive shell profiles.
 command -v cargo >/dev/null 2>&1 || PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 command -v cargo >/dev/null 2>&1 || { echo "cargo not found; install Rust (rustup)" >&2; exit 1; }
+# The targets scripts/mopro_build.sh builds (x86_64-linux-android only with
+# --with-x86_64-android). Adding a target changes no default toolchain.
+if command -v rustup >/dev/null 2>&1; then
+  rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android
+fi
 cargo install mopro-cli --version "$MOPRO_CLI_VERSION" --locked
+# mopro copies its app templates at run time from the mopro-ffi source cargo
+# extracted when it built the CLI; that path is compiled into the binary.
+# Cargo deletes extracted sources nothing has used for a month
+# (https://doc.rust-lang.org/cargo/reference/config.html, "Global caches"),
+# and nothing else here uses the crates.io mopro-ffi (the prover takes it from
+# git) -- so on 2026-11-24 `mopro build` died with "Failed to copy
+# react_native folder". Reinstalling makes cargo extract it again.
+mopro_template() {
+  local src
+  src=$(grep -ao '/[A-Za-z0-9._/-]*/mopro-ffi-[0-9][0-9.]*/src/app_config/constants\.rs' "$(command -v mopro)" | head -1)
+  [ -n "$src" ] && echo "${src%/src/app_config/constants.rs}/src/app_config/template/react_native"
+}
+if [ ! -d "$(mopro_template)" ]; then
+  cargo install mopro-cli --version "$MOPRO_CLI_VERSION" --locked --force
+  [ -d "$(mopro_template)" ] || { echo "mopro's react_native template is still missing: '$(mopro_template)'" >&2; exit 1; }
+fi
 if ! cargo install --list | grep -q "^uniffi-bindgen-react-native .*#${UBRN_REV:0:8}"; then
   cargo install --git "$UBRN_GIT" --rev "$UBRN_REV" --locked --force uniffi-bindgen-react-native
 fi
