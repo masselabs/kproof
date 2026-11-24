@@ -32,11 +32,12 @@ a separate, private repository, `kproof-server`.
 
 ## Building the prover and circuits
 
-- Circuits: toolchain pinned in `circuits/toolchain.env` (nargo 1.0.0-beta.19,
-  bb 4.2.0-aztecnr-rc.2); `circuits/scripts/install-toolchain.sh`, then
-  `circuits/scripts/build.sh mdl/kr-age`. The committed `target/` files are the
-  CI builds copied from zkproofport/circuits (commit 973b9e9; `mdl/` unchanged
-  since 35a8df4, which the Base Sepolia verifiers were deployed from). A local
+- Circuits: toolchain pinned in `circuits/toolchain.env` (nargo 1.0.0,
+  bb 6.0.0); `circuits/scripts/install-toolchain.sh`, then
+  `circuits/scripts/build.sh mdl/kr-age`. The committed `target/` files are
+  built by this repository's CI (`.github/workflows/build-circuits.yml`); the
+  Base Sepolia verifiers were deployed from them
+  (`circuits/deployments/base-sepolia/`). A local
   rebuild produces the same bytecode and verification key; only the absolute
   source paths nargo records in `file_map` differ, so local builds are not
   committed.

@@ -48,7 +48,7 @@ npx react-native run-ios          # 또는 ios/KProof.xcworkspace 열기
 git에 들어 있습니다. 네이티브 라이브러리는 빌드 결과물이라 커밋하지 않습니다:
 `MoproFfiFramework.xcframework/**/*.a`(iOS 슬라이스마다 약 150 MB)와
 `android/src/main/jniLibs/`. `../scripts/mopro_build.sh`가 `../mopro`(mopro-ffi 0.3.7,
-noir_rs v1.0.0-beta.19, barretenberg 4.2.0-aztecnr-rc.2 — 회로 산출물을 만든 것과 같은
+Noir 1.0.0 기반으로 저장소에 포함한 noir_rs, barretenberg 6.0.0 — 회로 산출물을 만든 것과 같은
 barretenberg)로 빌드하고 `../scripts/sync-mopro-bindings.sh`가 여기에 씁니다.
 
 `.npmrc`는 `ignore-scripts=true`입니다. 의존성 중 설치 스크립트가 있는 것은 바인딩
@@ -58,12 +58,13 @@ barretenberg)로 빌드하고 `../scripts/sync-mopro-bindings.sh`가 여기에 �
 ### 회로
 
 `src/config/circuits.ts`는 출처를 하나만 둡니다: `{repo, commit, root}` —
-`masselabs/kproof`의 `2eecca9958c4527765111386645e1654408eb3a0`, `circuits/` 아래.
+`masselabs/kproof`의 `362c34cc3ae62381e3f90aa1a31cae4527f02da7`, `circuits/` 아래.
 그리고 거기서 내려받는 모든 파일(회로 JSON, SRS, 검증 키)의 sha256을 그 커밋의
 `SHA256SUMS`에서 옮겨 적어 둡니다. 다이제스트가 다른 파일은 지우고 증명을 멈춥니다.
-브랜치, "최신", 대체 출처는 없습니다. 이 파일들은 `zkproofport/circuits` `35a8df4`와
-바이트 단위로 같고, SDK가 확인하는 Base Sepolia 검증 컨트랙트가 그 커밋에서 배포되었습니다.
-각 검증 컨트랙트의 바이트코드에 고정된 키의 `vk_hash`가 들어 있습니다.
+브랜치, "최신", 대체 출처는 없습니다. 이 파일들은 이 저장소 CI의 빌드 결과물(nargo 1.0.0,
+bb 6.0.0)이고, SDK가 확인하는 Base Sepolia 검증 컨트랙트가 이 파일들로 배포되었습니다
+(`circuits/deployments/base-sepolia/`). 각 검증 컨트랙트의 바이트코드에 고정된 키의
+`vk_hash`가 들어 있습니다.
 
 ## 앱 아이콘과 시작 화면
 

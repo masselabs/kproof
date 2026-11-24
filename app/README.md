@@ -51,9 +51,9 @@ package's sources and templates (podspec, `package.json`, `cpp/`, `ios/`,
 `src/`, `lib/`, Android build files) are tracked. The native libraries are build
 output and are NOT committed: `MoproFfiFramework.xcframework/**/*.a` (~150 MB
 per iOS slice) and `android/src/main/jniLibs/`. `../scripts/mopro_build.sh`
-builds them from `../mopro` (mopro-ffi 0.3.7, noir_rs v1.0.0-beta.19,
-barretenberg 4.2.0-aztecnr-rc.2 -- the barretenberg the circuit artifacts were
-built with) and `../scripts/sync-mopro-bindings.sh` writes them here.
+builds them from `../mopro` (mopro-ffi 0.3.7, the vendored noir_rs on Noir
+1.0.0, barretenberg 6.0.0 -- the barretenberg the circuit artifacts were built
+with) and `../scripts/sync-mopro-bindings.sh` writes them here.
 
 `.npmrc` sets `ignore-scripts=true`. The only install script in the tree is
 lefthook's postinstall, pulled in through the binding package's
@@ -63,14 +63,14 @@ hook into `.git/hooks` on the first install.
 ### Circuits
 
 `src/config/circuits.ts` names ONE source, `{repo, commit, root}` --
-`masselabs/kproof` at `2eecca9958c4527765111386645e1654408eb3a0`, under
+`masselabs/kproof` at `362c34cc3ae62381e3f90aa1a31cae4527f02da7`, under
 `circuits/` -- and the sha256 of every file the app downloads from it (circuit
 JSON, SRS, verification key), copied from that commit's `SHA256SUMS`. A file
 whose digest differs is deleted and the proof stops; there is no branch, no
-"latest", and no fallback source. The files there are byte-identical to
-`zkproofport/circuits` `35a8df4`, from which the Base Sepolia verifiers the SDK
-checks against were deployed; each verifier's bytecode embeds the `vk_hash` of
-the pinned key.
+"latest", and no fallback source. The files there are this repository's CI
+build (nargo 1.0.0, bb 6.0.0); the Base Sepolia verifiers the SDK checks
+against were deployed from them (`circuits/deployments/base-sepolia/`), and
+each verifier's bytecode embeds the `vk_hash` of the pinned key.
 
 ## App icon and launch screen
 
