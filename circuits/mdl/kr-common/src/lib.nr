@@ -9,7 +9,7 @@
 // which we cannot verify until the issuer HMAC secret is provisioned.
 // The new formula is simpler and does not depend on HS256 at all.
 
-use dep::keccak256::keccak256;
+use keccak256::keccak256;
 
 // Fixed buffer sizes - inputs are UTF-8 / ASCII plaintext, zero-padded.
 // All circuits and external provers (mobile mopro, gen_prover_toml.mjs)

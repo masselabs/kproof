@@ -36,6 +36,8 @@ cache/
 
 # Foundry dependencies (restore with: forge install)
 lib/
+# scripts/lib holds the shared shell helpers (toolchain.sh), not forge libraries.
+!scripts/lib/
 
 # mDL test fixtures (contain personal info — do NOT commit)
 mdl/kr-ownership/test-vectors/

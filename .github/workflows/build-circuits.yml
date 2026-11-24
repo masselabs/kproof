@@ -48,19 +48,16 @@ jobs:
           npm ci
           npm run build --workspace sdk
 
+      # The scripts resolve nargo and bb from the versioned folders
+      # (scripts/lib/toolchain.sh). --make-default also puts the pair on PATH
+      # for anything that runs `nargo` / `bb` directly. The SRS is written
+      # from the vk with python3 and curl (generate_srs.sh), so no Rust tool
+      # is built or cached.
       - name: Install the pinned nargo and bb (toolchain.env)
         run: |
-          ./scripts/install-toolchain.sh
+          ./scripts/install-toolchain.sh --make-default
           echo "$HOME/.nargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.bb" >> "$GITHUB_PATH"
-
-      # build.sh writes each circuit's SRS with noir-rs's srs_downloader, a Rust
-      # build of several minutes; keep it between runs, keyed by the toolchain.
-      - name: Cache the noir-rs SRS tool
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/noir-rs-tags
-          key: noir-rs-srs-${{ hashFiles('circuits/toolchain.env') }}
 
       - name: Build every circuit
         run: |

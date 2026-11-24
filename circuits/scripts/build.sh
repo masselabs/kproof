@@ -42,13 +42,13 @@ echo ""
 # THE bb VERSION IS CHECKED, NOT JUST PRINTED.
 #
 # This line used to only echo the version, and on 2026-09-03 at 01:21 — the same
-# minute bb 1.2.0 was installed on a machine — proofs for all three Korea Mobile
-# ID circuits were generated with it and committed. Nothing complained. The
+# minute bb 1.2.0 was installed on a machine — proofs for three circuits were
+# generated with it and committed. Nothing complained. The
 # mistake surfaced only on 2026-09-04, when the pinned bb refused those proofs
 # with "Conversion error here usually implies some bad proof serde or parsing".
 #
 # WHY NOTHING CAUGHT IT. The two versions produce the SAME verification key —
-# measured, byte for byte, on mdl/kr-age. So the key cannot tell you which bb
+# measured, byte for byte, on one of those circuits. So the key cannot tell you which bb
 # made a proof. The only visible difference is the proof itself: 16256 bytes
 # from the pinned build, 16224 from 1.2.0, for the identical circuit and
 # witness. A 32-byte difference in an opaque blob is not something anyone spots.
@@ -60,30 +60,14 @@ echo ""
 # comparing output across versions is a legitimate thing to do. It is not a way
 # past a surprise: anything it produces must be treated as scratch.
 # The pinned set lives in ../toolchain.env; read it rather than restate it.
+# scripts/lib/toolchain.sh resolves the binaries from the versioned folders
+# install-toolchain.sh fills (never from PATH, where another session's
+# toolchain may sit), asks each its version, refuses a mismatch, and puts the
+# pair first on PATH so the post-build hooks run the same nargo and bb.
 # shellcheck disable=SC1091
-. "${CIRCUITS_DIR}/toolchain.env"
-BB_VERSION_GOT=$(bb --version 2>/dev/null || echo "not found")
-NARGO_VERSION_GOT=$(nargo --version 2>/dev/null | sed -n 's/^nargo version = //p')
-echo "bb CLI version:    $BB_VERSION_GOT ($(command -v bb || echo 'not on PATH'))"
-echo "nargo version:     ${NARGO_VERSION_GOT:-not found} ($(command -v nargo || echo 'not on PATH'))"
-
-if [ "$BB_VERSION_GOT" != "$BB_VERSION" ] || [ "$NARGO_VERSION_GOT" != "$NARGO_VERSION" ]; then
-    if [ "${BB_ALLOW_VERSION_MISMATCH:-0}" = "1" ]; then
-        echo "  [!] Version mismatch allowed by BB_ALLOW_VERSION_MISMATCH=1."
-        echo "      Whatever this produces is scratch. Do not commit it."
-    else
-        echo ""
-        echo "[FAIL] Wrong toolchain. toolchain.env pins nargo ${NARGO_VERSION} and bb ${BB_VERSION}."
-        echo ""
-        echo "  The verification key can come out identical across bb versions while"
-        echo "  the PROOF format differs; that is how three circuits ended up with"
-        echo "  unverifiable proofs committed on 2026-09-03. So this refuses."
-        echo ""
-        echo "  Install the pinned pair:  scripts/install-toolchain.sh"
-        echo "  To compare versions on purpose: BB_ALLOW_VERSION_MISMATCH=1"
-        exit 1
-    fi
-fi
+. "${SCRIPT_DIR}/lib/toolchain.sh"
+echo "bb CLI version:    $("$BB_BIN" --version 2>/dev/null || echo 'not found') ($BB_BIN)"
+echo "nargo version:     $("$NARGO_BIN" --version 2>/dev/null | sed -n 's/^nargo version = //p') ($NARGO_BIN)"
 echo ""
 
 rm -f ./target/*.json ./target/*.sol
@@ -95,7 +79,7 @@ rm -f ./target/*.json ./target/*.sol
 # removes a path that a container wrote into, the next container still resolves
 # the old, now-deleted inode for it and dies with
 #   Failed to open data file for writing: ./target/vk/vk (No such file or directory)
-# Measured on kr-age, 6 consecutive builds each: `rm -rf ./target/vk` + let bb
+# Measured on one circuit, 6 consecutive builds each: `rm -rf ./target/vk` + let bb
 # create it = 2 of 3 builds fail; `rm -rf` + host mkdir = 1 of 2 fail. Keeping the
 # directory fixed vk and moved the identical failure onto ./target/proof, the
 # other directory that was being `rm -rf`'d — so neither is removed now. Keeping
@@ -164,14 +148,16 @@ if [ "$HAS_POST_BUILD_HOOK" = false ] && [ -f "./Prover.toml" ]; then
 
     # 4. Generate Proof (Keccak oracle hash + ZK)
     echo "4. Generating Proof (Keccak + ZK)..."
+    PROVE_T0=$(python3 -c 'import time; print(time.time())')
     bb prove \
       -b "$CIRCUIT_JSON" \
       -w ./target/proof/witness.gz \
       -k ./target/vk/vk \
       -o ./target/proof \
       -t evm
+    PROVE_S=$(python3 -c "import time; print(f'{time.time() - $PROVE_T0:.1f}')")
     PROOF_SIZE=$(wc -c < ./target/proof/proof)
-    echo "Proof generation complete: $PROOF_SIZE bytes"
+    echo "Proof generation complete: $PROOF_SIZE bytes in ${PROVE_S} s (bb prove wall time)"
     echo ""
 
     # 5. Convert Proof to hex
@@ -236,7 +222,10 @@ echo "8. Generating SRS (reference string)..."
 # build on 2026-10-27 reused v1's 2^18 file for a 2^19 circuit.)
 SRS_STAMP="./target/${CIRCUIT_NAME}.srs.toolchain"
 BYTECODE_SHA=$(python3 -I -c 'import json,sys,hashlib; print(hashlib.sha256(json.load(open(sys.argv[1]))["bytecode"].encode()).hexdigest())' "$CIRCUIT_JSON")
-SRS_STAMP_WANT="${NOIR_RS_TAG} bytecode-sha256:${BYTECODE_SHA}"
+# "vk-sized" names the generator: since 2026-11-17 generate_srs.sh sizes the
+# file from the vk. Stamps without it come from noir-rs's srs_downloader, which
+# wrote two-point files for nargo 1.0.0 bytecode, so they are regenerated.
+SRS_STAMP_WANT="${NOIR_RS_TAG} vk-sized bytecode-sha256:${BYTECODE_SHA}"
 if [ -f "./target/${CIRCUIT_NAME}.srs" ] && [ "$(cat "$SRS_STAMP" 2>/dev/null)" != "$SRS_STAMP_WANT" ]; then
     echo "SRS was written for: $(cat "$SRS_STAMP" 2>/dev/null || echo 'an unrecorded noir-rs / circuit')"
     echo "  regenerating for:  ${SRS_STAMP_WANT}"
@@ -246,9 +235,9 @@ if [ -f "./target/${CIRCUIT_NAME}.srs" ]; then
     echo "SRS already present: $(wc -c < "./target/${CIRCUIT_NAME}.srs") bytes"
 else
     SRS_TOOL="${SCRIPT_DIR}/generate_srs.sh"
-    # The generator takes the path under circuits/ (mdl/kr-age), not the bare
-    # folder name: given "kr-age" it looks for circuits/kr-age and fails. That
-    # stayed hidden while every circuit already had a .srs to reuse.
+    # The generator takes the path under circuits/ (a/b for a nested circuit),
+    # not the bare folder name: given "b" it looks for circuits/b and fails.
+    # That stayed hidden while every circuit already had a .srs to reuse.
     CIRCUIT_REL_DIR="${CIRCUIT_DIR#"${CIRCUITS_DIR}"/}"
     if ! "$SRS_TOOL" "$CIRCUIT_REL_DIR"; then
         echo "Error: SRS generation failed for ${CIRCUIT_DIR_NAME}." >&2
@@ -263,25 +252,87 @@ if [ ! -f "./target/${CIRCUIT_NAME}.srs" ]; then
     echo "  repository shipped a build with no reference string." >&2
     exit 1
 fi
+# The file must hold exactly the 2^k + 1 points the vk's circuit size asks for.
+# A generator that cannot read the bytecode once wrote a 276-byte, two-point
+# file for every circuit and reported success (2026-11-17), so the count is
+# checked here against the bb-written vk instead of trusting the generator.
+if ! python3 -I - "./target/vk/vk" "./target/${CIRCUIT_NAME}.srs" <<'PY'
+import struct, sys
+k = int.from_bytes(open(sys.argv[1], 'rb').read()[:32], 'big')
+blob = open(sys.argv[2], 'rb').read()
+want = max(1 << k, 512) + 1  # generate_srs.sh / the vendored noir-rs get_srs_size
+g1_len = struct.unpack('<Q', blob[:8])[0] if len(blob) >= 8 else -1
+got = struct.unpack('<I', blob[-4:])[0] if len(blob) >= 4 else -1
+size_ok = len(blob) == 8 + want * 64 + 8 + 128 + 4
+if not (size_ok and g1_len == want * 64 and got == want):
+    sys.exit(f'{sys.argv[2]}: {len(blob)} bytes, {got} points; the vk says 2^{k}, so max(2^{k}, 512) + 1 = {want} points '
+             f'({8 + want * 64 + 8 + 128 + 4} bytes)')
+print(f'SRS point count matches the vk: max(2^{k}, 512) + 1 = {want}')
+PY
+then
+    rm -f "./target/${CIRCUIT_NAME}.srs" "$SRS_STAMP"
+    echo "Error: the reference string does not match this circuit's size; removed it." >&2
+    exit 1
+fi
 echo "$SRS_STAMP_WANT" > "$SRS_STAMP"
+
+# A 2^21 reference string is 134,217,940 bytes, over GitHub's 100 MiB file
+# limit, so it cannot be committed (or fetched by the app) as one file. Such a
+# file is published as <name>.srs.part0, .part1, ... of at most 64 MiB each;
+# the joined file stays local (gitignored per circuit) and SHA256SUMS lists
+# both the parts and the joined file, so the app checks each part and then
+# what it reassembled. Smaller files are published whole, as before.
+SRS_FILE="./target/${CIRCUIT_NAME}.srs"
+rm -f "./target/${CIRCUIT_NAME}.srs.part"*
+if [ "$(wc -c < "$SRS_FILE")" -gt $((95 * 1024 * 1024)) ]; then
+    python3 -I - "$SRS_FILE" <<'PY'
+import sys
+path = sys.argv[1]
+part = 64 * 1024 * 1024
+with open(path, 'rb') as f:
+    data = f.read()
+parts = [data[i:i + part] for i in range(0, len(data), part)]
+for i, chunk in enumerate(parts):
+    with open(f'{path}.part{i}', 'wb') as out:
+        out.write(chunk)
+joined = b''.join(open(f'{path}.part{i}', 'rb').read() for i in range(len(parts)))
+if joined != data:
+    sys.exit('the SRS parts do not join back into the SRS')
+print(f'SRS split into {len(parts)} parts of at most {part} bytes')
+PY
+    if ! git -C "$CIRCUIT_DIR" check-ignore -q "$SRS_FILE"; then
+        echo "Error: $SRS_FILE is over GitHub's file limit but not gitignored;" >&2
+        echo "  add it to .gitignore beside the other split reference strings." >&2
+        exit 1
+    fi
+fi
 echo "SRS ready: $(wc -c < "./target/${CIRCUIT_NAME}.srs") bytes"
 echo ""
 
 echo "9. Publishing digests..."
-if ! "${SCRIPT_DIR}/write-digests.sh"; then
-    echo "Error: digest publication failed." >&2
-    echo "  The app verifies every downloaded file against these; without them it" >&2
-    echo "  falls back to comparing byte counts." >&2
-    exit 1
-fi
-for manifest in "./target/SHA256SUMS" "./target/vk/SHA256SUMS"; do
-    if [ ! -f "$manifest" ]; then
-        echo "Error: $manifest was not written." >&2
+# A gitignored target/ (a prototype such as oprf-nullifier-poc, a probe) is
+# never committed or downloaded, and write-digests.sh skips it, so there is
+# nothing to publish -- and running it would only rewrite every other
+# circuit's manifests from whatever artefacts sit on disk.
+if git -C "$CIRCUIT_DIR" check-ignore -q ./target; then
+    echo "./target is gitignored: nothing is published, so no digests (write-digests.sh not run)"
+    echo ""
+else
+    if ! "${SCRIPT_DIR}/write-digests.sh"; then
+        echo "Error: digest publication failed." >&2
+        echo "  The app verifies every downloaded file against these; without them it" >&2
+        echo "  falls back to comparing byte counts." >&2
         exit 1
     fi
-done
-echo "Digests published"
-echo ""
+    for manifest in "./target/SHA256SUMS" "./target/vk/SHA256SUMS"; do
+        if [ ! -f "$manifest" ]; then
+            echo "Error: $manifest was not written." >&2
+            exit 1
+        fi
+    done
+    echo "Digests published"
+    echo ""
+fi
 
 echo "=================================================="
 echo "Build complete: ${CIRCUIT_DIR_NAME}"

@@ -6,4 +6,3 @@ authors = ["zkproofport"]
 
 [dependencies]
 keccak256 = { path = "../../deps/keccak256" }
-coinbase_libs = { path = "../../coinbase-libs" }

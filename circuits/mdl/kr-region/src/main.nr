@@ -12,8 +12,8 @@
 // reveals only that the holder resides in the requested si/do (and that
 // they pass the nullifier check).
 
-use dep::keccak256::keccak256;
-use dep::mdl_kr_common::{
+use keccak256::keccak256;
+use mdl_kr_common::{
     verify_nullifier,
     extract_region_token,
 };
