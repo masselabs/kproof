@@ -10,13 +10,11 @@
  * source has no row: asking for it throws instead of reading files nobody
  * checked.
  *
- * masselabs/kproof 2eecca9 carries these files byte-identical to
- * zkproofport/circuits 35a8df4 (same sha256 for every file), the commit the
- * Base Sepolia verifiers were deployed from (proofport-app-sdk
- * pinnedVerifiers.generated.ts, circuitsCommit '35a8df4'); each deployed
- * verifier's bytecode embeds the vk_hash of the key below. Built with nargo
- * 1.0.0-beta.19 / bb 4.2.0-aztecnr-rc.2, the barretenberg the mopro bindings
- * link.
+ * masselabs/kproof 362c34c is the CI build of these circuits with nargo
+ * 1.0.0 / bb 6.0.0, the barretenberg the mopro bindings link. The Base
+ * Sepolia verifiers were deployed from that build (circuits/deployments/
+ * base-sepolia/); each verifier's bytecode embeds the vk_hash of the key
+ * below.
  */
 
 export const CIRCUIT_IDS = ['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region'] as const;
@@ -54,27 +52,27 @@ export interface CircuitsSource {
 
 export const CIRCUITS_SOURCE: CircuitsSource = {
   repo: 'masselabs/kproof',
-  commit: '2eecca9958c4527765111386645e1654408eb3a0',
+  commit: '362c34cc3ae62381e3f90aa1a31cae4527f02da7',
   root: 'circuits/',
 };
 
 /** Digests per source, keyed `<repo>@<commit>`. */
 export const CIRCUIT_ARTIFACTS: Readonly<Record<string, Readonly<Record<CircuitId, CircuitArtifacts>>>> = {
-  'masselabs/kproof@2eecca9958c4527765111386645e1654408eb3a0': {
+  'masselabs/kproof@362c34cc3ae62381e3f90aa1a31cae4527f02da7': {
     mdl_kr_ownership: {
-      json: {path: 'mdl/kr-ownership/target/mdl_kr_ownership.json', sha256: '323d0401769b14f99c866263fd74aff3077e9e1059fcc187d510a18462ac6f31'},
+      json: {path: 'mdl/kr-ownership/target/mdl_kr_ownership.json', sha256: 'e413b6ff6f5bfea31c39cb977c9f8b8ceae16f6e7a80631e824569720d011cad'},
       srs: {path: 'mdl/kr-ownership/target/mdl_kr_ownership.srs', sha256: SHARED_SMALL_SRS},
-      vk: {path: 'mdl/kr-ownership/target/vk/vk', sha256: '5a8ffb281836e1090f3f3362687d4fc088ef6b0a413a5c46fa869377071bba82'},
+      vk: {path: 'mdl/kr-ownership/target/vk/vk', sha256: '96a25113305df5350263b1a7772403e982678089c5ab4f4d1a1fc0f9c57da1d4'},
     },
     mdl_kr_age: {
-      json: {path: 'mdl/kr-age/target/mdl_kr_age.json', sha256: 'd58ce0bc24d1fab8557166c44ed612b19cdf40b017d52071250419294573392d'},
+      json: {path: 'mdl/kr-age/target/mdl_kr_age.json', sha256: 'da36dfbbb4547ef0ca00f0bbed9f0bf8665a3da1428ef78aeded75e03a1bdbe1'},
       srs: {path: 'mdl/kr-age/target/mdl_kr_age.srs', sha256: SHARED_SMALL_SRS},
-      vk: {path: 'mdl/kr-age/target/vk/vk', sha256: 'b3207f9767612cf404ae48457c1dd2cf5fe600c71459a4381888de44656cb353'},
+      vk: {path: 'mdl/kr-age/target/vk/vk', sha256: 'fdfef3d8adc6d03b509e397085f1cb7c9c76618da19395f635bfab8d7d8dd8a2'},
     },
     mdl_kr_region: {
-      json: {path: 'mdl/kr-region/target/mdl_kr_region.json', sha256: 'd4b5c9a344f151d97fcc24b14fce0fd56d54d7fa290597d7ffd14af386a3943d'},
+      json: {path: 'mdl/kr-region/target/mdl_kr_region.json', sha256: 'e5d8566b8ec3e2bb663dfc517c6f27eeaa7cf3bae307642ada0745939c80c818'},
       srs: {path: 'mdl/kr-region/target/mdl_kr_region.srs', sha256: '49107e2302da935a175adbf5692d9944fe8ed4d272c23883027fb8a9d643fb7a'},
-      vk: {path: 'mdl/kr-region/target/vk/vk', sha256: 'd4a51be6959c5e10f93ac93b7a9fc6a8fa44c6e71730e43456c5e3a33b5cddde'},
+      vk: {path: 'mdl/kr-region/target/vk/vk', sha256: 'cc1aa0dba26618852c460618f219fc818f52f21e65c522d8fa09a6f7d0cccefe'},
     },
   },
 };
