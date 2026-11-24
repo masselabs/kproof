@@ -63,14 +63,18 @@ describe('verifyOffChain with real proofs', () => {
     return proof.slice(0, i) + (parseInt(proof.slice(i, i + 2), 16) ^ 0xff).toString(16).padStart(2, '0') + proof.slice(i + 2);
   };
 
+  // Byte 6911 is the last byte of libraEvaluation (a scalar at 6880..6911 in
+  // the age proof, per circuits/scripts/verify-onchain.sh TAMPER_FIELDS): the
+  // value stays below the field modulus, so the verifier parses it and must
+  // answer false. A byte in a point's coordinates is refused before that.
   it('a proof with one byte changed does not verify', async () => {
     const { proof, words } = load('mdl_kr_age');
-    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 4000), words, { fetchImpl: keyServer() })).valid).toBe(false);
+    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 6911), words, { fetchImpl: keyServer() })).valid).toBe(false);
   }, 60_000);
 
   it('a proof the verifier cannot parse is refused with the reason, and the next good proof still verifies', async () => {
     const { proof, words } = load('mdl_kr_age');
-    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 8767), words, { fetchImpl: keyServer() })).rejects.toThrow(/the verifier could not check this proof: .*on_curve/);
+    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 8767), words, { fetchImpl: keyServer() })).rejects.toThrow(/the verifier could not check this proof: .*not on the curve/);
     expect((await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl: keyServer() })).valid).toBe(true);
   }, 60_000);
 
@@ -84,7 +88,7 @@ describe('verifyOffChain with real proofs', () => {
   it('downloads each key once and loads the verifier once for repeated checks', async () => {
     const { proof, words } = load('mdl_kr_age');
     const fetchImpl = keyServer();
-    const bb = await import('@aztec/bb.js');
+    const bb = await import('@aztec-foundation/bb.js');
     const loadVerifier = vi.fn(async () => bb as unknown as VerifierModule);
     await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl, loadVerifier });
     await verifyOffChain('mdl_kr_age', proof, words, { fetchImpl, loadVerifier });

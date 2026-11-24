@@ -30,7 +30,7 @@ export interface CircuitLayout {
 export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   mdl_kr_ownership: {
     dir: 'mdl/kr-ownership',
-    vkSha256: '5a8ffb281836e1090f3f3362687d4fc088ef6b0a413a5c46fa869377071bba82',
+    vkSha256: '96a25113305df5350263b1a7772403e982678089c5ab4f4d1a1fc0f9c57da1d4',
     publicInputs: 97,
     scope: 0,
     nullifier: 32,
@@ -38,7 +38,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_age: {
     dir: 'mdl/kr-age',
-    vkSha256: 'b3207f9767612cf404ae48457c1dd2cf5fe600c71459a4381888de44656cb353',
+    vkSha256: 'fdfef3d8adc6d03b509e397085f1cb7c9c76618da19395f635bfab8d7d8dd8a2',
     publicInputs: 66,
     scope: 0,
     nullifier: 32,
@@ -46,7 +46,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_region: {
     dir: 'mdl/kr-region',
-    vkSha256: 'd4a51be6959c5e10f93ac93b7a9fc6a8fa44c6e71730e43456c5e3a33b5cddde',
+    vkSha256: 'cc1aa0dba26618852c460618f219fc818f52f21e65c522d8fa09a6f7d0cccefe',
     publicInputs: 96,
     scope: 0,
     nullifier: 32,

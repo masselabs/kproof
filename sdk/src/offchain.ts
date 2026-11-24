@@ -10,8 +10,8 @@
  *
  * Three things must match how the app proves, or a good proof fails:
  *
- *  - The verifier build: `@aztec/bb.js` at exactly BB_VERSION from
- *    circuits/toolchain.env (4.2.0-aztecnr-rc.2), the barretenberg the app's
+ *  - The verifier build: `@aztec-foundation/bb.js` at exactly BB_VERSION from
+ *    circuits/toolchain.env (6.0.0; bb 4.x was published as `@aztec/bb.js`), the barretenberg the app's
  *    prover links.
  *  - The flavour: the app proves for the EVM target (keccak transcript, ZK),
  *    so the check is `verifierTarget: 'evm'`. Other flavours answer false for a
@@ -27,7 +27,7 @@ import { lookupCircuit, type CircuitId } from './circuits.js';
 /** Where verification keys are read from. Not configurable: a caller who could move it could choose the key. */
 export const VK_SOURCE = {
   repo: 'masselabs/kproof',
-  commit: '2eecca9958c4527765111386645e1654408eb3a0',
+  commit: '362c34cc3ae62381e3f90aa1a31cae4527f02da7',
   root: 'circuits/',
 } as const;
 
@@ -60,7 +60,7 @@ export interface OffChainResult {
   ms: number;
 }
 
-/** What the check needs from the verifier module; the shape of `@aztec/bb.js` this file uses. */
+/** What the check needs from the verifier module; the shape of `@aztec-foundation/bb.js` this file uses. */
 export interface VerifierModule {
   BarretenbergSync: { new: (options: { backend: never }) => Promise<VerifierApi> };
   BackendType: { Wasm: unknown };
@@ -151,7 +151,7 @@ function verifier(load: () => Promise<VerifierModule>) {
   return verifierPromise;
 }
 
-const defaultLoad = () => import('@aztec/bb.js') as unknown as Promise<VerifierModule>;
+const defaultLoad = () => import('@aztec-foundation/bb.js') as unknown as Promise<VerifierModule>;
 
 /** Throws when the proof or the public inputs cannot be what this circuit produces. */
 function checkShape(id: CircuitId, publicInputCount: number, proof: unknown, publicInputs: unknown): asserts proof is string {
