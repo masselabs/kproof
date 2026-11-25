@@ -5,6 +5,7 @@
  * An unknown environment name throws. There is no default row.
  */
 import {CARD_ORDER, cardType, type CardTypeKey} from './cardTypes';
+import type {CiSlotSource} from '../domain/ciSlot';
 
 export interface RelayEndpoint {
   /** `https:` everywhere except a developer's local relay. */
@@ -48,6 +49,12 @@ export interface IdImportRow {
   android: {idAppScheme: string; idAppPackage: string; walletScheme: string | null; walletPackage: string | null};
   /** iOS: the mobile ID app's URL scheme. */
   ios: {idAppScheme: string};
+  /**
+   * The materials the circuits' ci input may be made from here, in
+   * domain/ciSlot.ts's order. `name_birth_test` belongs to test environments
+   * only: it is computable from a name and a birth date.
+   */
+  ciSlotPrecedence: readonly CiSlotSource[];
 }
 
 /** The test build of the mobile ID app, which the development signing identity is registered for. */
@@ -68,6 +75,13 @@ const TEST_SERVICES = {
   comdl_v1_5: 'kproof.1',
 } as const satisfies Partial<Record<CardTypeKey, string>>;
 
+/**
+ * The test environments' ID cards carry neither a registration number nor CI,
+ * so they prove from the name and birth date. A row for real users must not
+ * list `name_birth_test`.
+ */
+const TEST_CI_SLOT: readonly CiSlotSource[] = ['name_birth_rrn', 'ci', 'name_birth_test'];
+
 export const RELAY_CALLBACK_PATH = '/api/v1/proof/callback';
 
 export const ENV = {
@@ -81,12 +95,12 @@ export const ENV = {
     // The local relay has no demo site of its own.
     demoUrl: null,
     // The mobile ID side only answers the staging server's registered address.
-    idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP},
+    idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP, ciSlotPrecedence: TEST_CI_SLOT},
   },
   staging: {
     relays: [{protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''}],
     demoUrl: 'https://stg-demo.koreanproof.com',
-    idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP},
+    idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP, ciSlotPrecedence: TEST_CI_SLOT},
   },
 } as const satisfies Record<string, EnvRow>;
 

@@ -85,6 +85,8 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
     now: () => new Date('2026-10-27T12:00:00Z'),
     yieldFrame: async () => undefined,
     log: () => undefined,
+    // A row for real users; the test row is set where a test needs it.
+    ciSlotPrecedence: ['name_birth_rrn', 'ci'],
     ...over,
   };
   return {deps, posts, kv, order};
@@ -158,6 +160,34 @@ describe('approveAndProve', () => {
         if (!r.ok) for (const v of ['홍길동', '9001011234567', '9001021234567', CI]) expect(r.detail).not.toContain(v);
       }
     }
+  });
+
+  test('a name + birth card proves in a test environment, with the tagged hash in the ci input', async () => {
+    const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
+    const {deps, posts} = setup({
+      ciSlotPrecedence: ['name_birth_rrn', 'ci', 'name_birth_test'],
+      openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]}),
+    });
+    const seen: string[][] = [];
+    const generate = deps.prover.generate;
+    deps.prover.generate = (json, srs, flat, vk) => {
+      seen.push(flat);
+      return generate(json, srs, flat, vk);
+    };
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+    const slot = seen[0].slice(66, 154).map(Number);
+    // domain/__tests__/ciSlot.test.ts holds the independently computed vector for this name and birth.
+    expect(Buffer.from(slot).toString('hex')).toBe(`024b900a7324c9c73cf4e785a079776399869af3af8c0e16562fe09c7cbe6088ef${'00'.repeat(55)}`);
+    expect(posts.map((p) => p.status)).toContain('completed');
+  });
+
+  test('the same name + birth card in an environment that does not accept it: E2005, nothing sent', async () => {
+    const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
+    const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]})});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    expect(r).toMatchObject({answered: false, code: 'E2005'});
+    expect(posts).toHaveLength(0);
+    if (!r.ok) expect(r.detail).not.toContain('홍길동');
   });
 
   test('a CI card proves with the CI itself in the ci input', async () => {

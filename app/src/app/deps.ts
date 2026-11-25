@@ -42,6 +42,7 @@ export const answerFlowDeps: AnswerFlowDeps = {
       InteractionManager.runAfterInteractions(() => setTimeout(resolve, 50));
     }),
   log,
+  ciSlotPrecedence: currentEnv().idImport.ciSlotPrecedence,
 };
 
 /**

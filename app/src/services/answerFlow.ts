@@ -8,7 +8,7 @@ import type {CardTypeKey} from '../config/cardTypes';
 import type {ProofRequest} from '../domain/request';
 import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
 import {canProve} from '../domain/predicates';
-import {ciSlotOfCard, CiSlotError, type CiSlot} from '../domain/ciSlot';
+import {ciSlotOfCard, CiSlotError, type CiSlot, type CiSlotSource} from '../domain/ciSlot';
 import {ensureCircuitFiles, type CircuitStorage} from './circuitFiles';
 import {bufferToHex, type ProverPort} from './prover';
 import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerOutcome, type RelayDeps} from './relayAnswer';
@@ -30,6 +30,8 @@ export interface AnswerFlowDeps {
   /** Lets the screen draw before the synchronous prover blocks the JS thread. */
   yieldFrame(): Promise<void>;
   log(message: string): void;
+  /** The environment's accepted ci-slot materials (config/env.ts). */
+  ciSlotPrecedence: readonly CiSlotSource[];
 }
 
 export type FlowResult =
@@ -59,10 +61,10 @@ function historyResult(outcome: AnswerOutcome, success: boolean): HistoryResult 
  * material is missing, unknown, or no longer what its fields select must be
  * imported again (E2005): its nullifier would otherwise change silently.
  */
-function secretsOf(fields: Record<string, string>): CardSecrets {
+function secretsOf(precedence: readonly CiSlotSource[], fields: Record<string, string>): CardSecrets {
   let slot: CiSlot;
   try {
-    slot = ciSlotOfCard(fields);
+    slot = ciSlotOfCard(precedence, fields);
   } catch (err) {
     if (err instanceof CiSlotError) throw new AppError('E2005', `ci slot: ${err.message}`);
     throw err;
@@ -144,7 +146,7 @@ async function approveOnce(
   const year = deps.now().getFullYear();
   let secrets: CardSecrets;
   try {
-    secrets = secretsOf(stored.fields);
+    secrets = secretsOf(deps.ciSlotPrecedence, stored.fields);
   } catch (err) {
     const e = toAppError(err, 'E2005');
     return {ok: false, answered: false, code: e.code, detail: e.detail};

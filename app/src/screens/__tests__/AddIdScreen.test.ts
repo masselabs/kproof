@@ -77,6 +77,7 @@ const TWO_TYPES: IdImportRow = {
   services: {comdl_v1_5: 'kproof.test-dl', comrc_v1_5: 'kproof.1'},
   android: {idAppScheme: 'mobileid', idAppPackage: 'kr.go.mobileid.tbe', walletScheme: null, walletPackage: null},
   ios: {idAppScheme: 'tMobileID'},
+  ciSlotPrecedence: ['name_birth_rrn', 'ci', 'name_birth_test'],
 };
 
 const CREDENTIAL_FOR = {comrc_v1_5: 'identitycard', comdl_v1_5: 'mdriverlic'} as const;

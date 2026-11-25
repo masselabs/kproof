@@ -4,26 +4,37 @@
  *
  *   nullifier = keccak(keccak(slot[88]) || keccak(utf8(scope)))
  *
- * Which material fills the slot is one rule, the same in every environment,
- * applied in this order:
+ * Which material fills the slot is one rule, applied in this order:
  *
  *   1. the card carries a resident registration number -> `name_birth_rrn`
  *   2. otherwise the card carries CI                    -> `ci`
- *   3. neither                                          -> refused (CiSlotError)
+ *   3. otherwise, only where the environment lists it   -> `name_birth_test`
+ *   4. none of these                                    -> refused (CiSlotError)
  *
- * There is no name + birth date only material.
+ * Each environment row names the materials it accepts
+ * (config/env.ts `ciSlotPrecedence`), in this order. `name_birth_test` is
+ * for test environments only: anyone who knows a person's name and birth
+ * date can compute it, and two people sharing both get one value. A row that
+ * does not list it refuses a card recorded with it, so such a card must be
+ * imported again there (E2005).
  *
  * Byte layout (88 bytes):
  *
- *   ci              the CI as 88 ASCII bytes (base64 of a 64-byte value:
- *                   86 characters of [A-Za-z0-9+/] then "=="). Every byte
- *                   is in 0x2B..0x7A.
- *   name_birth_rrn  [0]      0x01 (tag; never a byte a CI can hold)
- *                   [1..33)  keccak256(preimage)
- *                   [33..88) 0x00
- *                   preimage = ascii(label) || 0x00
- *                              || u8(len(name)) || utf8(NFC(name))
- *                              || ascii(birth YYYYMMDD) || ascii(rrn, 13 digits)
+ *   ci               the CI as 88 ASCII bytes (base64 of a 64-byte value:
+ *                    86 characters of [A-Za-z0-9+/] then "=="). Every byte
+ *                    is in 0x2B..0x7A.
+ *   name_birth_rrn   [0]      0x01 (tag; never a byte a CI can hold)
+ *                    [1..33)  keccak256(preimage)
+ *                    [33..88) 0x00
+ *                    preimage = ascii(label) || 0x00
+ *                               || u8(len(name)) || utf8(NFC(name))
+ *                               || ascii(birth YYYYMMDD) || ascii(rrn, 13 digits)
+ *   name_birth_test  [0]      0x02 (tag; neither a CI byte nor 0x01)
+ *                    [1..33)  keccak256(preimage)
+ *                    [33..88) 0x00
+ *                    preimage = ascii(label) || 0x00
+ *                               || u8(len(name)) || utf8(NFC(name))
+ *                               || ascii(birth YYYYMMDD)
  *
  * Which material a card used is recorded on the card (`fields.ciSource`) at
  * import, and the proof path refuses a card whose fields now select another
@@ -129,6 +140,17 @@ function encodeNameBirthRrn(fields: SlotFields): Uint8Array {
   return out;
 }
 
+function encodeNameBirthTest(fields: SlotFields): Uint8Array {
+  const name = nameBytes(fields.name);
+  const birth = birthText(fields.birth);
+  const m = CI_SLOT_MATERIALS.name_birth_test;
+  const preimage = concatBytes([ascii(m.label), Uint8Array.of(0, name.length), name, ascii(birth)]);
+  const out = new Uint8Array(CI_LEN);
+  out[0] = m.tag;
+  out.set(keccak_256(preimage), 1);
+  return out;
+}
+
 /** The shape of a CI: 86 base64 characters then "==" (88 bytes). */
 export function isCiText(value: unknown): value is string {
   return typeof value === 'string' && CI_RE.test(value);
@@ -154,33 +176,66 @@ export const CI_SLOT_MATERIALS = {
     present: (f: SlotFields) => f.ci !== undefined,
     encode: encodeCi,
   },
+  name_birth_test: {
+    tag: 0x02,
+    label: 'kproof:ci-slot:name-birth:test:v1',
+    present: (f: SlotFields) => f.name !== undefined || f.birth !== undefined,
+    encode: encodeNameBirthTest,
+  },
 } as const;
 
 export type CiSlotSource = keyof typeof CI_SLOT_MATERIALS;
 
-/** First present material wins. A present but malformed value is an error, never a step to the next row. */
-export const CI_SLOT_PRECEDENCE: readonly CiSlotSource[] = ['name_birth_rrn', 'ci'];
+/** Every material, in the one order an environment may take a subset of. */
+export const CI_SLOT_PRECEDENCE: readonly CiSlotSource[] = ['name_birth_rrn', 'ci', 'name_birth_test'];
 
 export function isCiSlotSource(value: unknown): value is CiSlotSource {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CI_SLOT_MATERIALS, value);
 }
 
-/** Applies the rule to fields from an import. */
-export function selectCiSlot(fields: SlotFields): CiSlot {
-  for (const source of CI_SLOT_PRECEDENCE) {
-    const material = CI_SLOT_MATERIALS[source];
-    if (material.present(fields)) return {source, bytes: material.encode(fields)};
+/**
+ * An environment's list: not empty, known materials only, no repeats, and in
+ * CI_SLOT_PRECEDENCE's order (so the test material can only come last). A
+ * malformed list throws; it is configuration, not a card's fault.
+ */
+export function checkPrecedence(precedence: readonly unknown[]): readonly CiSlotSource[] {
+  if (precedence.length === 0) throw new Error('ci slot precedence is empty');
+  let last = -1;
+  for (const entry of precedence) {
+    if (!isCiSlotSource(entry)) throw new Error(`ci slot precedence names '${String(entry)}'. Known: ${CI_SLOT_PRECEDENCE.join(', ')}.`);
+    const at = CI_SLOT_PRECEDENCE.indexOf(entry);
+    if (at <= last) throw new Error(`ci slot precedence [${precedence.join(', ')}] is not a subset of [${CI_SLOT_PRECEDENCE.join(', ')}] in that order`);
+    last = at;
   }
-  throw new CiSlotError('the card carries neither a resident registration number nor CI');
+  return precedence as readonly CiSlotSource[];
 }
 
-/** The slot for a stored card: the recorded material must be known and must be what the fields select now. */
-export function ciSlotOfCard(fields: Record<string, string>): CiSlot {
+/** The first material in `precedence` the fields carry, or undefined when they carry none of them. */
+export function presentMaterial(precedence: readonly CiSlotSource[], fields: SlotFields): CiSlotSource | undefined {
+  return checkPrecedence(precedence).find((source) => CI_SLOT_MATERIALS[source].present(fields));
+}
+
+/** Applies the rule to fields from an import. A present but malformed value is an error, never a step to the next row. */
+export function selectCiSlot(precedence: readonly CiSlotSource[], fields: SlotFields): CiSlot {
+  const source = presentMaterial(precedence, fields);
+  if (source === undefined) throw new CiSlotError(`the card carries none of: ${precedence.join(', ')}`);
+  return {source, bytes: CI_SLOT_MATERIALS[source].encode(fields)};
+}
+
+/**
+ * The slot for a stored card: the recorded material must be one this
+ * environment accepts, and must be what the fields select now.
+ */
+export function ciSlotOfCard(precedence: readonly CiSlotSource[], fields: Record<string, string>): CiSlot {
+  checkPrecedence(precedence);
   const recorded = Object.prototype.hasOwnProperty.call(fields, 'ciSource') ? fields.ciSource : undefined;
   if (!isCiSlotSource(recorded)) {
     throw new CiSlotError(`the card records ci source '${String(recorded)}'. Known: ${Object.keys(CI_SLOT_MATERIALS).join(', ')}.`);
   }
-  const slot = selectCiSlot(fields);
+  if (!precedence.includes(recorded)) {
+    throw new CiSlotError(`the card records ci source '${recorded}', which this environment does not accept. Accepted: ${precedence.join(', ')}.`);
+  }
+  const slot = selectCiSlot(precedence, fields);
   if (slot.source !== recorded) throw new CiSlotError(`the card records ${recorded} but its fields select ${slot.source}`);
   return slot;
 }
@@ -190,9 +245,9 @@ export function ciSlotOfCard(fields: Record<string, string>): CiSlot {
  * the card cannot fill the slot, so the screen explains it before the person
  * approves. Approving goes through ciSlotOfCard and reports the reason (E2005).
  */
-export function ciSlotForCheck(fields: Record<string, string>): Uint8Array | undefined {
+export function ciSlotForCheck(precedence: readonly CiSlotSource[], fields: Record<string, string>): Uint8Array | undefined {
   try {
-    return ciSlotOfCard(fields).bytes;
+    return ciSlotOfCard(precedence, fields).bytes;
   } catch (err) {
     if (err instanceof CiSlotError) return undefined;
     throw err;

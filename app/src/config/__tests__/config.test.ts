@@ -4,6 +4,7 @@ import {CIRCUIT_IDS, isCircuitId} from '../circuits';
 import {SYMBOL_COLOR, WORDMARK_COLOR} from '../../ui/brandMarks';
 import ko from '../../i18n/locales/ko.json';
 import {ERROR_CODES} from '../../errors';
+import {checkPrecedence} from '../../domain/ciSlot';
 
 // Node built-ins, typed locally so node's types do not leak into app code.
 declare const __dirname: string;
@@ -40,6 +41,26 @@ describe('environment table', () => {
   test('circuit ids are the canonical three', () => {
     expect(CIRCUIT_IDS).toEqual(['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region']);
     for (const bad of ['toString', '__proto__', 'mdl-kr-age']) expect(isCircuitId(bad)).toBe(false);
+  });
+});
+
+describe('which materials the circuits\' ci input may come from', () => {
+  test('every row lists a well-formed set', () => {
+    for (const row of Object.values(ENV)) expect(() => checkPrecedence(row.idImport.ciSlotPrecedence)).not.toThrow();
+  });
+
+  test('the test rows (development, staging) accept name + birth, after the registration number and CI', () => {
+    for (const name of ['development', 'staging'] as const) {
+      expect(getEnv(name).idImport.ciSlotPrecedence).toEqual(['name_birth_rrn', 'ci', 'name_birth_test']);
+    }
+  });
+
+  test('only the test rows accept name + birth: a new row must be added to this list on purpose', () => {
+    const accepting = Object.entries(ENV)
+      .filter(([, row]) => (row.idImport.ciSlotPrecedence as readonly string[]).includes('name_birth_test'))
+      .map(([name]) => name)
+      .sort();
+    expect(accepting).toEqual(['development', 'staging']);
   });
 });
 

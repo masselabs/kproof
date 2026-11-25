@@ -59,7 +59,7 @@ export function RequestScreen() {
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
   const feasibility = stored === undefined ? null : canProve(
-    {ciSlot: ciSlotForCheck(stored.fields), name: stored.fields.name, birth: stored.fields.birth, address: stored.fields.address},
+    {ciSlot: ciSlotForCheck(answerFlowDeps.ciSlotPrecedence, stored.fields), name: stored.fields.name, birth: stored.fields.birth, address: stored.fields.address},
     request.inputs,
     new Date().getFullYear(),
   );

@@ -26,9 +26,10 @@ export interface StoredCard {
    * carries them address, rrn (resident registration number), photo (base64),
    * holderDid, issuerDid, credentialType, issuanceDate, expirationDate;
    * ciSource, the material of the circuits' ci input (domain/ciSlot.ts:
-   * `name_birth_rrn` or `ci`), and ci when that material is CI. A card whose
-   * ID carried neither a registration number nor CI has no ciSource: it is
-   * shown, and it must be imported again before it can prove (E2005). So must
+   * `name_birth_rrn`, `ci`, or in test environments `name_birth_test`), and
+   * ci when that material is CI. A card whose ID carried none of the
+   * materials its environment accepts has no ciSource: it is shown, and it
+   * must be imported again before it can prove (E2005). So must
    * cards imported before the direct import, which hold ci, telno, sex and no
    * ciSource.
    */

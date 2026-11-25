@@ -264,7 +264,7 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
     const answer = parseIdAppAnswer(outcome.data, outcome.success);
     if (answer.kind === 'failure') throw failureError(answer);
     const {presentation, ci} = await openAnswer(answer.message, session, (keyBlock) => openKeyBlock(deps, session.trxcode, key.handle, keyBlock, signal));
-    const {card, vcIds} = cardFromPresentation(presentation, new Date(deps.now()), opts.expected, ci);
+    const {card, vcIds} = cardFromPresentation(presentation, new Date(deps.now()), opts.expected, ci, deps.row.ciSlotPrecedence);
 
     deps.log(`mobile ID import 4/4: status of ${vcIds.length} credential(s)`);
     await checkCredentials(deps, session.trxcode, vcIds, signal);

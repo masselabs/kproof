@@ -19,6 +19,8 @@ const ROW: IdImportRow = {
   services: {comrc_v1_5: 'kproof.1', comdl_v1_5: 'kproof.test-dl'},
   android: {idAppScheme: 'mobileid', idAppPackage: 'kr.go.mobileid.tbe', walletScheme: null, walletPackage: null},
   ios: {idAppScheme: 'tMobileID'},
+  // A row for real users: no name + birth material (the test row is covered below).
+  ciSlotPrecedence: ['name_birth_rrn', 'ci'],
 };
 
 /** An attestation port that answers from a list (null: none could be made) and records what it was asked. */
@@ -626,8 +628,34 @@ describe('the circuits\' ci input (registration number, then CI, else stored wit
     // Every credential is still checked against the chain.
     expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks']);
     // The proof screen's check says why it cannot answer; approving names E2005.
-    expect(ciSlotForCheck(card.fields)).toBeUndefined();
-    expect(() => ciSlotOfCard(card.fields)).toThrow(/ci source 'undefined'/);
+    expect(ciSlotForCheck(ROW.ciSlotPrecedence, card.fields)).toBeUndefined();
+    expect(() => ciSlotOfCard(ROW.ciSlotPrecedence, card.fields)).toThrow(/ci source 'undefined'/);
+  });
+
+  describe('in a test environment, whose row accepts name + birth', () => {
+    const TEST_ROW: IdImportRow = {...ROW, ciSlotPrecedence: ['name_birth_rrn', 'ci', 'name_birth_test']};
+
+    it('neither a registration number nor CI: the card records name + birth and can prove there, not in a row for real users', async () => {
+      const {deps} = setup({}, {credentials: [{...IDENTITY, claims: noRrn}]});
+      const card = await runIdImport({...deps, row: TEST_ROW}, opts());
+      expect(card.fields.ciSource).toBe('name_birth_test');
+      expect(card.fields.rrn).toBeUndefined();
+      expect(card.fields.ci).toBeUndefined();
+      expect(ciSlotOfCard(TEST_ROW.ciSlotPrecedence, card.fields).bytes[0]).toBe(0x02);
+      expect(ciSlotForCheck(ROW.ciSlotPrecedence, card.fields)).toBeUndefined();
+    });
+
+    it('a registration number still wins there', async () => {
+      const {deps} = setup();
+      const card = await runIdImport({...deps, row: TEST_ROW}, opts());
+      expect(card.fields.ciSource).toBe('name_birth_rrn');
+    });
+
+    it('a registration number that is there but malformed is refused there too, never replaced by name + birth', async () => {
+      const {deps} = setup({}, {credentials: [{...IDENTITY, claims: {...noRrn, ihidnum: '12345'}}]});
+      const e = await refusal(runIdImport({...deps, row: TEST_ROW}, opts()));
+      expect(e.code).toBe('E6006');
+    });
   });
 
   it('a registration number that is there but malformed is still refused', async () => {

@@ -2,6 +2,7 @@ import {toHex} from '../bytes';
 import {
   CI_SLOT_MATERIALS,
   CI_SLOT_PRECEDENCE,
+  checkPrecedence,
   CiSlotError,
   ciSlotForCheck,
   ciSlotOfCard,
@@ -15,6 +16,10 @@ const BIRTH = '19900101';
 const RRN = '9001011234567';
 const CI = `${'Ab0+/'.repeat(17)}x==`;
 const base = {name: NAME, birth: BIRTH};
+/** A row for real users: no name + birth material. */
+const REAL = ['name_birth_rrn', 'ci'] as const;
+/** A test environment's row (config/env.ts). */
+const TEST = ['name_birth_rrn', 'ci', 'name_birth_test'] as const;
 
 // Independently computed: the preimage built in Python (unicodedata NFC, UTF-8),
 // hashed with foundry's `cast keccak`; slot = 0x01 || hash || 55 zero bytes.
@@ -26,7 +31,7 @@ const slotHex = (hash: string) => `01${hash}${'00'.repeat(55)}`;
 
 function refused(fields: SlotFields): string {
   try {
-    selectCiSlot(fields);
+    selectCiSlot(REAL, fields);
   } catch (e) {
     expect(e).toBeInstanceOf(CiSlotError);
     return (e as Error).message;
@@ -35,30 +40,29 @@ function refused(fields: SlotFields): string {
 }
 
 describe('which material fills the slot', () => {
-  test('the order is a table: registration number, then CI', () => {
-    expect(CI_SLOT_PRECEDENCE).toEqual(['name_birth_rrn', 'ci']);
+  test('the order is a table: registration number, then CI, then the test material', () => {
+    expect(CI_SLOT_PRECEDENCE).toEqual(['name_birth_rrn', 'ci', 'name_birth_test']);
     expect(Object.keys(CI_SLOT_MATERIALS).sort()).toEqual([...CI_SLOT_PRECEDENCE].sort());
   });
 
   test('registration number only -> name_birth_rrn', () => {
-    expect(selectCiSlot({...base, rrn: RRN}).source).toBe('name_birth_rrn');
+    expect(selectCiSlot(REAL, {...base, rrn: RRN}).source).toBe('name_birth_rrn');
   });
 
   test('CI only -> the CI itself, as 88 ASCII bytes', () => {
-    const slot = selectCiSlot({...base, ci: CI});
+    const slot = selectCiSlot(REAL, {...base, ci: CI});
     expect(slot.source).toBe('ci');
     expect(String.fromCharCode(...slot.bytes)).toBe(CI);
   });
 
   test('registration number AND CI -> the registration number wins, and the output ignores the CI', () => {
-    const both = selectCiSlot({...base, rrn: RRN, ci: CI});
+    const both = selectCiSlot(REAL, {...base, rrn: RRN, ci: CI});
     expect(both.source).toBe('name_birth_rrn');
-    expect(toHex(both.bytes)).toBe(toHex(selectCiSlot({...base, rrn: RRN}).bytes));
+    expect(toHex(both.bytes)).toBe(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes));
   });
 
-  test('neither -> refused; there is no name + birth only material', () => {
-    expect(refused(base)).toMatch(/neither a resident registration number nor CI/);
-    expect(Object.keys(CI_SLOT_MATERIALS)).not.toContain('name_birth');
+  test('neither, in a row without the test material -> refused', () => {
+    expect(refused(base)).toMatch(/carries none of: name_birth_rrn, ci/);
   });
 
   test('a present but malformed registration number is an error, never a step to the CI', () => {
@@ -68,42 +72,42 @@ describe('which material fills the slot', () => {
 
 describe('name + birth + registration number: layout and determinism', () => {
   test.each(GOLDEN)('golden vector for $name', ({name, birth, rrn, hash}) => {
-    const slot = selectCiSlot({name, birth, rrn});
+    const slot = selectCiSlot(REAL, {name, birth, rrn});
     expect(slot.bytes).toHaveLength(88);
     expect(toHex(slot.bytes)).toBe(slotHex(hash));
   });
 
   test('the same input gives the same bytes on every call', () => {
-    const a = toHex(selectCiSlot({...base, rrn: RRN}).bytes);
-    for (let i = 0; i < 5; i++) expect(toHex(selectCiSlot({...base, rrn: RRN}).bytes)).toBe(a);
+    const a = toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes);
+    for (let i = 0; i < 5; i++) expect(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes)).toBe(a);
   });
 
   test('NFD and NFC spellings of a name give the same bytes (Korean and Latin)', () => {
     const nfd = NAME.normalize('NFD');
     expect(nfd).not.toBe(NAME);
-    expect(toHex(selectCiSlot({name: nfd, birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot({...base, rrn: RRN}).bytes));
-    expect(toHex(selectCiSlot({name: 'José', birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot({name: 'José', birth: BIRTH, rrn: RRN}).bytes));
+    expect(toHex(selectCiSlot(REAL, {name: nfd, birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes));
+    expect(toHex(selectCiSlot(REAL, {name: 'José', birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot(REAL, {name: 'José', birth: BIRTH, rrn: RRN}).bytes));
   });
 
   test('every field changes the bytes', () => {
-    const ref = toHex(selectCiSlot({...base, rrn: RRN}).bytes);
-    expect(toHex(selectCiSlot({name: '홍길순', birth: BIRTH, rrn: RRN}).bytes)).not.toBe(ref);
-    expect(toHex(selectCiSlot({name: NAME, birth: '19900101', rrn: '9001012234567'}).bytes)).not.toBe(ref);
-    expect(toHex(selectCiSlot({name: NAME, birth: '20900101', rrn: RRN}).bytes)).not.toBe(ref);
+    const ref = toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes);
+    expect(toHex(selectCiSlot(REAL, {name: '홍길순', birth: BIRTH, rrn: RRN}).bytes)).not.toBe(ref);
+    expect(toHex(selectCiSlot(REAL, {name: NAME, birth: '19900101', rrn: '9001012234567'}).bytes)).not.toBe(ref);
+    expect(toHex(selectCiSlot(REAL, {name: NAME, birth: '20900101', rrn: RRN}).bytes)).not.toBe(ref);
   });
 
   test('Korean, emoji, mixed scripts and markup- or SQL-shaped names are data', () => {
     for (const name of ['김', 'Kim 😀 김', 'Иван 李 홍', "<b>홍</b>' OR 1=1 --", '%_\\']) {
-      expect(selectCiSlot({name, birth: BIRTH, rrn: RRN}).bytes).toHaveLength(88);
+      expect(selectCiSlot(REAL, {name, birth: BIRTH, rrn: RRN}).bytes).toHaveLength(88);
     }
   });
 
   test('name length: 64 bytes after NFC accepted, 65 refused; a long NFD name that composes to 64 is accepted', () => {
-    expect(selectCiSlot({name: '가'.repeat(21) + 'a', birth: BIRTH, rrn: RRN}).bytes).toHaveLength(88);
+    expect(selectCiSlot(REAL, {name: '가'.repeat(21) + 'a', birth: BIRTH, rrn: RRN}).bytes).toHaveLength(88);
     expect(refused({name: '가'.repeat(21) + 'ab', birth: BIRTH, rrn: RRN})).toMatch(/65 bytes after NFC; at most 64/);
     expect(refused({name: '가'.repeat(43), birth: BIRTH, rrn: RRN})).toMatch(/at most 64/);
     const nfd = ('가'.repeat(21) + 'a').normalize('NFD'); // 127 bytes before NFC
-    expect(toHex(selectCiSlot({name: nfd, birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot({name: '가'.repeat(21) + 'a', birth: BIRTH, rrn: RRN}).bytes));
+    expect(toHex(selectCiSlot(REAL, {name: nfd, birth: BIRTH, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot(REAL, {name: '가'.repeat(21) + 'a', birth: BIRTH, rrn: RRN}).bytes));
   });
 });
 
@@ -146,14 +150,14 @@ describe('missing, empty, whitespace and malformed fields (each separately)', ()
   ])('%s %s', (_f, _case, fields, detail) => {
     if (detail === null) {
       // The century digit is not checked against the birth year: only YYMMDD is.
-      expect(selectCiSlot(fields as SlotFields).source).toBe('name_birth_rrn');
+      expect(selectCiSlot(REAL, fields as SlotFields).source).toBe('name_birth_rrn');
       return;
     }
     expect(refused(fields as SlotFields)).toMatch(detail);
   });
 
   test('the check digit is not validated (numbers since October 2020 end in random digits)', () => {
-    for (const last of '0123456789') expect(selectCiSlot({...base, rrn: `900101123456${last}`}).source).toBe('name_birth_rrn');
+    for (const last of '0123456789') expect(selectCiSlot(REAL, {...base, rrn: `900101123456${last}`}).source).toBe('name_birth_rrn');
   });
 
   test('an error message never carries a field value', () => {
@@ -173,36 +177,36 @@ describe('missing, empty, whitespace and malformed fields (each separately)', ()
 
 describe('domain separation', () => {
   test('a derived slot starts with tag 0x01, a byte no CI can hold', () => {
-    const derived = selectCiSlot({...base, rrn: RRN}).bytes;
+    const derived = selectCiSlot(REAL, {...base, rrn: RRN}).bytes;
     expect(derived[0]).toBe(0x01);
     expect(derived.slice(33).every((b) => b === 0)).toBe(true);
-    const ci = selectCiSlot({...base, ci: CI}).bytes;
+    const ci = selectCiSlot(REAL, {...base, ci: CI}).bytes;
     for (const b of ci) expect(b >= 0x2b && b <= 0x7a).toBe(true);
     expect(isCiText(String.fromCharCode(...derived))).toBe(false);
   });
 
   test('the two materials never produce the same bytes for the same person', () => {
-    expect(toHex(selectCiSlot({...base, rrn: RRN}).bytes)).not.toBe(toHex(selectCiSlot({...base, ci: CI}).bytes));
+    expect(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes)).not.toBe(toHex(selectCiSlot(REAL, {...base, ci: CI}).bytes));
   });
 
   test('the label is part of the hash: changing it changes every derived slot', () => {
-    const before = toHex(selectCiSlot({...base, rrn: RRN}).bytes);
+    const before = toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes);
     const row = CI_SLOT_MATERIALS.name_birth_rrn as {label: string};
     const saved = row.label;
     try {
       Object.defineProperty(row, 'label', {value: 'other', configurable: true, writable: true});
-      expect(toHex(selectCiSlot({...base, rrn: RRN}).bytes)).not.toBe(before);
+      expect(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes)).not.toBe(before);
     } finally {
       Object.defineProperty(row, 'label', {value: saved, configurable: true, writable: true});
     }
-    expect(toHex(selectCiSlot({...base, rrn: RRN}).bytes)).toBe(before);
+    expect(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes)).toBe(before);
   });
 });
 
 describe('a stored card', () => {
   test('the recorded material is used when the fields still select it', () => {
-    expect(ciSlotOfCard({...base, rrn: RRN, ciSource: 'name_birth_rrn'}).source).toBe('name_birth_rrn');
-    expect(ciSlotOfCard({...base, ci: CI, ciSource: 'ci'}).source).toBe('ci');
+    expect(ciSlotOfCard(REAL, {...base, rrn: RRN, ciSource: 'name_birth_rrn'}).source).toBe('name_birth_rrn');
+    expect(ciSlotOfCard(REAL, {...base, ci: CI, ciSource: 'ci'}).source).toBe('ci');
   });
 
   test.each([
@@ -211,10 +215,11 @@ describe('a stored card', () => {
     ['toString', {...base, rrn: RRN, ciSource: 'toString'}, /ci source 'toString'/],
     ['an unknown material', {...base, rrn: RRN, ciSource: 'name_birth'}, /Known: name_birth_rrn, ci/],
     ['recorded CI, fields now carry a registration number', {...base, rrn: RRN, ci: CI, ciSource: 'ci'}, /records ci but its fields select name_birth_rrn/],
-    ['recorded registration number, none stored', {...base, ciSource: 'name_birth_rrn'}, /neither/],
+    ['recorded registration number, none stored', {...base, ciSource: 'name_birth_rrn'}, /carries none of/],
+    ['recorded name + birth in a row that does not accept it', {...base, ciSource: 'name_birth_test'}, /does not accept it|which this environment does not accept/],
   ])('%s is refused', (_n, fields, detail) => {
-    expect(() => ciSlotOfCard(fields as Record<string, string>)).toThrow(detail);
-    expect(ciSlotForCheck(fields as Record<string, string>)).toBeUndefined();
+    expect(() => ciSlotOfCard(REAL, fields as Record<string, string>)).toThrow(detail);
+    expect(ciSlotForCheck(REAL, fields as Record<string, string>)).toBeUndefined();
   });
 });
 
@@ -228,12 +233,94 @@ describe('the engine', () => {
       };
       try {
         const mod = require('../ciSlot') as typeof import('../ciSlot');
-        expect(() => mod.selectCiSlot({...base, rrn: RRN})).toThrow(/does not apply Unicode NFC/);
-        expect(mod.selectCiSlot({...base, ci: CI}).source).toBe('ci');
+        expect(() => mod.selectCiSlot(REAL, {...base, rrn: RRN})).toThrow(/does not apply Unicode NFC/);
+        expect(mod.selectCiSlot(REAL, {...base, ci: CI}).source).toBe('ci');
       } finally {
         // eslint-disable-next-line no-extend-native
         String.prototype.normalize = real;
       }
     });
+  });
+});
+
+describe('name + birth (test environments only)', () => {
+  // Independently computed: the preimage built in Python (unicodedata NFC, UTF-8),
+  // hashed with foundry's `cast keccak`; slot = 0x02 || hash || 55 zero bytes.
+  const TEST_GOLDEN = [
+    {name: '홍길동', birth: '19900101', hash: '4b900a7324c9c73cf4e785a079776399869af3af8c0e16562fe09c7cbe6088ef'},
+    {name: 'Kim 😀 김', birth: '20000229', hash: '6cefd38b9de5b8984cf97e393fb3e43935972e20241742845631071b60644731'},
+  ];
+
+  test.each(TEST_GOLDEN)('golden vector for $name', ({name, birth, hash}) => {
+    const slot = selectCiSlot(TEST, {name, birth});
+    expect(slot.source).toBe('name_birth_test');
+    expect(toHex(slot.bytes)).toBe(`02${hash}${'00'.repeat(55)}`);
+  });
+
+  test('a registration number or CI still wins over it', () => {
+    expect(selectCiSlot(TEST, {...base, rrn: RRN}).source).toBe('name_birth_rrn');
+    expect(selectCiSlot(TEST, {...base, ci: CI}).source).toBe('ci');
+    expect(toHex(selectCiSlot(TEST, {...base, rrn: RRN}).bytes)).toBe(toHex(selectCiSlot(REAL, {...base, rrn: RRN}).bytes));
+  });
+
+  test('its tag keeps it apart from every other material', () => {
+    const test = selectCiSlot(TEST, base).bytes;
+    expect(test[0]).toBe(0x02);
+    expect(test[0]).not.toBe(CI_SLOT_MATERIALS.name_birth_rrn.tag);
+    // A CI is 88 bytes in 0x2B..0x7A, so it can never start with 0x02.
+    expect(selectCiSlot(TEST, {...base, ci: CI}).bytes[0]).toBeGreaterThanOrEqual(0x2b);
+  });
+
+  test('one person gets one value: the same name and birth always give the same bytes, NFC or NFD', () => {
+    const a = toHex(selectCiSlot(TEST, base).bytes);
+    for (let i = 0; i < 3; i++) expect(toHex(selectCiSlot(TEST, base).bytes)).toBe(a);
+    expect(toHex(selectCiSlot(TEST, {name: NAME.normalize('NFD'), birth: BIRTH}).bytes)).toBe(a);
+  });
+
+  test('a different name or birth gives a different value', () => {
+    const a = toHex(selectCiSlot(TEST, base).bytes);
+    expect(toHex(selectCiSlot(TEST, {name: '홍길순', birth: BIRTH}).bytes)).not.toBe(a);
+    expect(toHex(selectCiSlot(TEST, {name: NAME, birth: '19900102'}).bytes)).not.toBe(a);
+  });
+
+  test.each([
+    ['empty name', {name: '', birth: BIRTH}, /name is empty/],
+    ['whitespace name', {name: '  ', birth: BIRTH}, /only whitespace/],
+    ['control character', {name: '홍\u0000길동', birth: BIRTH}, /control character/],
+    ['no birth', {name: NAME}, /birth is missing/],
+    ['impossible birth', {name: NAME, birth: '19900230'}, /YYYYMMDD/],
+    ['name over the circuit limit', {name: '가'.repeat(22), birth: BIRTH}, /at most/],
+  ])('a malformed %s is refused, never silently hashed', (_n, fields, detail) => {
+    expect(() => selectCiSlot(TEST, fields as SlotFields)).toThrow(detail);
+  });
+
+  test('a stored card recorded with it proves in a test row and is refused in a real row', () => {
+    const card = {...base, ciSource: 'name_birth_test'};
+    expect(ciSlotOfCard(TEST, card).source).toBe('name_birth_test');
+    expect(() => ciSlotOfCard(REAL, card)).toThrow(/does not accept/);
+    expect(ciSlotForCheck(REAL, card)).toBeUndefined();
+    expect(ciSlotForCheck(TEST, card)).toBeDefined();
+  });
+
+  test('a card recorded with it that now carries a registration number must be imported again', () => {
+    expect(() => ciSlotOfCard(TEST, {...base, rrn: RRN, ciSource: 'name_birth_test'})).toThrow(/records name_birth_test but its fields select name_birth_rrn/);
+  });
+});
+
+describe('an environment\'s material list', () => {
+  test.each([
+    ['empty', [], /empty/],
+    ['an unknown material', ['name_birth_rrn', 'name_birth'], /names 'name_birth'/],
+    ['a repeat', ['ci', 'ci'], /not a subset/],
+    ['the test material before the others', ['name_birth_test', 'name_birth_rrn'], /not a subset/],
+    ['CI before the registration number', ['ci', 'name_birth_rrn'], /not a subset/],
+  ])('%s is refused', (_n, list, detail) => {
+    expect(() => checkPrecedence(list)).toThrow(detail);
+    expect(() => selectCiSlot(list as never, {...base, rrn: RRN})).toThrow(detail);
+    expect(() => ciSlotOfCard(list as never, {...base, rrn: RRN, ciSource: 'name_birth_rrn'})).toThrow(detail);
+  });
+
+  test.each([[REAL], [TEST], [['ci']], [['name_birth_test']]])('%j is accepted', (list) => {
+    expect(checkPrecedence(list)).toEqual(list);
   });
 });

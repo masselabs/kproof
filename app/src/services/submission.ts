@@ -17,7 +17,7 @@
 import {AppError} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 import {decodeBase64UrlLoose, fromHex, utf8Decode, utf8Encode} from '../domain/bytes';
-import {CiSlotError, isCiText, selectCiSlot} from '../domain/ciSlot';
+import {CiSlotError, isCiText, presentMaterial, selectCiSlot, type CiSlotSource} from '../domain/ciSlot';
 import {ADDRESS_MAX, NAME_MAX} from '../domain/mdlInputs';
 import {openSubmissionData, type OpenKeyBlock} from './submissionCipher';
 import {CardMismatchError, isRealDate, type StoredCard} from './importCard';
@@ -267,7 +267,13 @@ function claimsOf(vc: Record<string, unknown>, i: number): Map<string, string> {
   return out;
 }
 
-export function cardFromPresentation(presentation: Record<string, unknown>, now: Date, expected: CardTypeKey, ci: string | undefined): Extracted {
+export function cardFromPresentation(
+  presentation: Record<string, unknown>,
+  now: Date,
+  expected: CardTypeKey,
+  ci: string | undefined,
+  ciSlotPrecedence: readonly CiSlotSource[],
+): Extracted {
   const vcs = presentation.verifiableCredential;
   if (!Array.isArray(vcs) || vcs.length === 0) throw new AppError('E6006', 'the submission holds no credential');
   if (vcs.length > MAX_CREDENTIAL_ENTRIES) throw new AppError('E6006', `the submission holds more than ${MAX_CREDENTIAL_ENTRIES} credential entries`);
@@ -321,14 +327,16 @@ export function cardFromPresentation(presentation: Record<string, unknown>, now:
   const rrn = identity.claims.get('ihidnum');
   if (rrn !== undefined && !RRN_RE.test(rrn)) throw new AppError('E6006', `${spec.provider}: the registration number is not 13 digits`);
   if (ci !== undefined && !isCiText(ci)) throw new AppError('E6006', `${spec.provider}: the CI is not 88 base64 characters`);
-  // The circuits' ci input: registration number first, then CI (domain/ciSlot.ts).
-  // An ID that carries neither is still stored, without a ci source: it can be
-  // shown, and it cannot prove until it is imported again with one (the proof
-  // screen says so). A value that is there but does not fit is refused.
+  // The circuits' ci input, from the first material this environment accepts
+  // that the ID carries (domain/ciSlot.ts). An ID that carries none of them is
+  // still stored, without a ci source: it can be shown, and it cannot prove
+  // until it is imported again with one (the proof screen says so). A value
+  // that is there but does not fit is refused.
+  const slotFields = {name, birth, ...(rrn !== undefined && {rrn}), ...(ci !== undefined && {ci})};
   let slotSource: string | undefined;
-  if (rrn !== undefined || ci !== undefined) {
+  if (presentMaterial(ciSlotPrecedence, slotFields) !== undefined) {
     try {
-      slotSource = selectCiSlot({name, birth, ...(rrn !== undefined && {rrn}), ...(ci !== undefined && {ci})}).source;
+      slotSource = selectCiSlot(ciSlotPrecedence, slotFields).source;
     } catch (err) {
       if (err instanceof CiSlotError) throw new AppError('E6006', `${spec.provider}: ${err.message}`);
       throw err;
