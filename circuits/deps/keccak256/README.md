@@ -39,15 +39,11 @@ nargo test
 
 ### Oracle-Based Property Tests
 
-The library includes property-based tests that verify correctness against a reference implementation via an oracle server:
-
-```bash
-# Run tests with oracle server (from scripts directory)
-cd scripts
-./run.sh
-```
-
-The oracle tests use a TypeScript server to provide reference Keccak256 implementations, testing various input sizes (1, 100, 135, and 256 bytes) with random inputs.
+Upstream checks the library against a reference implementation served by a
+small TypeScript oracle server (`src/keccak256/oracle_tests.nr`). That server
+and its Node manifest are not part of this vendored copy: KProof's circuit
+scripts never run it, and its web-server dependencies only carried security
+alerts. Run the oracle tests from the upstream repository.
 
 ## Benchmarks
 

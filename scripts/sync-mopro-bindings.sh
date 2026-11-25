@@ -91,6 +91,10 @@ fi
 # pins the native side exactly; the template's package.json asks for a caret
 # range, which npm resolves to the newest release -- a runtime the generated
 # code was not written against. Pin both npm packages to the podspec's version.
+# The template also lists the tools its own repository develops and publishes
+# with (release-it, eslint, jest, ...). npm installs a linked package's
+# devDependencies, so the app would carry them -- and their security alerts --
+# though nothing here runs them; bob below borrows the app's. Drop them.
 RUNTIME_VERSION=$(sed -n 's/.*s\.dependency *"uniffi-bindgen-react-native", *"\([^"]*\)".*/\1/p' "$DST/MoproFfi.podspec")
 [ -n "$RUNTIME_VERSION" ] || { echo "Error: no uniffi-bindgen-react-native version in MoproFfi.podspec" >&2; exit 1; }
 node -e '
@@ -100,6 +104,10 @@ node -e '
     if (!(k in p.dependencies)) throw new Error(`package.json has no ${k} dependency`);
     p.dependencies[k] = v;
   }
+  delete p.devDependencies;
+  delete p["release-it"];
+  delete p.commitlint;
+  delete p.scripts.release;
   fs.writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
 ' "$DST/package.json" "$RUNTIME_VERSION"
 
