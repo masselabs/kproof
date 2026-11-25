@@ -44,12 +44,12 @@ describe('environment table', () => {
 });
 
 describe('card type -> service code', () => {
-  test('staging: the resident card (kproof.1) and the driver licence (kproof.2) have codes; the others are not importable', () => {
+  test('staging: the resident card (kproof.2) and the driver licence (kproof.1) have codes; the others are not importable', () => {
     const row = getEnv('staging').idImport;
-    expect(row.services).toEqual({comrc_v1_5: 'kproof.1', comdl_v1_5: 'kproof.2'});
+    expect(row.services).toEqual({comrc_v1_5: 'kproof.2', comdl_v1_5: 'kproof.1'});
     expect(importableCards(row)).toEqual(['comrc_v1_5', 'comdl_v1_5']);
-    expect(serviceCodeFor(row, 'comrc_v1_5')).toBe('kproof.1');
-    expect(serviceCodeFor(row, 'comdl_v1_5')).toBe('kproof.2');
+    expect(serviceCodeFor(row, 'comrc_v1_5')).toBe('kproof.2');
+    expect(serviceCodeFor(row, 'comdl_v1_5')).toBe('kproof.1');
     for (const key of ['comnh_v1_5', 'comdc_v1_5', 'coresidence_v1_5']) {
       expect(() => serviceCodeFor(row, key)).toThrow(`No service code for card type '${key}'`);
     }

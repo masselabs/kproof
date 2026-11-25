@@ -62,8 +62,10 @@ const TEST_ID_APP = {
  * staging server signs with (its SP_VERIFIER_SERVICES must list each one).
  */
 const TEST_SERVICES = {
-  comrc_v1_5: 'kproof.1',
-  comdl_v1_5: 'kproof.2',
+  // Read from the registry through the staging server (2026-11-25): kproof.1
+  // requires the test driver licence credential, kproof.2 the resident card.
+  comrc_v1_5: 'kproof.2',
+  comdl_v1_5: 'kproof.1',
 } as const satisfies Partial<Record<CardTypeKey, string>>;
 
 export const RELAY_CALLBACK_PATH = '/api/v1/proof/callback';
