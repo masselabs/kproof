@@ -6,7 +6,11 @@
  *
  * EDGE-CASE MATRIX → coverage
  *   integrity → the picker lists exactly the card types the environment row maps, in display order
- *   integrity → the shipped staging row offers only the resident card
+ *   integrity → the shipped staging row offers the resident card and the driver licence
+ *   integrity → a type already stored is shown, disabled, and cannot be picked; the other type still imports
+ *   boundary  → every offered type stored: no row can be picked, the button says so and stays disabled
+ *   race      → a pick whose type arrives in the vault before Open is dropped; nothing is sent
+ *   race      → deleting a stored card while the picker is open makes its row pickable again
  *   contract  → each offered type, once picked, sends ITS code in the session request
  *   contract  → picking a different type changes the code sent (a request ignoring the choice fails)
  *   integrity → the ID app returning another card type is E6007 naming both; nothing stored
@@ -165,6 +169,89 @@ describe('the picker', () => {
       await openButton(root).props.onPress();
     });
     expect(srv.calls).toHaveLength(0);
+  });
+});
+
+const STORED = (type: 'comrc_v1_5' | 'comdl_v1_5') => ({type, importedAt: '2026-11-25T09:00:00Z', fields: {name: '홍길동', birth: '19900101'}});
+
+function row(root: ReactTestRenderer, key: string): ReactTestInstance {
+  return pressable(root, (n) => n.props.testID === `addid-choice-${key}`);
+}
+
+describe('a type already stored', () => {
+  it.each(['ko', 'en'] as const)('is shown disabled with the replace note and cannot be picked (%s)', async (lang) => {
+    await i18n.changeLanguage(lang);
+    const {srv} = wire(TWO_TYPES, 'comrc_v1_5');
+    session.unlocked({v: 1, cards: [STORED('comrc_v1_5')]});
+    const root = await render();
+    expect(choices(root)).toEqual(['comrc_v1_5', 'comdl_v1_5']);
+    expect(row(root, 'comrc_v1_5').props.disabled).toBe(true);
+    expect(row(root, 'comrc_v1_5').props.accessibilityState).toEqual({selected: false, disabled: true});
+    expect(textOf(row(root, 'comrc_v1_5'))).toContain(i18n.t('addId.already'));
+    expect(row(root, 'comdl_v1_5').props.disabled).toBe(false);
+    // Even if a press reaches the row, it does not become the pick.
+    await act(async () => {
+      row(root, 'comrc_v1_5').props.onPress();
+    });
+    expect(row(root, 'comrc_v1_5').props.accessibilityState.selected).toBe(false);
+    expect(openButton(root).props.disabled).toBe(true);
+    await act(async () => {
+      await openButton(root).props.onPress();
+    });
+    expect(srv.calls).toHaveLength(0);
+  });
+
+  it('leaves the other type importable, and both end up stored', async () => {
+    const {srv} = wire(TWO_TYPES, 'comdl_v1_5');
+    session.unlocked({v: 1, cards: [STORED('comrc_v1_5')]});
+    const root = await render();
+    await pickAndOpen(root, 'comdl_v1_5');
+    expect(srv.calls.filter((c) => c.path === '/sp/v1/sessions')[0].body.svcCode).toBe('kproof.test-dl');
+    expect(session.get().error).toBeNull();
+    expect(session.get().vault?.cards.map((c) => c.type).sort()).toEqual(['comdl_v1_5', 'comrc_v1_5']);
+  });
+
+  it('every offered type stored: nothing can be picked and the button says so', async () => {
+    const {srv} = wire(TWO_TYPES, 'comrc_v1_5');
+    session.unlocked({v: 1, cards: [STORED('comrc_v1_5'), STORED('comdl_v1_5')]});
+    const root = await render();
+    expect(row(root, 'comrc_v1_5').props.disabled).toBe(true);
+    expect(row(root, 'comdl_v1_5').props.disabled).toBe(true);
+    expect(openButton(root).props.disabled).toBe(true);
+    expect(textOf(openButton(root))).toBe(i18n.t('addId.allAdded'));
+    await act(async () => {
+      await openButton(root).props.onPress();
+    });
+    expect(srv.calls).toHaveLength(0);
+  });
+
+  it('a pick whose type reaches the vault before Open is dropped', async () => {
+    const {srv} = wire(TWO_TYPES, 'comdl_v1_5');
+    const root = await render();
+    await act(async () => {
+      row(root, 'comdl_v1_5').props.onPress();
+    });
+    expect(openButton(root).props.disabled).toBe(false);
+    await act(async () => {
+      session.setVault({v: 1, cards: [STORED('comdl_v1_5')]});
+    });
+    expect(openButton(root).props.disabled).toBe(true);
+    await act(async () => {
+      await openButton(root).props.onPress();
+    });
+    expect(srv.calls).toHaveLength(0);
+  });
+
+  it('deleting the stored card while the picker is open makes its row pickable again', async () => {
+    wire(TWO_TYPES, 'comrc_v1_5');
+    session.unlocked({v: 1, cards: [STORED('comrc_v1_5')]});
+    const root = await render();
+    expect(row(root, 'comrc_v1_5').props.disabled).toBe(true);
+    await act(async () => {
+      session.setVault({v: 1, cards: []});
+    });
+    expect(row(root, 'comrc_v1_5').props.disabled).toBe(false);
+    expect(textOf(row(root, 'comrc_v1_5'))).toContain(i18n.t('addId.sourceApp'));
   });
 });
 

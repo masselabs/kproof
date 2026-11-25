@@ -26,12 +26,18 @@ export function AddIdScreen() {
   const [running, setRunning] = useState(false);
   const [choice, setChoice] = useState<CardTypeKey | null>(null);
   const abort = useRef<AbortController | null>(null);
-  // Only card types this environment has a service code for are offered.
+  // Only card types this environment has a service code for are offered. A
+  // type already in the vault is shown but cannot be picked: replacing it
+  // means deleting it first, so a stored card never changes by accident.
   const offered = importableCards(currentEnv().idImport);
+  const added = (key: CardTypeKey) => vault?.cards.some((c) => c.type === key) === true;
+  const allAdded = offered.every(added);
+  // A pick made before that type arrived in the vault no longer counts.
+  const picked = choice !== null && !added(choice) ? choice : null;
 
   const start = async () => {
-    if (choice === null) return;
-    const requested = choice;
+    if (picked === null) return;
+    const requested = picked;
     const controller = new AbortController();
     abort.current = controller;
     setRunning(true);
@@ -79,18 +85,21 @@ export function AddIdScreen() {
           {t('addId.pick')}
         </Txt>
         {offered.map((key) => {
-          const selected = choice === key;
-          const has = vault?.cards.some((c) => c.type === key) === true;
+          const selected = picked === key;
+          const has = added(key);
           const note = has ? t('addId.already') : t('addId.sourceApp');
+          const off = running || has;
           return (
             <Pressable
               key={key}
               testID={`addid-choice-${key}`}
               accessibilityRole="radio"
-              accessibilityState={{selected, disabled: running}}
-              disabled={running}
-              onPress={() => setChoice(key)}
-              style={[styles.option, selected && styles.optionSelected]}>
+              accessibilityState={{selected, disabled: off}}
+              disabled={off}
+              onPress={() => {
+                if (!off) setChoice(key);
+              }}
+              style={[styles.option, selected && styles.optionSelected, has && styles.optionAdded]}>
               <View style={[styles.swatch, {backgroundColor: cardColor(key)}]} />
               <View style={styles.flex}>
                 <Txt weight="bold" size={15}>
@@ -100,7 +109,7 @@ export function AddIdScreen() {
                   {note}
                 </Txt>
               </View>
-              <Icon name={selected ? 'check' : 'dot'} size={20} color={selected ? colors.blue : colors.line} />
+              <Icon name={selected || has ? 'check' : 'dot'} size={20} color={selected ? colors.blue : colors.line} />
             </Pressable>
           );
         })}
@@ -116,7 +125,11 @@ export function AddIdScreen() {
         </View>
       </ScrollView>
       <View style={styles.footer}>
-        <PrimaryButton label={choice === null ? t('addId.pickFirst') : t('addId.open')} onPress={start} disabled={choice === null || running} />
+        <PrimaryButton
+          label={picked !== null ? t('addId.open') : allAdded ? t('addId.allAdded') : t('addId.pickFirst')}
+          onPress={start}
+          disabled={picked === null || running}
+        />
       </View>
 
       <Modal transparent visible={running} animationType="fade" onRequestClose={cancel}>
@@ -153,6 +166,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   optionSelected: {borderColor: colors.blue, borderWidth: 2},
+  optionAdded: {opacity: 0.55},
   swatch: {width: 36, height: 24, borderRadius: 4},
   flex: {flex: 1},
   steps: {gap: 6, marginTop: 4},

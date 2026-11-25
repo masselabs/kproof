@@ -118,7 +118,7 @@ export function SettingsScreen() {
           {t('settings.cards')}
         </Txt>
         <View style={styles.panel}>
-          <Row title={t('settings.reimport')} chevron onPress={() => nav.navigate('AddId')} testID="settings-reimport" />
+          <Row title={t('settings.addCard')} chevron onPress={() => nav.navigate('AddId')} testID="settings-add-card" />
           <Row title={t('settings.deleteAll')} danger onPress={() => setConfirm(true)} testID="settings-delete-all" last />
         </View>
 
