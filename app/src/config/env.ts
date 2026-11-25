@@ -63,6 +63,7 @@ const TEST_ID_APP = {
  */
 const TEST_SERVICES = {
   comrc_v1_5: 'kproof.1',
+  comdl_v1_5: 'kproof.2',
 } as const satisfies Partial<Record<CardTypeKey, string>>;
 
 export const RELAY_CALLBACK_PATH = '/api/v1/proof/callback';

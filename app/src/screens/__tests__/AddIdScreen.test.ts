@@ -141,9 +141,9 @@ beforeEach(async () => {
 });
 
 describe('the picker', () => {
-  it('the shipped staging row offers only the resident card', async () => {
+  it('the shipped staging row offers the resident card and the driver licence', async () => {
     const root = await render();
-    expect(choices(root)).toEqual(['comrc_v1_5']);
+    expect(choices(root)).toEqual(['comrc_v1_5', 'comdl_v1_5']);
   });
 
   it.each(['ko', 'en'] as const)('lists exactly the mapped types, in display order (%s)', async (lang) => {
