@@ -108,6 +108,7 @@ def token() -> str:
 
 
 _TOKEN = None
+_TOKEN_AT = 0.0
 
 
 def request(method: str, path: str, body=None):
@@ -116,9 +117,14 @@ def request(method: str, path: str, body=None):
     A failure EXITS with the API's own `detail` text rather than raising, so a
     refusal reads as the reason Apple gave and not as a stack trace.
     """
-    global _TOKEN
-    if _TOKEN is None:
+    global _TOKEN, _TOKEN_AT
+    # A token lives 15 minutes (token(): exp = now + 900). testflight.sh waits
+    # up to 30 minutes for a build, so one token cached for the whole run
+    # expired mid-wait and the wait ended in 401 (2026-11-27, build 12).
+    # Signed again once it is 10 minutes old.
+    if _TOKEN is None or time.time() - _TOKEN_AT > 600:
         _TOKEN = token()
+        _TOKEN_AT = time.time()
     # App Store Connect answers 5xx now and then on plain reads (seen
     # 2026-10-27: 500 on GET /v1/apps, then success seconds later). A 5xx is
     # retried a few times; any other status is the answer.
