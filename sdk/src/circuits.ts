@@ -64,7 +64,7 @@ export function lookupCircuit(id: unknown): { id: CircuitId; layout: CircuitLayo
 /**
  * Where each circuit's proofs are checked on chain, per KProof environment.
  * Addresses come from this repository's deployment records
- * (circuits/deployments/base-sepolia/, bb 6.0.0 verifiers, 2026-11-24); the
+ * (circuits/deployments/giwa-sepolia/, bb 6.0.0 verifiers, 2026-11-27); the
  * fixture proofs in `fixtures/` verify against them (circuits
  * `scripts/verify-onchain.sh`).
  *
@@ -82,14 +82,14 @@ export interface Network {
 
 export const NETWORKS = {
   staging: {
-    chainId: 84532,
-    name: 'Base Sepolia',
-    rpcUrl: 'https://sepolia.base.org',
+    chainId: 91342,
+    name: 'GIWA Sepolia',
+    rpcUrl: 'https://sepolia-rpc.giwa.io',
     relayUrl: 'https://stg-api.koreanproof.com',
     verifiers: {
-      mdl_kr_ownership: '0x8bd420f52091658d2c78159bccd417217a910ded',
-      mdl_kr_age: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048',
-      mdl_kr_region: '0x5508e6abaedd20f4b2c13ff7048f1c41003034a0',
+      mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
+      mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
+      mdl_kr_region: '0x21d00ccdea20427ccd0b696d023da3cb426dfeff',
     },
   },
 } as const satisfies Record<string, Network>;

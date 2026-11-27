@@ -8,7 +8,7 @@ const answer = (requestId: string): RequestStatus => ({
   requestId, status: 'completed', circuit: 'mdl_kr_age', proof: '0x' + 'ab'.repeat(64), publicInputs: ['0x' + '0'.repeat(64)],
 });
 const outcome = (verifier: string): VerifyOutcome => ({
-  valid: true, checks: [{ name: 'on_chain', ok: true, detail: verifier }], issuerVerified: false, network: { chainId: 84532, verifier },
+  valid: true, checks: [{ name: 'on_chain', ok: true, detail: verifier }], issuerVerified: false, network: { chainId: 91342, verifier },
 });
 
 function deferred<T>() {
@@ -53,7 +53,7 @@ describe('createVerifier', () => {
     expect(deps.verifyOffChain).toHaveBeenCalledWith('mdl_kr_age', s.proof, s.publicInputs);
     expect(draws).toHaveLength(1);
     expect(draws[0]![1]).toEqual({
-      chain: { name: 'Base Sepolia', chainId: 84532, verifier: NETWORKS.staging.verifiers.mdl_kr_age },
+      chain: { name: 'GIWA Sepolia', chainId: 91342, verifier: NETWORKS.staging.verifiers.mdl_kr_age },
       offChain: { state: 'checking' },
       answer: { state: 'checking' },
     });

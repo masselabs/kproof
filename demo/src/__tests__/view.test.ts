@@ -19,9 +19,9 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   ],
   nullifier: '0x' + '12'.repeat(32),
   issuerVerified: false,
-  network: { chainId: 84532, verifier: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048' },
+  network: { chainId: 91342, verifier: '0x23cb4e2a90cc09f483d2b370bdcf662238846472' },
 });
-const CHAIN = { name: 'Base Sepolia', chainId: 84532, verifier: '0xe59467436fe9c26cbcb8b9a9a672d3954c040048' };
+const CHAIN = { name: 'GIWA Sepolia', chainId: 91342, verifier: '0x23cb4e2a90cc09f483d2b370bdcf662238846472' };
 const checking = { state: 'checking' } as const;
 const v = (offChain: Step<{ valid: boolean; ms: number }>, answer: Step<VerifyOutcome>): Verification => ({ chain: CHAIN, offChain, answer });
 const passed = v({ state: 'done', value: { valid: true, ms: 123 } }, { state: 'done', value: outcome(true) });
@@ -58,7 +58,7 @@ describe('renderResult', () => {
     expect(box.querySelector('h3')?.textContent).toBe('검증');
     expect(line(box, '오프체인 검증 (이 브라우저)')).toEqual({ text: '통과 · 0.12초', tone: 'pass' });
     expect(line(box, '온체인 검증')).toEqual({ text: '통과', tone: 'pass' });
-    expect(line(box, '체인').text).toBe('Base Sepolia (84532)');
+    expect(line(box, '체인').text).toBe('GIWA Sepolia (91342)');
     expect(line(box, '검증 컨트랙트').text).toBe(CHAIN.verifier);
     expect(line(box, '서비스 범위')).toEqual({ text: '통과 · matches the request', tone: 'pass' });
     expect(line(box, '중복 확인 값').text).toBe('0x' + '12'.repeat(32));
@@ -96,9 +96,9 @@ describe('renderResult', () => {
   });
 
   it('an RPC failure reads as a failed on-chain line with its reason, without breaking the rest', () => {
-    const rpcDown: VerifyOutcome = { ...outcome(false), checks: [{ name: 'on_chain', ok: false, detail: 'could not ask the verifier: RPC https://sepolia.base.org answered HTTP 503' }] };
+    const rpcDown: VerifyOutcome = { ...outcome(false), checks: [{ name: 'on_chain', ok: false, detail: 'could not ask the verifier: RPC https://sepolia-rpc.giwa.io answered HTTP 503' }] };
     const box = renderResult(document, completed, v({ state: 'done', value: { valid: true, ms: 80 } }, { state: 'done', value: rpcDown }));
-    expect(line(box, '온체인 검증').text).toBe('실패 · could not ask the verifier: RPC https://sepolia.base.org answered HTTP 503');
+    expect(line(box, '온체인 검증').text).toBe('실패 · could not ask the verifier: RPC https://sepolia-rpc.giwa.io answered HTTP 503');
     expect(line(box, '오프체인 검증 (이 브라우저)').text).toBe('통과 · 0.08초');
   });
 

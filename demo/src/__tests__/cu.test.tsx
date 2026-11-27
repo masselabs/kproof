@@ -413,7 +413,7 @@ describe("CU environment: the page's relay and network, never a built-in one", (
   it('links the verifier contract of the environment, on its chain\'s explorer', async () => {
     await receive();
     const link = modal().querySelector<HTMLAnchorElement>('.cu-verifier-card a')!;
-    expect(link.href).toBe(`${EXPLORERS[NETWORKS.staging.chainId]}/address/${NETWORKS.staging.verifiers.mdl_kr_age}#code`);
+    expect(link.href).toBe(`${EXPLORERS[NETWORKS.staging.chainId]}/address/${NETWORKS.staging.verifiers.mdl_kr_age}?tab=contract`);
     expect(link.href).toBe(verifierLink('staging'));
   });
   it('refuses an unknown environment by name instead of using another', () => {

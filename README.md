@@ -36,8 +36,8 @@ a separate, private repository, `kproof-server`.
   bb 6.0.0); `circuits/scripts/install-toolchain.sh`, then
   `circuits/scripts/build.sh mdl/kr-age`. The committed `target/` files are
   built by this repository's CI (`.github/workflows/build-circuits.yml`); the
-  Base Sepolia verifiers were deployed from them
-  (`circuits/deployments/base-sepolia/`). A local
+  GIWA Sepolia verifiers were deployed from them
+  (`circuits/deployments/giwa-sepolia/`). A local
   rebuild produces the same bytecode and verification key; only the absolute
   source paths nargo records in `file_map` differ, so local builds are not
   committed.

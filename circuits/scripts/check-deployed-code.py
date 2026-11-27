@@ -2,7 +2,7 @@
 """Checks that each deployed verifier runs exactly the code this checkout builds.
 
     scripts/check-deployed-code.py <network> <circuit-dir|all>...
-    scripts/check-deployed-code.py base-sepolia all
+    scripts/check-deployed-code.py giwa-sepolia all
 
 For each circuit it reads deployments/<network>/<circuit id>.json (written by
 scripts/deploy-verifier.py; on `anvil` under DEPLOY_OUTPUT_DIR), compiles the
@@ -19,8 +19,8 @@ placeholders with the record's library addresses, and compares:
   - the source file's sha256 with the record's sourceSha256.
 
 Exit 1 on any difference, a missing record, or an unknown network or circuit.
-The RPC URL comes from the network's env file (base-sepolia:
-BASE_SEPOLIA_RPC_URL in .env.development) or, on anvil, from ANVIL_RPC_URL;
+The RPC URL comes from the network's env file (giwa-sepolia:
+GIWA_SEPOLIA_RPC_URL in .env.development) or, on anvil, from ANVIL_RPC_URL;
 never from the command line. Needs forge and cast.
 """
 import hashlib

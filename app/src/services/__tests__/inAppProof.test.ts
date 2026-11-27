@@ -80,14 +80,14 @@ describe('verifyInAppAnswer', () => {
     expect(calls.map((c) => c.url)).toEqual([`${RELAY}/proof/${REQUEST_ID}`]);
     expect(outcome.valid).toBe(false);
     expect(outcome.checks.find((c) => c.name === 'status')).toMatchObject({ok: false});
-    expect(outcome.network.chainId).toBe(84532);
+    expect(outcome.network.chainId).toBe(91342);
   });
 
   test('a completed answer with the wrong scope is not valid', async () => {
     const words = Array.from({length: 97}, () => `0x${'00'.repeat(32)}`);
     const {fetchImpl, calls} = fakeFetch({
       [`${RELAY}/proof/${REQUEST_ID}`]: [{requestId: REQUEST_ID, status: 'completed', circuit: 'mdl_kr_ownership', proof: '0xabcd', publicInputs: words}],
-      'https://sepolia.base.org': [{jsonrpc: '2.0', id: 1, result: `0x${'00'.repeat(31)}01`}],
+      'https://sepolia-rpc.giwa.io': [{jsonrpc: '2.0', id: 1, result: `0x${'00'.repeat(31)}01`}],
     });
     const outcome = await verifyInAppAnswer({environment: 'staging', fetchImpl}, request, new Date('2026-10-27T12:00:00Z'));
     expect(outcome.valid).toBe(false);

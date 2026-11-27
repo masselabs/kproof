@@ -12,8 +12,8 @@
  * Each `source` is a path under the repository's `circuits/`; the digests
  * equal that build's `target/SHA256SUMS` and `target/vk/SHA256SUMS`. It is the
  * CI build of these circuits with nargo 1.0.0 / bb 6.0.0, the barretenberg the
- * mopro bindings link. The Base Sepolia verifiers were deployed from it
- * (circuits/deployments/base-sepolia/); each verifier's bytecode embeds the
+ * mopro bindings link. The GIWA Sepolia verifiers were deployed from it
+ * (circuits/deployments/giwa-sepolia/); each verifier's bytecode embeds the
  * vk_hash of the key below.
  *
  * The ownership and age circuits use byte-identical reference strings, so the

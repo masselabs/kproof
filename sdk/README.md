@@ -33,7 +33,7 @@ Every check is returned, passed or not; `valid` is true only when all pass.
 | age_threshold | a proof for another age than requested |
 | current_year | a year other than this Korean year (last year only within a day of New Year) |
 | region | a proof for another si/do (keccak256 of the name zero-padded to 64 bytes) |
-| on_chain | anything but an explicit `true` from the circuit's verifier on Base Sepolia |
+| on_chain | anything but an explicit `true` from the circuit's verifier on GIWA Sepolia |
 
 Unknown circuit ids and environments throw by name.
 

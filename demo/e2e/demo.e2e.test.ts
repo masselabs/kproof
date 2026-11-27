@@ -73,7 +73,7 @@ describe('served page', () => {
   it('sends a content security policy that only lets the page talk to its relay', () => {
     const csp = headers.get('content-security-policy') ?? '';
     expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain(`connect-src 'self' ${API} ${API.replace(/^http/, 'ws')} https://sepolia.base.org data:;`);
+    expect(csp).toContain(`connect-src 'self' ${API} ${API.replace(/^http/, 'ws')} https://sepolia-rpc.giwa.io data:;`);
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval';");
     expect(headers.get('x-content-type-options')).toBe('nosniff');
   });
@@ -155,7 +155,7 @@ describe('request -> app answer -> page update, on the real relay', () => {
     expect(status).toMatchObject({ status: 'error', errorCode: 'E2007', error: hostile });
   });
 
-  it('a completed answer carrying a REAL proof is verified by the SDK on Base Sepolia', async () => {
+  it('a completed answer carrying a REAL proof is verified by the SDK on GIWA Sepolia', async () => {
     // The age fixture proof (sdk/fixtures/mdl_age) was made for age 41 with a
     // scope string we do not have, so every check passes except the scope:
     // relay -> page -> SDK -> chain runs end to end on real services.

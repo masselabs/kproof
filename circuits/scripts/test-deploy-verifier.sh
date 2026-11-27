@@ -14,9 +14,9 @@
 # Cases:
 #   1. Refused before anything is sent: production and unknown network names,
 #      an unknown circuit, each missing anvil variable, an RPC answering
-#      another chain id, and base-sepolia while its sources are uncommitted or
+#      another chain id, and giwa-sepolia while its sources are uncommitted or
 #      .env.development is absent (skipped when that file exists, so this test
-#      can never reach Base Sepolia).
+#      can never reach GIWA Sepolia).
 #   2. All three verifiers on a fresh chain: both libraries and three
 #      verifiers deployed (5 transactions), recorded with transaction hash,
 #      code hash, bb version and source commit; the library hashes the
@@ -153,28 +153,28 @@ DEP="$OUT/deployments/anvil"
 export DEPLOY_OUTPUT_DIR="$OUT"
 
 echo "1. Refused before anything is sent"
-refused "network base" "production network" "$DEPLOY" base all
+refused "network giwa" "production network" "$DEPLOY" giwa all
 refused "network mainnet" "production network" "$DEPLOY" mainnet mdl/kr-age
-refused "unknown network" "Unknown network 'base-goerli'" "$DEPLOY" base-goerli all
+refused "unknown network" "Unknown network 'giwa-testnet'" "$DEPLOY" giwa-testnet all
 refused "unknown circuit" "Unknown circuit directory 'mdl/kr-name'" "$DEPLOY" anvil mdl/kr-name
 refused "no circuit" "usage: scripts/deploy-verifier.py" "$DEPLOY" anvil
 refused "ANVIL_RPC_URL unset" "ANVIL_RPC_URL must be set" env -u ANVIL_RPC_URL "$DEPLOY" anvil all
 refused "PRIVATE_KEY unset" "PRIVATE_KEY must be set" env -u PRIVATE_KEY "$DEPLOY" anvil all
 refused "DEPLOY_OUTPUT_DIR unset" "DEPLOY_OUTPUT_DIR must be set" env -u DEPLOY_OUTPUT_DIR "$DEPLOY" anvil all
 refused "malformed PRIVATE_KEY" "is not 32 bytes of hex" env PRIVATE_KEY=0x1234 "$DEPLOY" anvil all
-start_anvil "$WORK/anvil-other.log" --chain-id 84532 || exit 1
+start_anvil "$WORK/anvil-other.log" --chain-id 91342 || exit 1
 OTHER_URL="$NODE_URL"
-refused "RPC on chain 84532 named as anvil" "answers chain id 84532, not 31337" \
+refused "RPC on chain 91342 named as anvil" "answers chain id 91342, not 31337" \
     env ANVIL_RPC_URL="$OTHER_URL" "$DEPLOY" anvil all
-[ "$(nonce "$OTHER_URL")" = 0 ] && ok "nothing sent to the chain-84532 node" || bad "a transaction reached the chain-84532 node"
+[ "$(nonce "$OTHER_URL")" = 0 ] && ok "nothing sent to the chain-91342 node" || bad "a transaction reached the chain-91342 node"
 if [ -f .env.development ]; then
-    echo "  SKIP  base-sepolia refusal: .env.development exists, and this test never runs against Base Sepolia"
+    echo "  SKIP  giwa-sepolia refusal: .env.development exists, and this test never runs against GIWA Sepolia"
 else
     DIRTY=$(git status --porcelain -- mdl/*/target/*.sol mdl/*/target/vk/vk)
     if [ -n "$DIRTY" ]; then
-        refused "base-sepolia with uncommitted verifier sources" "has uncommitted changes" "$DEPLOY" base-sepolia all
+        refused "giwa-sepolia with uncommitted verifier sources" "has uncommitted changes" "$DEPLOY" giwa-sepolia all
     else
-        refused "base-sepolia without .env.development" ".env.development not found" "$DEPLOY" base-sepolia all
+        refused "giwa-sepolia without .env.development" ".env.development not found" "$DEPLOY" giwa-sepolia all
     fi
 fi
 [ ! -e "$OUT/deployments" ] && ok "no record written by any refused run" || bad "a refused run wrote $(find "$OUT" -type f)"

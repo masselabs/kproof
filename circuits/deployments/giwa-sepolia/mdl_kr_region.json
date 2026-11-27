@@ -1,23 +1,23 @@
 {
   "circuit": "mdl_kr_region",
   "contract": "HonkVerifier",
-  "address": "0x5508e6abaedd20f4b2c13ff7048f1c41003034a0",
-  "txHash": "0x5aedc692a16437479ff75163c4da831809e323eb3d30c9d976a24c156fda7dca",
-  "blockNumber": 62890975,
+  "address": "0x21d00ccdea20427ccd0b696d023da3cb426dfeff",
+  "txHash": "0x75e6ee41e5a87dbc603c2e35204e4d41c57b5dc76379c5ba9245969b654b8411",
+  "blockNumber": 42409727,
   "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
-  "network": "base-sepolia",
-  "chainId": 84532,
+  "network": "giwa-sepolia",
+  "chainId": 91342,
   "bbVersion": "6.0.0",
   "nargoVersion": "1.0.0",
-  "sourceCommit": "a65c78fdecf6c8b5b3df46a0f70cc9618512855e",
-  "runtimeCodeHash": "0x3d50b7485d8c7c456e9950370ed18d23e9ba85e2c958a787c6b0e493f5247bd8",
+  "sourceCommit": "b8bb6071c122d9bbfc5ce2f3f240878dc1b7882f",
+  "runtimeCodeHash": "0x7450cb307ff473638284de4903e2e883d3cac5dfc5512c7ac75c8e991a4dcef0",
   "libraries": {
     "RelationsLib": {
-      "address": "0xb14ef9b8a493e2193545cc93173e4af02986b25d",
+      "address": "0x8c4db6fba1bca34ff4420ab2dc36d564bbd09b28",
       "codeHash": "0x91e4ccccff025d5ee202982e4a4fea35e96d2818acdb48f1e59dbff288e3b45c"
     },
     "ZKTranscriptLib": {
-      "address": "0x3c82d274fbf3329b5fce346d7e669ce98fa25f33",
+      "address": "0xd7249069059eac415aaa7beacb0afbc2096c1f38",
       "codeHash": "0x8a95d4156510e08db99e2410003fb6f3fb8c3411507d8513f34c912c26c6a53e"
     }
   },

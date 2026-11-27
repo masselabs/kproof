@@ -1,5 +1,5 @@
 /**
- * The SDK against the REAL Base Sepolia verifiers, with REAL proofs.
+ * The SDK against the REAL GIWA Sepolia verifiers, with REAL proofs.
  *
  * fixtures/mdl_* are proofs of each mobile ID circuit written by
  * circuits/scripts/write-sdk-fixtures.sh with the toolchain.env pair (nargo

@@ -4,7 +4,7 @@
 # one on a named network, or a fresh deployment on a throwaway local chain.
 #
 #   ./scripts/verify-onchain.sh <circuit-dir> <network> [proof-dir]
-#   ./scripts/verify-onchain.sh mdl/kr-age base-sepolia ../sdk/fixtures/mdl_age
+#   ./scripts/verify-onchain.sh mdl/kr-age giwa-sepolia ../sdk/fixtures/mdl_age
 #   ./scripts/verify-onchain.sh mdl/kr-age local ../sdk/fixtures/mdl_age
 #
 # [proof-dir] holds `proof` and `public_inputs`; default <circuit-dir>/target/proof.
@@ -49,9 +49,9 @@
 #               libraPolyEval:1,libraPolyEval:2,libraPolyEval:3
 # Unset: nothing extra is sent (the behaviour before this option).
 #
-# NETWORK `base-sepolia` / `anvil`: the verifier `scripts/deploy-verifier.py`
+# NETWORK `giwa-sepolia` / `anvil`: the verifier `scripts/deploy-verifier.py`
 # recorded in deployments/<network>/<circuit id>.json (anvil: under
-# DEPLOY_OUTPUT_DIR, node named by ANVIL_RPC_URL; base-sepolia: RPC URL from
+# DEPLOY_OUTPUT_DIR, node named by ANVIL_RPC_URL; giwa-sepolia: RPC URL from
 # .env.development). scripts/test-deploy-verifier.sh drives the anvil case.
 #
 # NETWORK `local`: the check a new toolchain needs before anything is
@@ -79,8 +79,8 @@ CIRCUITS_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$CIRCUITS_DIR"
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-    echo "Usage: $0 <circuit-dir> <base-sepolia|anvil|local> [proof-dir]" >&2
-    echo "Example: $0 mdl/kr-age base-sepolia ../sdk/fixtures/mdl_age" >&2
+    echo "Usage: $0 <circuit-dir> <giwa-sepolia|anvil|local> [proof-dir]" >&2
+    echo "Example: $0 mdl/kr-age giwa-sepolia ../sdk/fixtures/mdl_age" >&2
     exit 1
 fi
 
@@ -214,7 +214,7 @@ else
     # URL, from the one network table (scripts/lib/verifier_deploy.py): an
     # unknown or production network, a missing record or an RPC answering
     # another chain id stops here. anvil reads ANVIL_RPC_URL and the records
-    # under DEPLOY_OUTPUT_DIR; base-sepolia reads .env.development.
+    # under DEPLOY_OUTPUT_DIR; giwa-sepolia reads .env.development.
     TARGET_INFO=$(python3 "$SCRIPT_DIR/lib/verifier_deploy.py" verifier-target "$NETWORK" "$CIRCUIT_DIR_NAME") || exit 1
     read -r CHAIN_ID VERIFIER <<< "$(printf '%s\n' "$TARGET_INFO" | sed -n 1p)"
     RPC_URL=$(printf '%s\n' "$TARGET_INFO" | sed -n 2p)

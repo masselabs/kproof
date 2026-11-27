@@ -40,14 +40,14 @@ NETWORKS = {
         'rpcVar': 'ANVIL_RPC_URL',
         'requireCommitted': False,
     },
-    'base-sepolia': {
-        'chainId': 84532,
+    'giwa-sepolia': {
+        'chainId': 91342,
         'envFile': '.env.development',
-        'rpcVar': 'BASE_SEPOLIA_RPC_URL',
+        'rpcVar': 'GIWA_SEPOLIA_RPC_URL',
         'requireCommitted': True,
     },
 }
-PRODUCTION_NAMES = ('base', 'base-mainnet', 'mainnet', 'ethereum', 'production')
+PRODUCTION_NAMES = ('giwa', 'giwa-mainnet', 'mainnet', 'production')
 
 # circuit directory -> canonical id (Nargo.toml `name`) and verifier file stem.
 CIRCUITS = {

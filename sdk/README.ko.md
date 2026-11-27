@@ -33,7 +33,7 @@ relay.watch(requestId, async (status) => {
 | age_threshold | 요청과 다른 나이로 만든 증명 |
 | current_year | 올해(한국 시간)가 아닌 연도. 작년은 새해 첫날 하루만 허용 |
 | region | 다른 시·도로 만든 증명(이름을 64바이트로 0 채움한 keccak256) |
-| on_chain | Base Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
+| on_chain | GIWA Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
 
 모르는 회로 id와 환경 이름은 이름을 밝혀 오류를 냅니다.
 

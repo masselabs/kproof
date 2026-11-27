@@ -94,8 +94,8 @@ Android에서는 모든 파일을 에셋에서 `files/circuit-files/`로 한 번
 때 지웁니다.
 
 이 파일들은 이 저장소 CI의 빌드 결과물(nargo 1.0.0, bb 6.0.0)이고, SDK가 확인하는
-Base Sepolia 검증 컨트랙트가 이 파일들로 배포되었습니다
-(`circuits/deployments/base-sepolia/`). 각 검증 컨트랙트의 바이트코드에 고정된 키의
+GIWA Sepolia 검증 컨트랙트가 이 파일들로 배포되었습니다
+(`circuits/deployments/giwa-sepolia/`). 각 검증 컨트랙트의 바이트코드에 고정된 키의
 `vk_hash`가 들어 있습니다. 설정 화면에는 앱에 든 회로 파일 묶음의 지문이 나옵니다.
 
 ## 앱 아이콘과 시작 화면
@@ -166,7 +166,7 @@ callback 허용 목록, 모바일 신분증 가져오기(KProof 서버 origin, �
 1. 신분증 종류(주민등록증, 운전면허증, 국가보훈등록증, 외국인등록증)마다 가져오고, 신분증
    화면에서 저장된 항목을 확인합니다.
 2. https://stg-demo.koreanproof.com 에서 회로마다 요청을 하나씩 만들고, 휴대폰에서
-   딥링크를 열어 승인한 뒤, 데모가 `completed`를 받고 SDK가 고정된 Base Sepolia 검증
+   딥링크를 열어 승인한 뒤, 데모가 `completed`를 받고 SDK가 고정된 GIWA Sepolia 검증
    컨트랙트로 증명을 검증하는지 봅니다.
 3. 하나는 거절(데모에 `cancelled`), 하나는 시간 초과(데모에 `expired`, 늦은 답에는 앱이
    E1003), 이미 답한 링크를 다시 열기(앱이 E1007, 아무것도 보내지 않음).

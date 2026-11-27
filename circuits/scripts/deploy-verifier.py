@@ -3,17 +3,17 @@
 libraries they link, and records every deployment.
 
     scripts/deploy-verifier.py <network> <circuit-dir|all>...
-    scripts/deploy-verifier.py base-sepolia all
-    scripts/deploy-verifier.py base-sepolia mdl/kr-age
+    scripts/deploy-verifier.py giwa-sepolia all
+    scripts/deploy-verifier.py giwa-sepolia mdl/kr-age
 
 Run from anywhere; paths are resolved from this file's circuits directory.
 
 Networks (one table, scripts/lib/verifier_deploy.py; any other name is
 refused, and a production name such as base or mainnet is refused by name):
 
-  base-sepolia  chain 84532. Reads circuits/.env.development (gitignored; it
+  giwa-sepolia  chain 91342. Reads circuits/.env.development (gitignored; it
                 is parsed, not executed), which must define:
-                    BASE_SEPOLIA_RPC_URL=<https URL of a Base Sepolia node>
+                    GIWA_SEPOLIA_RPC_URL=<https URL of a GIWA Sepolia node>
                     PRIVATE_KEY=0x<64 hex chars, the deployer key, funded>
                 The verifier sources and keys must be committed (the record
                 names the commit they come from).

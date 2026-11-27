@@ -106,7 +106,7 @@ downloaded to `Documents/circuits/` are deleted at launch.
 
 The files are this repository's CI build (nargo 1.0.0, bb 6.0.0); the Base
 Sepolia verifiers the SDK checks against were deployed from them
-(`circuits/deployments/base-sepolia/`), and each verifier's bytecode embeds the
+(`circuits/deployments/giwa-sepolia/`), and each verifier's bytecode embeds the
 `vk_hash` of the pinned key. Settings shows a fingerprint of the packaged file
 set.
 
@@ -299,7 +299,7 @@ manual E2E run on a phone with the mobile ID installed:
    confirm the stored fields on the Home screen.
 2. On https://stg-demo.koreanproof.com create one request per circuit, open the
    deep link on the phone, approve, and confirm the demo receives `completed`
-   and the SDK verifies the proof against the pinned Base Sepolia verifier.
+   and the SDK verifies the proof against the pinned GIWA Sepolia verifier.
 3. In the app's 증명 tab, tap "앱에서 증명해 보기" for each fact; approve, and
    confirm the done screen shows every SDK check passing, 온체인 검증 included.
 4. Decline one request (demo shows `cancelled`), let one expire (demo shows
