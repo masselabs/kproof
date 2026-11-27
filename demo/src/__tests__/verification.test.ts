@@ -53,7 +53,12 @@ describe('createVerifier', () => {
     expect(deps.verifyOffChain).toHaveBeenCalledWith('mdl_kr_age', s.proof, s.publicInputs);
     expect(draws).toHaveLength(1);
     expect(draws[0]![1]).toEqual({
-      chain: { name: 'GIWA Sepolia', chainId: 91342, verifier: NETWORKS.staging.verifiers.mdl_kr_age },
+      contract: {
+        chainName: 'GIWA Sepolia',
+        chainId: 91342,
+        address: NETWORKS.staging.verifiers.mdl_kr_age,
+        url: `https://sepolia-explorer.giwa.io/address/${NETWORKS.staging.verifiers.mdl_kr_age}?tab=contract`,
+      },
       offChain: { state: 'checking' },
       answer: { state: 'checking' },
     });
@@ -137,8 +142,13 @@ describe('createVerifier', () => {
     expect(deps.verifyOffChain).not.toHaveBeenCalled();
   });
 
-  it('refuses an unknown environment by name', () => {
+  it('refuses an unknown environment by name when it is created, before any answer arrives', () => {
     const { deps } = manual();
-    expect(() => createVerifier('production' as never, deps, () => undefined).show('mdl_kr_age', {}, answer('a'))).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => createVerifier('production' as never, deps, () => undefined)).toThrow(/Unknown KProof environment 'production'/);
+  });
+
+  it('refuses an unknown circuit by name instead of showing another circuit\'s contract', () => {
+    const { verifier } = manual();
+    expect(() => verifier.show('coinbase_attestation' as never, {}, answer('a'))).toThrow(/Unknown circuit 'coinbase_attestation'/);
   });
 });

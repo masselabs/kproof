@@ -1,8 +1,10 @@
 import { useCuLanguage } from './CuLanguage';
 
-import { ArrowUpRight, CheckCircle, Cpu, Cube, SpinnerGap } from '@phosphor-icons/react';
+import { CheckCircle, Cpu, Cube, SpinnerGap } from '@phosphor-icons/react';
 import type { CuCheck, CuVerifications, VerificationMethod } from './useCuProof';
 import { formatCuAmount } from './checkout';
+import CuChainProof from './CuChainProof';
+import type { VerifierContract } from '../contract';
 
 const CHECK_NAMES: Readonly<Record<CuCheck['name'], string>> = {
   status: '앱 응답',
@@ -23,9 +25,9 @@ export default function CuVerification({
   paid,
   total,
   preferredMethod,
-  verifierLink,
+  contract,
 }: {
-  verifierLink: string;
+  contract: VerifierContract;
   results: CuVerifications;
   onVerify: (method: VerificationMethod) => void;
   paid: boolean;
@@ -103,16 +105,7 @@ export default function CuVerification({
                   {t(result.error)}
                 </p>
               )}
-              {chain && (
-                <a
-                  href={verifierLink}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t('검증 컨트랙트 보기')}
-                  <ArrowUpRight size={12} />
-                </a>
-              )}
+              {chain && <CuChainProof contract={contract} verified={result.state === 'passed'} />}
               {result.outcome && (
                 <details className="cu-verifier-checks">
                   <summary>{t('상세 검증 결과')}</summary>

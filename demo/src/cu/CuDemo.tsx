@@ -24,7 +24,7 @@ import CuPaymentReceipt from './CuPaymentReceipt';
 import { CU_UNIT_PRICE, CU_MAX_QUANTITY, formatCuAmount } from './checkout';
 import { CuProduct, CuPrivacySummary } from './CuStorefront';
 import { CuLanguageProvider, CuLanguageSelect, useCuLanguage } from './CuLanguage';
-import { verifierLink, type CuEnv } from './env';
+import { cuVerifierContract, type CuEnv } from './env';
 import type { CuLanguage } from './i18n';
 import './cu.css';
 
@@ -52,7 +52,7 @@ function CuCheckout({ env, isActive, onLanguageChange }: Required<Pick<CuDemoPro
     onLanguageChange?.(language);
   }, [language, onLanguageChange]);
   const flow = useCuProof(env);
-  const contract = verifierLink(env.environment);
+  const contract = cuVerifierContract(env.environment);
   const [quantity, setQuantity] = useState(1);
   const [method, setMethod] = useState<VerificationMethod>('onchain');
   const [dismissedReceipt, setDismissedReceipt] = useState<string | null>(null);
@@ -333,7 +333,7 @@ function CuCheckout({ env, isActive, onLanguageChange }: Required<Pick<CuDemoPro
                         )}
                   </p>
                   {payment ? (
-                    <CuPaymentReceipt payment={payment} />
+                    <CuPaymentReceipt payment={payment} contract={contract} />
                   ) : (
                     <div className="cu-verified-answer">
                       <span>{t('오프체인 검증 완료 · 이 브라우저')}</span>
@@ -410,7 +410,7 @@ function CuCheckout({ env, isActive, onLanguageChange }: Required<Pick<CuDemoPro
           payment={payment}
           total={total}
           preferredMethod={method}
-          verifierLink={contract}
+          contract={contract}
           open={isActive && dismissedReceipt !== flow.received.answer.requestId}
           onClose={() => setDismissedReceipt(flow.received!.answer.requestId)}
         />

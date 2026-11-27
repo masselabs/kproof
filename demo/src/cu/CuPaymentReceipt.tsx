@@ -3,8 +3,11 @@ import { useCuLanguage } from './CuLanguage';
 import { CheckCircle, Coins } from '@phosphor-icons/react';
 
 import { CU_CURRENCY, type CuPaymentReceiptData } from './checkout';
+import CuChainProof from './CuChainProof';
+import type { VerifierContract } from '../contract';
 
-export default function CuPaymentReceipt({ payment }: { payment: CuPaymentReceiptData }) {
+/** Shown only after the on-chain verification passed, so it states the contract that verified the proof. */
+export default function CuPaymentReceipt({ payment, contract }: { payment: CuPaymentReceiptData; contract: VerifierContract }) {
   const { t, locale } = useCuLanguage();
   return (
     <section className="cu-payment-receipt" aria-label={t('결제 영수증')}>
@@ -24,6 +27,7 @@ export default function CuPaymentReceipt({ payment }: { payment: CuPaymentReceip
           {payment.total.toLocaleString(locale)} <small>{CU_CURRENCY}</small>
         </strong>
       </div>
+      <CuChainProof contract={contract} verified />
       <dl>
         <div>
           <dt>{t('구매 상품')}</dt>

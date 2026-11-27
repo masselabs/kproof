@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NETWORKS, checkAnswer, scopeHash, type RelayClientOptions, type RequestStatus } from '@kproof/sdk';
 import CuDemo from '../cu/CuDemo';
-import { EXPLORERS, verifierLink, type CuEnv } from '../cu/env';
+import { cuVerifierContract, type CuEnv } from '../cu/env';
 import { CU_LANGUAGE_STORAGE_KEY } from '../cu/i18n';
 import { CU_RECEIPT_DELAY_MS, CU_VERIFY_MS, CU_WAIT_MS } from '../cu/useCuProof';
 
@@ -412,12 +412,85 @@ describe("CU environment: the page's relay and network, never a built-in one", (
   });
   it('links the verifier contract of the environment, on its chain\'s explorer', async () => {
     await receive();
-    const link = modal().querySelector<HTMLAnchorElement>('.cu-verifier-card a')!;
-    expect(link.href).toBe(`${EXPLORERS[NETWORKS.staging.chainId]}/address/${NETWORKS.staging.verifiers.mdl_kr_age}?tab=contract`);
-    expect(link.href).toBe(verifierLink('staging'));
+    const link = modal().querySelector<HTMLAnchorElement>('.cu-verifier-card .cu-chain-proof a')!;
+    expect(link.href).toBe(`https://sepolia-explorer.giwa.io/address/${NETWORKS.staging.verifiers.mdl_kr_age}?tab=contract`);
+    expect(link.href).toBe(cuVerifierContract('staging').url);
   });
   it('refuses an unknown environment by name instead of using another', () => {
-    expect(() => verifierLink('production' as never)).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => cuVerifierContract('production' as never)).toThrow(/Unknown KProof environment 'production'/);
+  });
+});
+
+describe('CU: the GIWA contract that verified the proof', () => {
+  const ADDRESS = NETWORKS.staging.verifiers.mdl_kr_age;
+  const URL = `https://sepolia-explorer.giwa.io/address/${ADDRESS}?tab=contract`;
+  /** Every contract block in the surface, as the reader sees it. */
+  const blocks = (surface: Element) =>
+    [...surface.querySelectorAll<HTMLElement>('.cu-chain-proof')].map((block) => {
+      const link = block.querySelector<HTMLAnchorElement>('a')!;
+      return {
+        verified: block.dataset.verified,
+        title: block.querySelector('.cu-chain-proof-title')?.textContent ?? null,
+        label: block.querySelector('.cu-chain-proof-label')!.textContent,
+        address: link.textContent,
+        href: link.href,
+        target: link.target,
+        rel: link.rel,
+      };
+    });
+  const verifiedKo = {
+    verified: 'true',
+    title: 'GIWA Sepolia 컨트랙트에서 검증됨',
+    label: 'GIWA Sepolia 검증 컨트랙트',
+    address: ADDRESS,
+    href: URL,
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  };
+
+  it('before verification the on-chain card names the contract it will ask, without claiming it verified anything', async () => {
+    await receive();
+    expect(blocks(modal())).toEqual([{ ...verifiedKo, verified: 'false', title: null }]);
+    expect(modal().textContent).not.toContain('컨트랙트에서 검증됨');
+  });
+
+  it('after on-chain verification says GIWA verified it, with the address and explorer link, in the receipt and on the card', async () => {
+    await receive();
+    await click('온체인 검증 및 결제 실행');
+    // The contract shown is the contract the eth_call asked.
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string).params[0].to.toLowerCase()).toBe(ADDRESS);
+    // Payment receipt (top of the dialog) and the on-chain card.
+    expect(blocks(modal())).toEqual([verifiedKo, verifiedKo]);
+    expect(modal().querySelector('[aria-label="결제 영수증"] .cu-chain-proof')).not.toBeNull();
+    await click('결제 내역 확인');
+    // The checkout panel's completed result.
+    expect(blocks(host.querySelector('.cu-checkout-panel')!)).toEqual([verifiedKo]);
+  });
+
+  it('says it in English too', async () => {
+    await act(async () => host.querySelector<HTMLButtonElement>('.cu-language button[lang="en"]')!.click());
+    await click('Start verification & payment');
+    await deliver(answer(external.create.mock.calls[0]![1].scope));
+    await click('Verify on-chain & pay now');
+    const verifiedEn = { ...verifiedKo, title: 'Verified by the GIWA Sepolia contract', label: 'GIWA Sepolia verifier contract' };
+    expect(blocks(modal())).toEqual([verifiedEn, verifiedEn]);
+  });
+
+  it('a contract that answers false is never reported as having verified the proof', async () => {
+    vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ result: '0x00' }) } as Response);
+    await receive();
+    await click('온체인 검증 및 결제 실행');
+    expect(status()).toContain('검증 실패');
+    expect(blocks(modal())).toEqual([{ ...verifiedKo, verified: 'false', title: null }]);
+    expect(modal().textContent).not.toContain('컨트랙트에서 검증됨');
+  });
+
+  it('off-chain verification alone does not claim the contract verified it', async () => {
+    await receive();
+    await click('오프체인 검증하기');
+    expect(modal().textContent).not.toContain('컨트랙트에서 검증됨');
+    await click('주문 화면으로');
+    expect(host.querySelector('.cu-checkout-panel .cu-chain-proof')).toBeNull();
   });
 });
 

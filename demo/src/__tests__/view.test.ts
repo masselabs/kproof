@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestStatus, VerifyOutcome } from '@kproof/sdk';
-import { InputError, RelayError } from '@kproof/sdk';
-import { STATUS_TEXT, renderResult, seconds, statusText, verdictOf } from '../view';
-import type { Step, Verification } from '../verification';
+import { CIRCUITS, InputError, NETWORKS, RelayError, type CircuitId } from '@kproof/sdk';
+import { STATUS_TEXT, contractVerdict, renderResult, seconds, statusText, verdictOf } from '../view';
+import { createVerifier, type Step, type Verification } from '../verification';
+import { verifierContract } from '../contract';
 import { CHECK_LABEL, checkLabel, describeError } from '../messages';
 import { CHOICES, lookupChoice } from '../choices';
 
@@ -21,9 +22,9 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   issuerVerified: false,
   network: { chainId: 91342, verifier: '0x23cb4e2a90cc09f483d2b370bdcf662238846472' },
 });
-const CHAIN = { name: 'GIWA Sepolia', chainId: 91342, verifier: '0x23cb4e2a90cc09f483d2b370bdcf662238846472' };
+const CONTRACT = verifierContract('staging', 'mdl_kr_age');
 const checking = { state: 'checking' } as const;
-const v = (offChain: Step<{ valid: boolean; ms: number }>, answer: Step<VerifyOutcome>): Verification => ({ chain: CHAIN, offChain, answer });
+const v = (offChain: Step<{ valid: boolean; ms: number }>, answer: Step<VerifyOutcome>): Verification => ({ contract: CONTRACT, offChain, answer });
 const passed = v({ state: 'done', value: { valid: true, ms: 123 } }, { state: 'done', value: outcome(true) });
 
 /** The text of the dd beside the dt with this label. */
@@ -59,7 +60,6 @@ describe('renderResult', () => {
     expect(line(box, '오프체인 검증 (이 브라우저)')).toEqual({ text: '통과 · 0.12초', tone: 'pass' });
     expect(line(box, '온체인 검증')).toEqual({ text: '통과', tone: 'pass' });
     expect(line(box, '체인').text).toBe('GIWA Sepolia (91342)');
-    expect(line(box, '검증 컨트랙트').text).toBe(CHAIN.verifier);
     expect(line(box, '서비스 범위')).toEqual({ text: '통과 · matches the request', tone: 'pass' });
     expect(line(box, '중복 확인 값').text).toBe('0x' + '12'.repeat(32));
     // The on-chain check is the headline line, not repeated among the others.
@@ -134,6 +134,89 @@ describe('renderResult', () => {
     const box = renderResult(document, { requestId: RID, status });
     expect(box.querySelector('dl')).toBeNull();
     expect(box.className).toBe(`result result-${status}`);
+  });
+});
+
+/** The block naming the contract that verified the proof. */
+function contractBlock(box: HTMLElement) {
+  const block = box.querySelector<HTMLElement>('.chain-proof');
+  if (!block) throw new Error(`no contract block in: ${box.textContent}`);
+  const link = block.querySelector<HTMLAnchorElement>('a');
+  if (!link) throw new Error(`no contract link in: ${block.textContent}`);
+  return {
+    className: block.className,
+    headline: block.querySelector('.chain-proof-title')?.textContent,
+    label: block.querySelector('.chain-proof-label')?.textContent,
+    address: link.textContent,
+    href: link.href,
+    target: link.target,
+    rel: link.rel,
+  };
+}
+
+describe('the GIWA verifier contract beside the result', () => {
+  const EXPLORER = 'https://sepolia-explorer.giwa.io';
+  const circuits = Object.keys(CIRCUITS) as CircuitId[];
+
+  it('covers every circuit the SDK knows', () => {
+    expect(circuits).toEqual(['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region']);
+  });
+
+  it.each(circuits)('%s: a verified answer says the GIWA Sepolia contract verified it, with the address linked to the explorer', async (circuitId) => {
+    // Built the way the page builds it, so the address is the SDK's row for this circuit.
+    const draws: Array<Verification | undefined> = [];
+    createVerifier('staging', { verifyAnswer: () => Promise.resolve(outcome(true)), verifyOffChain: () => Promise.resolve({ valid: true, ms: 40 }) }, (_s, drawn) => draws.push(drawn))
+      .show(circuitId, {}, { ...completed, circuit: circuitId });
+    await new Promise((r) => setTimeout(r, 0));
+    const drawn = draws.at(-1)!;
+    const address = NETWORKS.staging.verifiers[circuitId];
+    const box = renderResult(document, { ...completed, circuit: circuitId }, drawn);
+    expect(box.className).toBe('result result-verified');
+    expect(contractBlock(box)).toEqual({
+      className: 'chain-proof chain-proof-verified',
+      headline: 'GIWA Sepolia 컨트랙트에서 검증됨',
+      label: 'GIWA Sepolia 검증 컨트랙트',
+      address,
+      href: `${EXPLORER}/address/${address}?tab=contract`,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+    // Directly under the verdict, before the answer's size and the per-check rows.
+    expect(box.children[0]!.className).toBe('result-title');
+    expect(box.children[1]!.className).toBe('chain-proof chain-proof-verified');
+  });
+
+  it('the three circuits name three different contracts', () => {
+    const addresses = circuits.map((id) => verifierContract('staging', id).address);
+    expect(new Set(addresses).size).toBe(3);
+  });
+
+  it('says it is still checking until the contract answers', () => {
+    const block = contractBlock(renderResult(document, completed, v(checking, checking)));
+    expect(block.headline).toBe('GIWA Sepolia 컨트랙트에서 검증하는 중…');
+    expect(block.className).toBe('chain-proof chain-proof-checking');
+    expect(block.address).toBe(CONTRACT.address);
+  });
+
+  it.each([
+    ['the contract returned false', { state: 'done', value: outcome(false) }],
+    ['the contract was never asked', { state: 'done', value: outcome(false, false) }],
+    ['the call could not run', { state: 'failed', reason: 'RPC down' }],
+  ] as const)('never claims GIWA verified it when %s', (_why, answer) => {
+    const box = renderResult(document, completed, v({ state: 'done', value: { valid: true, ms: 1 } }, answer as Step<VerifyOutcome>));
+    const block = contractBlock(box);
+    expect(block.headline).toBe('GIWA Sepolia 컨트랙트에서 검증되지 않음');
+    expect(block.className).toBe('chain-proof chain-proof-not_verified');
+    expect(box.textContent).not.toContain('컨트랙트에서 검증됨');
+  });
+
+  it('a passing check list without an on-chain row is not a contract verdict', () => {
+    expect(contractVerdict({ state: 'done', value: { ...outcome(true), checks: [{ name: 'scope', ok: true, detail: 'x' }] } })).toBe('not_verified');
+  });
+
+  it('is absent until there is an answer to verify, and on terminal failures', () => {
+    expect(renderResult(document, completed).querySelector('.chain-proof')).toBeNull();
+    expect(renderResult(document, { requestId: RID, status: 'expired' }).querySelector('.chain-proof')).toBeNull();
   });
 });
 

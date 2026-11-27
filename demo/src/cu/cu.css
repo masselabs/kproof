@@ -1453,15 +1453,52 @@
   background: #e9f0d8;
   color: #627b2c;
 }
-.cu-verifier-card > a {
-  font-size: 14px;
-  color: #8b6c9f;
-  text-decoration: none;
+.cu-chain-proof {
+  display: grid;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e4daec;
+  border-radius: 6px;
+  background: #fff;
+  text-align: left;
+  min-width: 0;
+}
+.cu-chain-proof[data-verified='true'] {
+  border-color: #bfd58b;
+  background: #f4f9e8;
+}
+.cu-payment-receipt > .cu-chain-proof {
+  margin: 0 0 13px;
+}
+.cu-chain-proof-title {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 750;
+  color: #4f6a1c;
+}
+.cu-chain-proof-label {
+  font-size: 13px;
+  color: #8b7b96;
+}
+.cu-chain-proof-address {
+  display: flex;
+  align-items: flex-start;
   gap: 4px;
-  margin-top: 10px;
+  min-height: 24px;
+  color: #703d95;
+  text-underline-offset: 3px;
+}
+.cu-chain-proof-address code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.cu-chain-proof-address svg {
+  flex-shrink: 0;
+  margin-top: 3px;
 }
 .cu-verifier-time {
   font-size: 14px;

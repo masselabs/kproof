@@ -9,12 +9,14 @@
  */
 import type { CircuitId, Environment, RequestStatus, VerifyOutcome } from '@kproof/sdk';
 import type { OffChainResult } from '@kproof/sdk/offchain';
-import { lookupNetwork } from '@kproof/sdk';
+import { CIRCUITS } from '@kproof/sdk';
+import { verifierContract, type VerifierContract } from './contract';
 
 export type Step<T> = { state: 'checking' } | { state: 'done'; value: T } | { state: 'failed'; reason: string };
 
 export interface Verification {
-  chain: { name: string; chainId: number; verifier: string };
+  /** The contract the on-chain verification asks, with its explorer page. */
+  contract: VerifierContract;
   offChain: Step<OffChainResult>;
   answer: Step<VerifyOutcome>;
 }
@@ -29,6 +31,11 @@ export type Draw = (s: RequestStatus, verification: Verification | undefined) =>
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function createVerifier(environment: Environment, deps: VerifyDeps, draw: Draw) {
+  // Resolved for every circuit up front, so an unknown environment or a chain
+  // with no explorer fails when the page starts, not on the first answer.
+  const contracts = new Map(
+    (Object.keys(CIRCUITS) as CircuitId[]).map((id) => [id, verifierContract(environment, id)] as const),
+  );
   let ticket = 0;
 
   function show(circuitId: CircuitId, inputs: Record<string, unknown>, s: RequestStatus): void {
@@ -37,9 +44,10 @@ export function createVerifier(environment: Environment, deps: VerifyDeps, draw:
       draw(s, undefined);
       return;
     }
-    const network = lookupNetwork(environment);
+    const contract = contracts.get(circuitId);
+    if (!contract) throw new Error(`Unknown circuit '${String(circuitId)}'. Known: ${[...contracts.keys()].join(', ')}.`);
     let v: Verification = {
-      chain: { name: network.name, chainId: network.chainId, verifier: network.verifiers[circuitId] },
+      contract,
       offChain: { state: 'checking' },
       answer: { state: 'checking' },
     };

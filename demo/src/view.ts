@@ -59,6 +59,41 @@ function onChainLine(step: Verification['answer']): [string, string] {
   return onChain.ok ? ['통과', 'pass'] : [`실패 · ${onChain.detail}`, 'fail'];
 }
 
+/** What the verifier contract said: verified only when its on-chain check passed. */
+export function contractVerdict(step: Verification['answer']): 'checking' | 'verified' | 'not_verified' {
+  if (step.state === 'checking') return 'checking';
+  if (step.state === 'failed') return 'not_verified';
+  return step.value.checks.some((c) => c.name === 'on_chain' && c.ok) ? 'verified' : 'not_verified';
+}
+
+const CONTRACT_HEADLINE = {
+  checking: (chain: string) => `${chain} 컨트랙트에서 검증하는 중…`,
+  verified: (chain: string) => `${chain} 컨트랙트에서 검증됨`,
+  not_verified: (chain: string) => `${chain} 컨트랙트에서 검증되지 않음`,
+} as const;
+
+/** Which contract verified the proof, its address, and a link to it on the chain's explorer. */
+export function renderContract(doc: Document, v: Verification): HTMLElement {
+  const verdict = contractVerdict(v.answer);
+  const { chainName, address, url } = v.contract;
+  const box = doc.createElement('div');
+  box.className = `chain-proof chain-proof-${verdict}`;
+  const headline = doc.createElement('p');
+  headline.className = 'chain-proof-title';
+  headline.textContent = CONTRACT_HEADLINE[verdict](chainName);
+  const label = doc.createElement('span');
+  label.className = 'chain-proof-label';
+  label.textContent = `${chainName} 검증 컨트랙트`;
+  const link = doc.createElement('a');
+  link.className = 'chain-proof-address';
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = address;
+  box.append(headline, label, link);
+  return box;
+}
+
 /** checking while either verification runs; verified only when both pass. */
 export function verdictOf(v: Verification): 'checking' | 'verified' | 'refused' {
   const { offChain, answer } = v;
@@ -84,6 +119,7 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
   title.className = 'result-title';
   title.textContent = s.status === 'completed' ? TITLE[verdict as keyof typeof TITLE] : statusText(s);
   box.append(title);
+  if (s.status === 'completed' && v) box.append(renderContract(doc, v));
 
   if (s.status === 'completed') {
     box.append(rows(doc, [
@@ -100,8 +136,7 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
       box.append(heading, rows(doc, [
         ['오프체인 검증 (이 브라우저)', offText, offTone],
         ['온체인 검증', onText, onTone],
-        ['체인', `${v.chain.name} (${v.chain.chainId})`],
-        ['검증 컨트랙트', v.chain.verifier],
+        ['체인', `${v.contract.chainName} (${v.contract.chainId})`],
       ], 'meta verify'));
       if (v.answer.state === 'done') {
         const outcome = v.answer.value;

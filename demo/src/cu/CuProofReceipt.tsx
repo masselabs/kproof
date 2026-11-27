@@ -17,6 +17,7 @@ import CuVerification from './CuVerification';
 import CuPaymentReceipt from './CuPaymentReceipt';
 import type { CuPaymentReceiptData } from './checkout';
 import type { VerificationMethod } from './useCuProof';
+import type { VerifierContract } from '../contract';
 
 export default function CuProofReceipt({
   receipt,
@@ -28,9 +29,9 @@ export default function CuProofReceipt({
   payment,
   total,
   preferredMethod,
-  verifierLink,
+  contract,
 }: {
-  verifierLink: string;
+  contract: VerifierContract;
   payment: CuPaymentReceiptData | null;
   total: number;
   preferredMethod: VerificationMethod;
@@ -103,7 +104,7 @@ export default function CuProofReceipt({
           </h2>
           <p>{t('영지식 증명과 공개 입력으로 구매 조건을 검증합니다.')}</p>
         </div>
-        {payment && <CuPaymentReceipt payment={payment} />}
+        {payment && <CuPaymentReceipt payment={payment} contract={contract} />}
         <div
           className="cu-receipt-status"
           data-status={verified ? 'verified' : checking ? 'checking' : failed ? 'failed' : 'received'}
@@ -145,7 +146,7 @@ export default function CuProofReceipt({
           paid={!!payment}
           total={total}
           preferredMethod={preferredMethod}
-          verifierLink={verifierLink}
+          contract={contract}
         />
         <div className="cu-receipt-columns">
           <section className="cu-received-data">
