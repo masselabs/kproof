@@ -54,5 +54,14 @@
   },
   "engines": {
     "node": ">=20.19.4"
+  },
+  "overrides": {
+    "fast-xml-parser": "5.12.1",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.9"
+    },
+    "glob@10": {
+      "minimatch": "11.0.9"
+    }
   }
 }
