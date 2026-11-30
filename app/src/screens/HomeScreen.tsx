@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Image, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
@@ -17,6 +17,7 @@ import {withoutCard, writeVault} from '../services/vault';
 import type {RootStackParamList} from '../navigation/types';
 import {Chip, ConfirmSheet, DestructiveButton, Icon, InlineButton, Panel, PrimaryButton, Txt, Wordmark} from '../ui/components';
 import {birthDots, cardColor, cardName, cardShort, dateDots, maskName} from '../ui/describe';
+import {photoUri} from '../ui/photo';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -153,10 +154,15 @@ export function HomeScreen() {
               </View>
               <View style={styles.cardBody}>
                 <View style={styles.photo}>
-                  <Svg width={76} height={92} viewBox="0 0 88 104">
-                    <Circle cx={44} cy={38} r={22} fill={colors.photoInk} />
-                    <Path d="M4 104c2-24 18-38 40-38s38 14 40 38z" fill={colors.photoInk} />
-                  </Svg>
+                  {/* The ID's own photo when it carried one; hidden with the other details. */}
+                  {!hidden && photoUri(frontCard.fields.photo) !== null ? (
+                    <Image source={{uri: photoUri(frontCard.fields.photo)!}} style={styles.photoImage} resizeMode="cover" testID="card-photo" />
+                  ) : (
+                    <Svg width={76} height={92} viewBox="0 0 88 104" testID="card-photo-placeholder">
+                      <Circle cx={44} cy={38} r={22} fill={colors.photoInk} />
+                      <Path d="M4 104c2-24 18-38 40-38s38 14 40 38z" fill={colors.photoInk} />
+                    </Svg>
+                  )}
                 </View>
                 <View style={styles.fields}>
                   {fieldRows(frontCard, hidden).map((r) => (
@@ -256,6 +262,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
+  photoImage: {width: '100%', height: '100%'},
   fields: {flex: 1, gap: 8},
   cardFoot: {borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 18, paddingVertical: 10},
   actions: {flexDirection: 'row', gap: 10},

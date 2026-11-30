@@ -115,7 +115,10 @@ describe('a successful import', () => {
     expect(key.generated).toBe(1);
     expect(key.discarded).toEqual(['h1']);
     const logged = logs.join('\n');
-    for (const personal of ['홍길동', '19900101', '9001011234567', '세종대로', HOLDER, NONCE, TRX]) expect(logged).not.toContain(personal);
+    for (const personal of ['홍길동', '19900101', '9001011234567', '세종대로', 'iVBORw0KGgo=', HOLDER, NONCE, TRX]) expect(logged).not.toContain(personal);
+    // Which claims arrived, by name only, and whether a photo was kept: how
+    // each ID's photo claim is found from a real submission.
+    expect(logged).toMatch(/mobile ID import: received identitycard: [a-z+]*dlphotoimage[a-z+]*; photo kept \(starts iVBORw0K, 12 chars\)/);
   });
 
   it('accepts the answer as URL-safe base64 of the message too (the form some apps return)', async () => {

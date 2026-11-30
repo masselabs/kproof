@@ -190,6 +190,13 @@ export interface Extracted {
   card: StoredCard;
   /** Every credential id, for the status check. Not stored. */
   vcIds: string[];
+  /**
+   * Per credential, its type code and the NAMES of the claims it carried
+   * (`comrc_v1_5: name+birth+...`). Never a value. Logged on import, so which
+   * claim holds what (the photo, on each ID) is read from a real submission
+   * instead of guessed. Not stored.
+   */
+  claimNames: string[];
 }
 
 /** JSON with object keys sorted at every depth: two credentials compare equal when their contents are. */
@@ -283,6 +290,7 @@ export function cardFromPresentation(
   let identity: {card: CardTypeKey; code: string; claims: Map<string, string>; vc: Record<string, unknown>} | null = null;
   const addresses: string[] = [];
   const vcIds: string[] = [];
+  const claimNames: string[] = [];
   const holders = new Set<string>();
 
   for (const {index: i, vc} of merged) {
@@ -295,6 +303,7 @@ export function cardFromPresentation(
     const subject = vc.credentialSubject as Record<string, unknown> | undefined;
     if (typeof subject?.id === 'string') holders.add(subject.id);
     const claims = claimsOf(vc, i);
+    claimNames.push(`${code}: ${[...claims.keys()].sort().join('+')}`);
     const row = CREDENTIAL_TYPES[code];
     if (row.role === 'identity') {
       if (identity !== null) throw new AppError('E6006', `two identity credentials (${identity.code}, ${code})`);
@@ -361,5 +370,5 @@ export function cardFromPresentation(
   if (typeof identity.vc.issuanceDate === 'string') fields.issuanceDate = identity.vc.issuanceDate;
   if (typeof identity.vc.expirationDate === 'string') fields.expirationDate = identity.vc.expirationDate;
 
-  return {card: {type: identity.card, importedAt: now.toISOString(), fields}, vcIds};
+  return {card: {type: identity.card, importedAt: now.toISOString(), fields}, vcIds, claimNames};
 }

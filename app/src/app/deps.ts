@@ -2,8 +2,9 @@
  * The real implementations behind every port, wired once.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import RNFS from 'react-native-fs';
 import {AppState, InteractionManager, Platform} from 'react-native';
-import {currentEnv} from '../config/buildEnv';
+import {BUILD_ENV, currentEnv} from '../config/buildEnv';
 import i18n from '../i18n';
 import {createAnsweredStore, type KeyValueStore} from '../services/answeredStore';
 import type {AnswerFlowDeps} from '../services/answerFlow';
@@ -25,6 +26,25 @@ export const kv: KeyValueStore = {
 };
 
 const log = (message: string) => console.log(message);
+
+/**
+ * The mobile ID import's own log, also appended to a file in the app's
+ * Documents folder in development and staging builds only. Those lines carry step names and claim
+ * NAMES, never a value (idImport.test.ts asserts it), and on iPhone the JS
+ * console reaches no log the Mac can read (app-dev.md), so the file is how a
+ * real submission's shape is read: `xcrun devicectl device copy from --device
+ * <udid> --domain-type appDataContainer --domain-identifier
+ * com.masselabs.kproof --source Documents/import-diagnostics.log --destination
+ * <dir>`. A failed append is ignored: it must never stop an import.
+ */
+const IMPORT_LOG_FILE = `${RNFS.DocumentDirectoryPath}/import-diagnostics.log`;
+/** The builds that write it; any other environment (production, once it exists) does not. */
+const DIAGNOSTIC_ENVS: ReadonlySet<string> = new Set(['development', 'staging']);
+const importLog = (message: string) => {
+  log(message);
+  if (!DIAGNOSTIC_ENVS.has(BUILD_ENV)) return;
+  RNFS.appendFile(IMPORT_LOG_FILE, `${new Date().toISOString()} ${message}\n`, 'utf8').catch(() => undefined);
+};
 
 export const answered = createAnsweredStore(kv, () => Date.now());
 
@@ -87,7 +107,7 @@ export function idImportDeps(): IdImportDeps {
       log,
     }),
     now: () => Date.now(),
-    log,
+    log: importLog,
     whenActive: (signal) =>
       new Promise<void>((resolve) => {
         if (AppState.currentState === 'active') return resolve();

@@ -264,7 +264,12 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
     const answer = parseIdAppAnswer(outcome.data, outcome.success);
     if (answer.kind === 'failure') throw failureError(answer);
     const {presentation, ci} = await openAnswer(answer.message, session, (keyBlock) => openKeyBlock(deps, session.trxcode, key.handle, keyBlock, signal));
-    const {card, vcIds} = cardFromPresentation(presentation, new Date(deps.now()), opts.expected, ci, deps.row.ciSlotPrecedence);
+    const {card, vcIds, claimNames} = cardFromPresentation(presentation, new Date(deps.now()), opts.expected, ci, deps.row.ciSlotPrecedence);
+    // Claim names only, never values: which claim carries what on each ID.
+    // and for a kept photo its first 8 base64 characters: the format's magic
+    // bytes (JPEG /9j/, PNG iVBORw0K), not the picture.
+    const photo = card.fields.photo;
+    deps.log(`mobile ID import: received ${claimNames.join(' | ')}; photo ${photo !== undefined ? `kept (starts ${photo.slice(0, 8)}, ${photo.length} chars)` : 'none'}`);
 
     deps.log(`mobile ID import 4/4: status of ${vcIds.length} credential(s)`);
     await checkCredentials(deps, session.trxcode, vcIds, signal);
