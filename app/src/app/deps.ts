@@ -18,7 +18,10 @@ import {createAttestation} from '../services/appAttestation';
 import {androidIntegrity, iosIntegrity} from '../services/appAttestationAdapter';
 import {sessionKey} from '../services/sessionKeyAdapter';
 import type {RelayDeps} from '../services/relayAnswer';
-import {openVault} from '../services/vault';
+import {openVault, withIdentity, writeVault} from '../services/vault';
+import {identityRow} from '../config/env';
+import type {IdentityDeps} from '../services/identityVerification';
+import {session} from '../state/session';
 
 export const kv: KeyValueStore = {
   getItem: (k) => AsyncStorage.getItem(k),
@@ -123,5 +126,26 @@ export function idImportDeps(): IdImportDeps {
         signal.addEventListener('abort', done);
       }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  };
+}
+
+/**
+ * Phone identity verification. The statement is written into the vault the
+ * person has unlocked: a bank app can take long enough for the app to lock,
+ * and the write waits for the unlock rather than writing over a vault it has
+ * not read.
+ */
+export function identityDeps(): IdentityDeps {
+  return {
+    row: identityRow(currentEnv()),
+    fetch: (...a) => fetch(...a),
+    now: () => Date.now(),
+    save: async (record) => {
+      const current = await session.whenUnlocked();
+      const next = withIdentity(current, record);
+      await writeVault(keychain, next);
+      session.setVault(next);
+    },
+    log,
   };
 }

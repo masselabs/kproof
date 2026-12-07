@@ -17,6 +17,12 @@ export type RootStackParamList = {
   Demo: undefined;
   Scan: undefined;
   Request: undefined;
+  /**
+   * Phone identity verification. With `proveWith`, it was opened by approving
+   * request `requestId` and continues to proving with that card afterwards;
+   * without, it returns to where it was opened from.
+   */
+  IdentityVerification: {proveWith: CardTypeKey; requestId: string} | undefined;
   Proving: {card: CardTypeKey};
   Done: {card: CardTypeKey; provingMs: number; verifyMs: number; at: string};
 };

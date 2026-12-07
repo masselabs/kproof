@@ -13,6 +13,7 @@
 import {AppError} from '../errors';
 import {isCardTypeKey} from '../config/cardTypes';
 import type {StoredCard} from './importCard';
+import {IdentityStatementError, parseIdentityRecord, type IdentityRecord} from '../domain/identityStatement';
 
 export const VAULT_SERVICE = 'com.masselabs.kproof.vault';
 const VAULT_USER = 'kproof';
@@ -20,6 +21,12 @@ const VAULT_USER = 'kproof';
 export interface Vault {
   v: 1;
   cards: StoredCard[];
+  /**
+   * The phone identity verification (signed statement + signature), kept in
+   * the same item as the cards so it has the same protection and is read with
+   * the same prompt. Absent when the person has none.
+   */
+  identity?: IdentityRecord;
 }
 
 export const EMPTY_VAULT: Vault = {v: 1, cards: []};
@@ -97,7 +104,15 @@ export function parseVault(text: string): Vault {
     }
     return {type: card.type, importedAt: card.importedAt, fields: fields as Record<string, string>};
   });
-  return {v: 1, cards};
+  if (!Object.prototype.hasOwnProperty.call(obj, 'identity')) return {v: 1, cards};
+  let identity: IdentityRecord;
+  try {
+    identity = parseIdentityRecord(obj.identity);
+  } catch (err) {
+    if (err instanceof IdentityStatementError) throw new AppError('E4003', `the stored identity verification is malformed: ${err.message}`);
+    throw err;
+  }
+  return {v: 1, cards, identity};
 }
 
 export async function writeVault(kc: KeychainPort, vault: Vault): Promise<void> {
@@ -148,10 +163,20 @@ export async function resetVault(kc: KeychainPort): Promise<void> {
   await kc.resetGenericPassword({service: VAULT_SERVICE});
 }
 
+/** The vault with `cards`, keeping its identity verification. */
+function withCards(vault: Vault, cards: StoredCard[]): Vault {
+  return vault.identity === undefined ? {v: 1, cards} : {v: 1, cards, identity: vault.identity};
+}
+
 export function withCard(vault: Vault, card: StoredCard): Vault {
-  return {v: 1, cards: [...vault.cards.filter((c) => c.type !== card.type), card]};
+  return withCards(vault, [...vault.cards.filter((c) => c.type !== card.type), card]);
 }
 
 export function withoutCard(vault: Vault, type: string): Vault {
-  return {v: 1, cards: vault.cards.filter((c) => c.type !== type)};
+  return withCards(vault, vault.cards.filter((c) => c.type !== type));
+}
+
+/** The vault with this identity verification in place of any earlier one. */
+export function withIdentity(vault: Vault, identity: IdentityRecord): Vault {
+  return {v: 1, cards: vault.cards, identity};
 }

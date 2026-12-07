@@ -14,7 +14,8 @@ import {EMPTY_VAULT, writeVault} from '../services/vault';
 import {session, useSession} from '../state/session';
 import type {RootStackParamList} from '../navigation/types';
 import {ConfirmSheet, Icon, Txt} from '../ui/components';
-import {biometryLabel} from '../ui/describe';
+import {biometryLabel, dateTimeDots} from '../ui/describe';
+import {identityStatus, type IdentityStatus} from '../domain/identityStatement';
 import {useCurrentLanguage} from '../i18n';
 import {languageOption} from '../i18n/languages';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
@@ -71,11 +72,24 @@ function Row(props: {title: string; sub?: string; right?: string; badge?: string
   );
 }
 
+function identityStatusText(t: (key: string, o?: Record<string, string>) => string, status: IdentityStatus): string {
+  switch (status.kind) {
+    case 'none':
+      return t('settings.identityNone');
+    case 'valid':
+      return t('settings.identityValid', {date: dateTimeDots(status.expiresAtMs)});
+    case 'expired':
+      return t('settings.identityExpired');
+  }
+}
+
 export function SettingsScreen() {
   const {t} = useTranslation();
   const language = useCurrentLanguage();
   const nav = useNavigation<Nav>();
   const security = useSession((s) => s.security);
+  const identity = useSession((s) => s.vault?.identity);
+  const status = identityStatus(identity, Date.now());
   const [confirm, setConfirm] = useState(false);
   const kind =
     security?.kind === 'passcode' ? t('settings.passcode') : biometryLabel(security?.kind === 'biometry' ? security.biometry : '');
@@ -120,6 +134,20 @@ export function SettingsScreen() {
         <View style={styles.panel}>
           <Row title={t('settings.addCard')} chevron onPress={() => nav.navigate('AddId')} testID="settings-add-card" />
           <Row title={t('settings.deleteAll')} danger onPress={() => setConfirm(true)} testID="settings-delete-all" last />
+        </View>
+
+        <Txt weight="bold" size={13} color={colors.muted}>
+          {t('settings.identity')}
+        </Txt>
+        <View style={styles.panel}>
+          <Row
+            title={t('settings.identityAction')}
+            right={identityStatusText(t as (key: string, o?: Record<string, string>) => string, status)}
+            chevron
+            onPress={() => nav.navigate('IdentityVerification')}
+            testID="settings-identity"
+            last
+          />
         </View>
 
         <Txt weight="bold" size={13} color={colors.muted}>

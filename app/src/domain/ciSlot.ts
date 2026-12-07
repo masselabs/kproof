@@ -40,10 +40,19 @@
  * import, and the proof path refuses a card whose fields now select another
  * material, so a nullifier never changes silently.
  *
+ * Ahead of all of these, when the person holds a valid phone identity
+ * verification of the card's holder (domain/identityStatement.ts), its
+ * `material` fills the slot and the card's own material is not read
+ * (ciSlotForProof):
+ *
+ *   identity         [0]      0x03 (tag; not a CI byte, not 0x01 or 0x02)
+ *                    [1..33)  keccak256(ascii(label) || 0x00 || material, 32 bytes)
+ *                    [33..88) 0x00
+ *
  * No message thrown from here carries a field value.
  */
 import {keccak_256} from '@noble/hashes/sha3';
-import {concatBytes, utf8Encode} from './bytes';
+import {concatBytes, fromHex, utf8Encode} from './bytes';
 import {CI_LEN, NAME_MAX} from './mdlInputs';
 import {isRealDate} from '../services/importCard';
 
@@ -252,4 +261,40 @@ export function ciSlotForCheck(precedence: readonly CiSlotSource[], fields: Reco
     if (err instanceof CiSlotError) return undefined;
     throw err;
   }
+}
+
+/** The phone identity verification's material (domain/identityStatement.ts). Not a card field. */
+export const IDENTITY_SLOT_MATERIAL = {tag: 0x03, label: 'kproof:ci-slot:identity:v1'} as const;
+
+const IDENTITY_MATERIAL_RE = /^[0-9a-fA-F]{64}$/;
+
+/** The slot from a verification's material: 64 hex characters (32 bytes), either case. */
+export function identitySlot(material: unknown): Uint8Array {
+  if (typeof material !== 'string' || !IDENTITY_MATERIAL_RE.test(material)) {
+    throw new CiSlotError('identity material is not 64 hex characters');
+  }
+  const m = IDENTITY_SLOT_MATERIAL;
+  const preimage = concatBytes([ascii(m.label), Uint8Array.of(0), fromHex(material.toLowerCase())]);
+  const out = new Uint8Array(CI_LEN);
+  out[0] = m.tag;
+  out.set(keccak_256(preimage), 1);
+  return out;
+}
+
+export type ProofSlotSource = CiSlotSource | 'identity';
+
+export interface ProofSlot {
+  source: ProofSlotSource;
+  bytes: Uint8Array;
+}
+
+/**
+ * The slot a proof uses. `identityMaterial` is the material of a valid
+ * verification of THIS card's holder (domain/identityStatement.ts
+ * identityGate), or null when there is none; then the card's own material
+ * decides, exactly as ciSlotOfCard.
+ */
+export function ciSlotForProof(precedence: readonly CiSlotSource[], fields: Record<string, string>, identityMaterial: string | null): ProofSlot {
+  if (identityMaterial !== null) return {source: 'identity', bytes: identitySlot(identityMaterial)};
+  return ciSlotOfCard(precedence, fields);
 }

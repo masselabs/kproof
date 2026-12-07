@@ -7,7 +7,8 @@ import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {answerFlowDeps, kv} from '../app/deps';
 import {canProve} from '../domain/predicates';
-import {ciSlotForCheck} from '../domain/ciSlot';
+import {ciSlotForCheck, identitySlot} from '../domain/ciSlot';
+import {identityGate} from '../domain/identityStatement';
 import {decline} from '../services/answerFlow';
 import {outcomeErrorCode} from '../services/relayAnswer';
 import {initialCard, nextCard, readPrefs} from '../state/prefs';
@@ -58,8 +59,15 @@ export function RequestScreen() {
   const remainingMs = Date.parse(request.createdAt) + RELAY_DEADLINE_MS - now;
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
+  // With a valid phone identity verification of this card's holder, its material fills the ci slot (domain/ciSlot.ts ciSlotForProof).
+  const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now);
   const feasibility = stored === undefined ? null : canProve(
-    {ciSlot: ciSlotForCheck(answerFlowDeps.ciSlotPrecedence, stored.fields), name: stored.fields.name, birth: stored.fields.birth, address: stored.fields.address},
+    {
+      ciSlot: gate?.kind === 'ok' ? identitySlot(gate.material) : ciSlotForCheck(answerFlowDeps.ciSlotPrecedence, stored.fields),
+      name: stored.fields.name,
+      birth: stored.fields.birth,
+      address: stored.fields.address,
+    },
     request.inputs,
     new Date().getFullYear(),
   );
@@ -201,6 +209,18 @@ export function RequestScreen() {
             onPress={() => {
               if (approving.current) return;
               approving.current = true;
+              // Phone identity verification first: none or expired -> verify, then prove; another person's -> refused.
+              // approveAndProve checks the same again on the vault it re-reads.
+              const current = gate === null ? null : identityGate(vault?.identity, stored!.fields, Date.now());
+              if (current?.kind === 'mismatch') {
+                approving.current = false;
+                session.showError('E7005', 'the phone identity verification names another person than this card');
+                return;
+              }
+              if (current?.kind === 'needed') {
+                nav.navigate('IdentityVerification', {proveWith: card, requestId: request.requestId});
+                return;
+              }
               session.startProving(request.requestId);
               nav.navigate('Proving', {card});
             }}

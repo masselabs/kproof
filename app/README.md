@@ -20,6 +20,8 @@ from services with a zero-knowledge proof generated on the device.
 | The ids of the credentials the mobile ID app returned (no ID data) | The KProof server, which checks whether each one is still valid | Once per import, after the phone has opened the answer |
 | A proof and its public inputs (scope hash, nullifier, the requested threshold or si/do hash) | The callback URL of the request, which must be a KProof relay on the allow-list | When the person approves a request |
 | `generating`, `cancelled`, `error` + an error code | Same callback | While answering a request |
+| The name and birth date of the stored IDs, only when every stored ID names the same person (they are then fixed on the verification page) | The KProof server, which opens a phone identity verification session | When the person starts phone identity verification |
+| What the person enters on the phone identity verification page, and the certificate app they choose there | That page (served by the KProof server) and the certificate app | During phone identity verification |
 
 Nothing else is sent. The ID data itself (name, birth date, and when the ID
 carries them address, resident registration number, CI and photo) comes back from
@@ -30,7 +32,9 @@ never passes through a server. It is stored in ONE Keychain item
 enrolled. Re-enrolling Face ID / fingerprints invalidates the item; the app then
 asks the person to import the ID again. History is kept on the phone only
 (AsyncStorage, plain text: what was proven, to whom, when, and the outcome; no
-ID data).
+ID data). The phone identity verification result (a statement the KProof
+server signs: name, birth date, nationality, a one-per-person value and its
+validity period) is kept in the same Keychain item as the IDs.
 
 ## Build
 
@@ -166,9 +170,10 @@ build App Store Connect has. App Store Connect app: KProof (6827592413).
 ## Environments
 
 `src/config/env.ts` holds one row per environment (`development`, `staging`):
-the relay callback allow-list and the mobile ID import (the KProof server
-origin, the service code, the mobile ID app's package and URL scheme). An
-unknown environment name throws. The build's environment is set in
+the relay callback allow-list, the mobile ID import (the KProof server
+origin, the service code, the mobile ID app's package and URL scheme) and the
+phone identity verification origin (`identity`). An unknown environment name,
+or a row without `identity`, throws. The build's environment is set in
 `src/config/buildEnv.ts`.
 
 ## Edge cases (written before the code; each row names its test)
@@ -221,8 +226,8 @@ Mobile ID import (`src/services/idImport.ts`, `src/services/submission.ts`, `src
 | An address-update credential | replaces the printed address; every credential id is checked | `idImport.test.ts` "an address-update credential ..." |
 | Korean, emoji, markup- or SQL-shaped names | kept as data | `idImport.test.ts` "a card with no address ...", "text that looks like markup or SQL is kept as data" |
 | iOS return link: success true/false, `result` instead of `success`, `+` and escapes in `data`, repeated or broken parameters, nobody waiting, a newer import replacing an older wait | parsed, refused or reported as listed | `idAppReturn.test.ts` |
-| A card with no recorded ci-input material, an unknown one (`__proto__`, `toString`, `name_birth`), or one its fields no longer select (recorded CI but a registration number is stored; recorded registration number but none stored; a registration number for another birth date) | not proven, nothing sent, E2005 (import again); no field value in the detail | `answerFlow.test.ts` "a card whose ci-slot material is missing, unknown or no longer selected ...", `ciSlot.test.ts` "a stored card" |
-| A CI card answering a request | the CI's 88 bytes are the circuit's `ci` input | `answerFlow.test.ts` "a CI card proves with the CI itself in the ci input" |
+| A card with no recorded ci-input material, an unknown one (`__proto__`, `toString`, `name_birth`), or one its fields no longer select (recorded CI but a registration number is stored; recorded registration number but none stored; a registration number for another birth date) | without a phone identity verification: refused (E2005); with a valid one of the holder: proves with the verification's value | `ciSlot.test.ts` "a stored card", "without a material, the card's own material decides ...", `answerFlow.test.ts` "with a valid verification, a card whose own ci-slot material ..." |
+| A CI card answering a request | with a valid verification, the verification's value is the `ci` input, not the CI | `answerFlow.test.ts` "a CI card with a valid verification proves with the verification's material, not the CI" |
 | App attestation: the bound value `SHA-256(challenge ‖ SHA-256(public key DER) ‖ UTF-8(svcCode))`; 0 / 1 / 31 / 33 / 64-byte challenges; Korean, emoji, `%_\\` and markup-shaped service codes | byte for byte with node and with vectors computed in Python; anything but 32 bytes refused | `appAttestation.test.ts` "the bound value" |
 | iOS: first import, later imports, another server origin | registers once (attestKey over SHA-256 of its own challenge), then one assertion per import; another origin registers again | `appAttestation.test.ts` "first import ...", "later imports ...", "a registration belongs to one server ..." |
 | iOS: unsupported device or simulator, key generation failing, attestKey failing, the attestation service unreachable, a registration refused (400, 403, 500, another key id) or unreachable, a challenge that cannot be had or is malformed (31 / 33 bytes, empty, whitespace, null, number, URL-safe alphabet, markup) | no attestation, a reason code logged, the import goes on; an unreachable attestation service keeps the key for the next import, everything else drops it | `appAttestation.test.ts` "an unsupported device ...", "attestKey failing ...", "... unreachable ...", "a registration the server does not accept ...", "a challenge that cannot be had ..." |
@@ -290,6 +295,35 @@ Proving and answering (`src/services/answerFlow.ts`, `src/services/relayAnswer.t
 | Demo site link (Home, "What this ID can prove" open → Demo screen) | shown only when the build environment has a `demoUrl` (staging: stg-demo.koreanproof.com; development: none); opens exactly that address in the browser; a failed open shows E3004 | `DemoSite.test.ts`, `config.test.ts` "the demo site ..." |
 | Input layout per circuit (field order and count, nullifier = keccak(keccak(ci) ‖ keccak(scope))) | matches the Noir `main()` signatures | `mdlInputs.test.ts`; also checked once by `nargo execute` on the pinned circuits (witness solves for all three; age 20 for a 2007 birth year fails `assert_age`) |
 
+Phone identity verification (`src/services/identityVerification.ts`, `src/domain/identityStatement.ts`, `src/services/identityPage.ts`, the gate in `src/services/answerFlow.ts`):
+
+| Case | Expected | Test |
+|---|---|---|
+| Happy path | keys, then the statement with `X-Identity-App-Token`; the ES256 check runs (spied) and passes; the record is written once to the vault item (spied) and reads back unchanged | `identityVerification.test.ts` "keys first, then the statement ..." |
+| Signature by Node's own OpenSSL, 20 signatures (high-S and low-S); a flipped message byte, a flipped signature byte, another key | verifies; false | `identityStatement.test.ts` "ES256 against Node's own signatures" |
+| Bad signature, another statement's signature, a flipped field, unknown `keyId` (`identity-9`, `toString`), no keys, a key listed twice, another algorithm, a key with a private part | E7003, nothing stored | `identityVerification.test.ts` "... E7003, nothing stored" |
+| Malformed statement: each key missing, extra keys (`ci`, `__proto__`, `constructor`, `toString`), `v` 2 / "1", material of 63 / 65 / non-hex characters, empty / whitespace / U+3000 / newline / tab / C1 / 65-byte name, impossible birth date, times that are not ISO UTC or whole seconds, milliseconds sent as seconds, mixed time shapes, `expiresAt` not after `issuedAt` | refused (E7003 on arrival, E4003 when found stored); no field value in the message | `identityStatement.test.ts` "refused: ...", "no refusal message carries a field value", `vault.test.ts` "a stored verification that is ..." |
+| Statement as an object or as its canonical text; text in another key order or with spaces | both verify; refused | `identityStatement.test.ts` "statement as canonical text ...", `identityVerification.test.ts` "a statement sent as its canonical text ..." |
+| Expired by 1 s, `expiresAt` exactly now, 1 ms and 1 s left | expired, expired, valid, valid (on arrival E7003; at proof time E7006) | `identityStatement.test.ts` "none / valid / expired ...", `identityVerification.test.ts` "already expired by 1 s", "expiresAt exactly now", `answerFlow.test.ts` "phone identity verification before any proof" |
+| Statement 403 (wrong app token), 404, 409, 500, network down | E7002, nothing stored | `identityVerification.test.ts` "statement ...: E7002" |
+| Keys 500 or network down | E7002; the one-time statement is not read | `identityVerification.test.ts` "keys ...: E7002 and the one-time statement is not read" |
+| Session 400, 429, 500, 200, network down, not JSON; a session id that is not a v4 UUID or is `__proto__`; an app token of 31 bytes or none; a page on another origin, a look-alike origin, http, another session, a longer path, a fragment | E7001 | `identityVerification.test.ts` "opening a session" |
+| Response bodies over 16,384 characters, or declaring more | refused unread (E7001 / E7002) | `identityVerification.test.ts` "body too large", "declared too large" |
+| Prefill: no card, one card, cards naming the same person in NFD and NFC, cards that disagree on name, birth date or a space | none; that person; that person (NFC); none | `identityStatement.test.ts` "prefill" |
+| Statement for another person than the prefill | E7005, nothing stored | `identityVerification.test.ts` "a statement for another person than the prefill ..." |
+| Gate: none; expired; another name, another birth date, an added space, a trailing space, an added emoji; NFD card vs NFC statement; Korean, Latin with spaces, emoji names | E7006; E7006; E7005 with no field value in the detail; proves; proves | `answerFlow.test.ts` "phone identity verification before any proof" |
+| A valid verification and a card whose own material is missing, unknown (`__proto__`), stale, CI, or name + birth (in a row that does not accept it) | proves with the verification's value in the ci input, byte for byte | `answerFlow.test.ts` "with a valid verification, a card whose own ci-slot material ...", `ciSlot.test.ts` "the phone identity verification material comes first" |
+| The ci input from the verification's value: two golden vectors computed with foundry `cast keccak`, either hex case; 63 / 65 characters, non-hex, `0x`, a number, `__proto__` | identical bytes; refused, never a step down to the card | `ciSlot.test.ts` "golden vector for material ...", "a malformed material ..." |
+| `done` posted twice | one statement read, one write | `identityVerification.test.ts` "a second done message ..." |
+| Storing fails | E5001 | `identityVerification.test.ts` "storing fails ..." |
+| Page messages: done / closed / error with a code, `identity_mismatch`; no code, `<b>`, 65 characters, prototype names; not JSON, arrays, other types, `__proto__`, inherited `type`, 4 KiB and more, non-strings | as listed; E7004 with `unknown`; ignored | `identityPage.test.ts` "messages from the page" |
+| Navigations: http(s) and about load; `javascript:`, `data:`, `blob:`, `file:`, `content:`, this app's own links and non-URLs are not followed; other schemes open outside unchanged; Android intent links become their app link with the store as fallback; malformed intent links are not opened | as listed | `identityPage.test.ts` "navigations inside the verification page" |
+| `kproof://identity` (with a query, trailing slash, upper case) | brings the app forward: no error, no proof request; `kproof://identityx` is a proof request | `identityPage.test.ts` "the return link", `openedUrl.test.ts` "the phone identity verification return link ..." |
+| Environment row without `identity`, with an http origin, a trailing slash, a bare host, empty, `__proto__`; an inherited `identity` | throws naming it | `identityVerification.test.ts` "the environment row", `config.test.ts` "every row has a phone identity verification origin" |
+| The verification kept with the IDs: same item, same protection, one prompt; kept when a card is added or removed; replaced by a newer one; dropped when all IDs are removed | as listed | `vault.test.ts` "the phone identity verification in the vault item" |
+| No personal value in a log line or error detail (names, birth date, the one-per-person value, the app token) | asserted | `identityVerification.test.ts` "no log line and no error detail ..." |
+| The page itself, the WebView, a bank app round trip and the return link on a device | checked on a device only | — |
+
 ### End-to-end (needs a person and a physical phone)
 
 The government mobile ID app only runs on a real device, so the full path is a
@@ -305,6 +339,34 @@ manual E2E run on a phone with the mobile ID installed:
 4. Decline one request (demo shows `cancelled`), let one expire (demo shows
    `expired`, the app shows E1003 on a late answer), and re-open an answered
    link (app shows E1007, sends nothing).
+
+## Phone identity verification
+
+Before any proof the app needs a valid phone identity verification of the ID
+holder. In Settings, "휴대폰 본인확인" shows none / valid until a date and time /
+expired and opens the verification; approving a request without a valid one
+opens it first and proves afterwards.
+
+1. `POST /identity/v1/sessions` on the environment row's `identity.serverOrigin`
+   (`src/config/env.ts`; a row without one throws), with the stored IDs' name
+   and birth date when they all name the same person, else an empty body.
+2. The returned page, which must be this session's page on that origin, runs in
+   a WebView (`src/screens/IdentityVerificationScreen.tsx`). Links to other apps
+   (bank and certificate apps; Android `intent://`) open outside and the page
+   stays; `kproof://identity`, the way back from those apps, only brings
+   KProof forward. The page reports `identity:done`, `identity:closed` or
+   `identity:error`.
+3. On done: `GET /identity/v1/keys`, then the statement once
+   (`GET /identity/v1/sessions/:id/statement`, `X-Identity-App-Token`). The
+   ES256 signature over the statement's canonical JSON (sorted keys, compact)
+   must verify with the key it names, the statement must be unexpired on this
+   phone's clock and, when prefilled, name the same person. Then it is stored
+   in the vault item (`src/services/identityVerification.ts`,
+   `src/domain/identityStatement.ts`).
+4. Proving (`src/services/answerFlow.ts`) re-reads the vault through the
+   prompt and refuses without a valid verification (E7006) or with another
+   person's (E7005, name compared after Unicode NFC, spaces kept; birth date
+   equal). Valid means now < `expiresAt`.
 
 ## Importing a mobile ID
 
@@ -323,8 +385,11 @@ by its id. The key pair is discarded whatever the outcome.
 ### The circuits' `ci` input
 
 Every circuit derives its one-per-person value from a private 88-byte input
-named `ci`: `nullifier = keccak(keccak(ci) ‖ keccak(scope))`. The import decides
-what fills it, with one rule in every environment (`src/domain/ciSlot.ts`):
+named `ci`: `nullifier = keccak(keccak(ci) ‖ keccak(scope))`. When the person
+holds a valid phone identity verification of the card's holder, its
+one-per-person value fills it (`identity` below) and the card's own material is
+not read (`ciSlotForProof` in `src/domain/ciSlot.ts`). Otherwise the import
+decides what fills it, with one rule in every environment:
 
 1. The card carries a resident registration number: a hash of name, birth date
    and the number (`name_birth_rrn`).
@@ -337,6 +402,7 @@ imported again before it proves (E2005). Layout:
 
 | Material | 88 bytes |
 |---|---|
+| `identity` | `0x03` ‖ keccak256(`kproof:ci-slot:identity:v1` ‖ `0x00` ‖ the verification's 32-byte value) ‖ 55 zero bytes |
 | `ci` | the CI as 88 ASCII bytes (86 base64 characters, then `==`) |
 | `name_birth_rrn` | `0x01` ‖ keccak256(preimage) ‖ 55 zero bytes; preimage = `kproof:ci-slot:name-birth-rrn:v1` ‖ `0x00` ‖ name length (1 byte) ‖ name (Unicode NFC, UTF-8, at most 64 bytes) ‖ birth date (`YYYYMMDD`, 8 ASCII digits) ‖ registration number (13 ASCII digits whose first six are the birth date's `YYMMDD`) |
 

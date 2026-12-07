@@ -30,6 +30,17 @@ export interface EnvRow {
   demoUrl: string | null;
   /** How a mobile ID is imported in this environment. */
   idImport: IdImportRow;
+  /** Phone identity verification in this environment (services/identityVerification.ts). */
+  identity: IdentityRow;
+}
+
+export interface IdentityRow {
+  /**
+   * The KProof server that opens a verification session, serves its page and
+   * hands the signed statement back (`/identity/v1/*`). Compared exactly, so
+   * the page the app opens must be on this origin.
+   */
+  serverOrigin: string;
 }
 
 export interface IdImportRow {
@@ -96,11 +107,14 @@ export const ENV = {
     demoUrl: null,
     // The mobile ID side only answers the staging server's registered address.
     idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP, ciSlotPrecedence: TEST_CI_SLOT},
+    // The verification page is served from a public https origin; the local server has none.
+    identity: {serverOrigin: 'https://stg-api.koreanproof.com'},
   },
   staging: {
     relays: [{protocol: 'https:', host: 'stg-api.koreanproof.com', port: ''}],
     demoUrl: 'https://stg-demo.koreanproof.com',
     idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP, ciSlotPrecedence: TEST_CI_SLOT},
+    identity: {serverOrigin: 'https://stg-api.koreanproof.com'},
   },
 } as const satisfies Record<string, EnvRow>;
 
@@ -131,4 +145,24 @@ export function serviceCodeFor(row: IdImportRow, key: unknown): string {
     throw new Error(`No service code for card type '${k}'. Mapped: [${importableCards(row).join(', ')}].`);
   }
   return code;
+}
+
+/**
+ * The row's phone identity verification block. A row without one (or with an
+ * origin that is not a bare https origin) throws, naming what is wrong; there
+ * is no other row to borrow it from.
+ */
+export function identityRow(row: unknown): IdentityRow {
+  const identity =
+    typeof row === 'object' && row !== null && Object.prototype.hasOwnProperty.call(row, 'identity')
+      ? (row as {identity: unknown}).identity
+      : undefined;
+  if (typeof identity !== 'object' || identity === null) {
+    throw new Error('This environment has no phone identity verification row (identity).');
+  }
+  const origin = Object.prototype.hasOwnProperty.call(identity, 'serverOrigin') ? (identity as {serverOrigin: unknown}).serverOrigin : undefined;
+  if (typeof origin !== 'string' || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/.test(origin)) {
+    throw new Error(`identity.serverOrigin '${String(origin)}' is not an https origin.`);
+  }
+  return {serverOrigin: origin};
 }

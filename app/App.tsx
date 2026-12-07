@@ -26,6 +26,7 @@ import {DoneScreen} from './src/screens/DoneScreen';
 import {ScanScreen} from './src/screens/ScanScreen';
 import {SettingsLanguageScreen} from './src/screens/SettingsLanguageScreen';
 import {DemoScreen} from './src/screens/DemoScreen';
+import {IdentityVerificationScreen} from './src/screens/IdentityVerificationScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -127,7 +128,8 @@ function useRequestRouting(ready: boolean, navTick: number) {
     if (!ready || locked || pending === undefined || !navigationRef.isReady()) return;
     const route = navigationRef.getCurrentRoute()?.name;
     // The scanner replaces itself with the request (ScanScreen), so nothing stacks on it.
-    if (route === 'Request' || route === 'Proving' || route === 'Done' || route === 'Scan') return;
+    // Phone identity verification keeps its page (and a bank app round trip) until it is finished or closed.
+    if (route === 'Request' || route === 'Proving' || route === 'Done' || route === 'Scan' || route === 'IdentityVerification') return;
     navigationRef.navigate('Request');
     // navTick: a request queued behind a finished proof becomes pending while
     // the done screen is still current; it is shown once that screen is left.
@@ -153,6 +155,7 @@ export default function App() {
             <Stack.Screen name="Demo" component={DemoScreen} />
             <Stack.Screen name="Scan" component={ScanScreen} options={{animation: 'slide_from_bottom', gestureEnabled: false}} />
             <Stack.Screen name="Request" component={RequestScreen} options={{gestureEnabled: false}} />
+            <Stack.Screen name="IdentityVerification" component={IdentityVerificationScreen} options={{gestureEnabled: false}} />
             <Stack.Screen name="Proving" component={ProvingScreen} options={{gestureEnabled: false}} />
             <Stack.Screen name="Done" component={DoneScreen} options={{gestureEnabled: false}} />
           </Stack.Navigator>

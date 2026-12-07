@@ -1,4 +1,4 @@
-import {ENV, getEnv, importableCards, serviceCodeFor} from '../env';
+import {ENV, getEnv, identityRow, importableCards, serviceCodeFor} from '../env';
 import {isCardTypeKey} from '../cardTypes';
 import {CIRCUIT_IDS, isCircuitId} from '../circuits';
 import {SYMBOL_COLOR, WORDMARK_COLOR} from '../../ui/brandMarks';
@@ -36,6 +36,11 @@ describe('environment table', () => {
       if (row.demoUrl === null) continue;
       expect(row.demoUrl).toMatch(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/);
     }
+  });
+
+  test('every row has a phone identity verification origin, on https', () => {
+    for (const row of Object.values(ENV)) expect(identityRow(row).serverOrigin).toMatch(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+    expect(getEnv('staging').identity.serverOrigin).toBe('https://stg-api.koreanproof.com');
   });
 
   test('circuit ids are the canonical three', () => {

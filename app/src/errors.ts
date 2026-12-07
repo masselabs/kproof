@@ -4,7 +4,7 @@
  * the requesting service read the same thing.
  *
  * E1xxx request, E2xxx proof, E3xxx network, E4xxx device security,
- * E5xxx storage, E6xxx mobile ID import.
+ * E5xxx storage, E6xxx mobile ID import, E7xxx phone identity verification.
  *
  * Each code's title and body live in every locale file under `errors`
  * (checked by everyErrorCodeHasWordsInBothLanguages.test.ts).
@@ -43,6 +43,13 @@ export const ERROR_CODES = [
   'E6009',
   'E6010',
   'E6011',
+  'E7001',
+  'E7002',
+  'E7003',
+  'E7004',
+  'E7005',
+  'E7006',
+  'E7007',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

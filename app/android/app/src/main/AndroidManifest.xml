@@ -47,6 +47,13 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="kproof" android:host="proof-request" />
         </intent-filter>
+        <!-- Phone identity verification: a bank or certificate app returns here. -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="kproof" android:host="identity" />
+        </intent-filter>
       </activity>
     </application>
 </manifest>

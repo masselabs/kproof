@@ -43,11 +43,17 @@ describe('handleOpenedUrl', () => {
     expect(mockProofRequest).not.toHaveBeenCalled();
   });
 
+  it('the phone identity verification return link only brings the app forward: no error, no proof request', async () => {
+    for (const url of ['kproof://identity', 'kproof://identity?result=ok', 'KPROOF://identity/']) await handleOpenedUrl(url);
+    expect(mockProofRequest).not.toHaveBeenCalled();
+    expect(mockShowError).not.toHaveBeenCalled();
+  });
+
   it('every other link goes to the proof-request handler unchanged', async () => {
-    for (const url of ['kproof://proof-request?data=x', 'kproof://verifyx', 'https://example.com/verify', '']) {
+    for (const url of ['kproof://proof-request?data=x', 'kproof://verifyx', 'kproof://identityx', 'https://example.com/verify', '']) {
       await handleOpenedUrl(url);
     }
-    expect(mockProofRequest.mock.calls.map((c) => c[0])).toEqual(['kproof://proof-request?data=x', 'kproof://verifyx', 'https://example.com/verify', '']);
+    expect(mockProofRequest.mock.calls.map((c) => c[0])).toEqual(['kproof://proof-request?data=x', 'kproof://verifyx', 'kproof://identityx', 'https://example.com/verify', '']);
     expect(mockShowError).not.toHaveBeenCalled();
   });
 });

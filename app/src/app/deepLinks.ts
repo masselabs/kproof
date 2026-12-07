@@ -9,6 +9,7 @@ import {isClaimed} from '../services/relayAnswer';
 import {session} from '../state/session';
 import {answered, answerFlowDeps} from './deps';
 import {deliverIdAppReturn, isIdAppReturn} from '../services/idAppReturn';
+import {isIdentityReturn} from '../services/identityPage';
 import {createIncomingHandler} from './incoming';
 
 /**
@@ -39,9 +40,13 @@ export const handleIncomingUrl = createIncomingHandler({
 /**
  * Every link the OS opens the app with. The mobile ID app returning to an
  * import (iOS `kproof://verify`) goes to the waiting import and is never read
- * as a proof request; everything else is a proof request.
+ * as a proof request; `kproof://identity` (phone identity verification) does
+ * nothing; everything else is a proof request.
  */
 export async function handleOpenedUrl(url: string): Promise<void> {
+  // A bank or certificate app returning to phone identity verification: the
+  // OS has already brought the app forward and the page carries on by itself.
+  if (isIdentityReturn(url)) return;
   if (isIdAppReturn(url)) {
     let delivered = false;
     try {

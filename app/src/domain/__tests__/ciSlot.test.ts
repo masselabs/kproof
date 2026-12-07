@@ -5,7 +5,10 @@ import {
   checkPrecedence,
   CiSlotError,
   ciSlotForCheck,
+  ciSlotForProof,
   ciSlotOfCard,
+  IDENTITY_SLOT_MATERIAL,
+  identitySlot,
   isCiText,
   selectCiSlot,
   type SlotFields,
@@ -322,5 +325,71 @@ describe('an environment\'s material list', () => {
 
   test.each([[REAL], [TEST], [['ci']], [['name_birth_test']]])('%j is accepted', (list) => {
     expect(checkPrecedence(list)).toEqual(list);
+  });
+});
+
+describe('the phone identity verification material comes first', () => {
+  const MATERIAL = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+  // Independently computed with foundry's `cast keccak` over
+  // ascii('kproof:ci-slot:identity:v1') || 0x00 || material; slot = 0x03 || hash || 55 zero bytes.
+  const GOLDEN_IDENTITY = [
+    {material: MATERIAL, hash: 'eb4e221d7a088123ad3872bb50d70dfbdccf52ce156dcd675773dee83282d023'},
+    {material: 'FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100', hash: '9ef838b287fe0770b264b18ca1ad17af00510b869e87a32120b4ebc002c0c484'},
+  ];
+
+  test.each(GOLDEN_IDENTITY)('golden vector for material $material (either hex case)', ({material, hash}) => {
+    expect(toHex(identitySlot(material))).toBe(`03${hash}${'00'.repeat(55)}`);
+    expect(toHex(identitySlot(material.toUpperCase()))).toBe(`03${hash}${'00'.repeat(55)}`);
+  });
+
+  test('with a material, it fills the slot whatever the card carries, in every environment row', () => {
+    for (const precedence of [REAL, TEST]) {
+      for (const fields of [
+        {...base, rrn: RRN, ciSource: 'name_birth_rrn'},
+        {...base, ci: CI, ciSource: 'ci'},
+        {...base, ciSource: 'name_birth_test'},
+        {...base}, // no recorded material at all
+        {...base, ciSource: '__proto__'},
+      ]) {
+        const slot = ciSlotForProof(precedence, fields, MATERIAL);
+        expect(slot.source).toBe('identity');
+        expect(toHex(slot.bytes)).toBe(`03${GOLDEN_IDENTITY[0].hash}${'00'.repeat(55)}`);
+      }
+    }
+  });
+
+  test('without a material, the card\'s own material decides exactly as before (ciSlotOfCard), refusals included', () => {
+    const fields = {...base, rrn: RRN, ciSource: 'name_birth_rrn'};
+    expect(ciSlotForProof(REAL, fields, null)).toEqual(ciSlotOfCard(REAL, fields));
+    expect(() => ciSlotForProof(REAL, {...base, ciSource: 'name_birth_test'}, null)).toThrow(CiSlotError);
+    expect(() => ciSlotForProof(REAL, {...base, rrn: RRN}, null)).toThrow(CiSlotError);
+  });
+
+  test.each([
+    ['63 hex characters', MATERIAL.slice(1)],
+    ['65 hex characters', `${MATERIAL}0`],
+    ['empty', ''],
+    ['whitespace', ' '.repeat(64)],
+    ['not hex', 'g'.repeat(64)],
+    ['0x prefix', `0x${MATERIAL.slice(2)}`],
+    ['a number', 1],
+    ['__proto__', '__proto__'],
+  ])('a malformed material (%s) is refused, never a step down to the card', (_label, material) => {
+    expect(() => identitySlot(material)).toThrow(CiSlotError);
+    expect(() => ciSlotForProof(REAL, {...base, rrn: RRN, ciSource: 'name_birth_rrn'}, material as string)).toThrow(CiSlotError);
+  });
+
+  test('null is not a material: identitySlot refuses it, and for ciSlotForProof it means "no verification"', () => {
+    expect(() => identitySlot(null)).toThrow(CiSlotError);
+    expect(ciSlotForProof(REAL, {...base, rrn: RRN, ciSource: 'name_birth_rrn'}, null).source).toBe('name_birth_rrn');
+  });
+
+  test('domain separation: tag 0x03 is neither a CI byte nor another material\'s tag, and the label is inside the hash', () => {
+    const slot = identitySlot(MATERIAL);
+    expect(slot[0]).toBe(0x03);
+    expect(slot[0] < 0x2b).toBe(true);
+    expect([CI_SLOT_MATERIALS.name_birth_rrn.tag, CI_SLOT_MATERIALS.name_birth_test.tag]).not.toContain(slot[0]);
+    expect(IDENTITY_SLOT_MATERIAL.label).toBe('kproof:ci-slot:identity:v1');
+    expect(toHex(slot.subarray(1, 33))).not.toBe(MATERIAL);
   });
 });

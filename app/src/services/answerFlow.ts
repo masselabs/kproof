@@ -8,7 +8,8 @@ import type {CardTypeKey} from '../config/cardTypes';
 import type {ProofRequest} from '../domain/request';
 import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
 import {canProve} from '../domain/predicates';
-import {ciSlotOfCard, CiSlotError, type CiSlot, type CiSlotSource} from '../domain/ciSlot';
+import {ciSlotForProof, CiSlotError, type CiSlotSource, type ProofSlot} from '../domain/ciSlot';
+import {identityGate} from '../domain/identityStatement';
 import {ensureCircuitFiles, type CircuitStorage} from './circuitFiles';
 import {bufferToHex, type ProverPort} from './prover';
 import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerOutcome, type RelayDeps} from './relayAnswer';
@@ -57,14 +58,16 @@ function historyResult(outcome: AnswerOutcome, success: boolean): HistoryResult 
 }
 
 /**
- * The circuit inputs a stored card supplies. A card whose recorded ci-slot
- * material is missing, unknown, or no longer what its fields select must be
- * imported again (E2005): its nullifier would otherwise change silently.
+ * The circuit inputs a stored card supplies. With a valid phone identity
+ * verification of the card's holder, its material fills the ci slot.
+ * Without one, a card whose recorded ci-slot material is missing, unknown, or
+ * no longer what its fields select must be imported again (E2005): its
+ * nullifier would otherwise change silently.
  */
-function secretsOf(precedence: readonly CiSlotSource[], fields: Record<string, string>): CardSecrets {
-  let slot: CiSlot;
+function secretsOf(precedence: readonly CiSlotSource[], fields: Record<string, string>, identityMaterial: string | null): CardSecrets {
+  let slot: ProofSlot;
   try {
-    slot = ciSlotOfCard(precedence, fields);
+    slot = ciSlotForProof(precedence, fields, identityMaterial);
   } catch (err) {
     if (err instanceof CiSlotError) throw new AppError('E2005', `ci slot: ${err.message}`);
     throw err;
@@ -143,10 +146,20 @@ async function approveOnce(
   if (!stored) {
     return {ok: false, answered: false, code: 'E2001', detail: `no ${cardType} card on this phone`};
   }
+  // Phone identity verification, read from the vault just re-read through the
+  // prompt and checked against this phone's clock: a valid one of this card's
+  // holder, or nothing is proved.
+  const gate = identityGate(vault.identity, stored.fields, deps.now().getTime());
+  if (gate.kind === 'needed') {
+    return {ok: false, answered: false, code: 'E7006', detail: `phone identity verification is ${gate.status === 'none' ? 'missing' : 'expired'}`};
+  }
+  if (gate.kind === 'mismatch') {
+    return {ok: false, answered: false, code: 'E7005', detail: 'the phone identity verification names another person than this card'};
+  }
   const year = deps.now().getFullYear();
   let secrets: CardSecrets;
   try {
-    secrets = secretsOf(deps.ciSlotPrecedence, stored.fields);
+    secrets = secretsOf(deps.ciSlotPrecedence, stored.fields, gate.material);
   } catch (err) {
     const e = toAppError(err, 'E2005');
     return {ok: false, answered: false, code: e.code, detail: e.detail};

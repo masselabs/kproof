@@ -8,6 +8,40 @@ import {resetClaimsForTests} from '../relayAnswer';
 import type {CircuitStorage} from '../circuitFiles';
 import type {Vault} from '../vault';
 import {memoryKv} from '../../testing/memoryKv';
+import type {IdentityRecord} from '../../domain/identityStatement';
+
+/** The test clock (setup's now) is 2026-10-27T12:00:00Z. */
+const NOW_MS = Date.parse('2026-10-27T12:00:00.000Z');
+const MATERIAL = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+/** domain/__tests__/ciSlot.test.ts holds this vector, computed with foundry's `cast keccak`. */
+const IDENTITY_SLOT_HEX = `03eb4e221d7a088123ad3872bb50d70dfbdccf52ce156dcd675773dee83282d023${'00'.repeat(55)}`;
+
+/**
+ * A stored verification of 홍길동 / 19900101. Its signature was checked when it
+ * was stored (identityVerification.test.ts); the proof path reads the vault
+ * the prompt just opened and does not check it again.
+ */
+function identity(over: Partial<IdentityRecord['statement']> = {}): IdentityRecord {
+  return {
+    statement: {
+      v: 1,
+      keyId: 'identity-1',
+      material: MATERIAL,
+      name: '홍길동',
+      birth: '19900101',
+      nationality: 'LOCAL',
+      issuedAt: '2026-10-27T11:00:00.000Z',
+      expiresAt: '2026-10-28T11:00:00.000Z',
+      ...over,
+    },
+    signature: 'A'.repeat(86),
+  };
+}
+
+/** A vault of these cards with a valid verification of 홍길동 / 19900101. */
+function verified(cards: Vault['cards']): Vault {
+  return {v: 1, cards, identity: identity()};
+}
 
 const request: ProofRequest = {
   requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
@@ -18,10 +52,9 @@ const request: ProofRequest = {
   createdAt: '2026-10-27T00:00:00.000Z',
 };
 
-const vault: Vault = {
-  v: 1,
-  cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}}],
-};
+const vault: Vault = verified([
+  {type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}},
+]);
 
 /** An Android-shaped package (every file copied out) whose files all match the pinned digests. */
 function okStorage(pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]))): CircuitStorage {
@@ -92,6 +125,14 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
   return {deps, posts, kv, order};
 }
 
+/** The 88 ci bytes in a flat input array, as hex, at the circuit's `ci` offset (mdlInputs.ts layouts). */
+const CI_OFFSET: Record<string, number> = {mdl_kr_ownership: 97, mdl_kr_age: 66, mdl_kr_region: 96};
+function slotHexAt(flat: string[], circuit: string): string {
+  if (!Object.prototype.hasOwnProperty.call(CI_OFFSET, circuit)) throw new Error(`no ci offset for ${circuit}`);
+  const at = CI_OFFSET[circuit];
+  return flat.slice(at, at + 88).map((d) => Number(d).toString(16).padStart(2, '0')).join('');
+}
+
 beforeEach(() => resetClaimsForTests());
 
 describe('approveAndProve', () => {
@@ -134,7 +175,7 @@ describe('approveAndProve', () => {
     expect(posts).toHaveLength(0);
   });
 
-  test('a card whose ci-slot material is missing, unknown or no longer selected must be imported again: nothing is sent (E2005)', async () => {
+  test('with a valid verification, a card whose own ci-slot material is missing, unknown or no longer selected proves with the verification\'s material', async () => {
     const base = {name: '홍길동', birth: '19900101', address: '경기도 성남시'};
     const CI = `${'C'.repeat(86)}==`;
     const cards: Array<Record<string, string>> = [
@@ -153,20 +194,27 @@ describe('approveAndProve', () => {
         {circuitId: 'mdl_kr_age' as const, scope: 'd', ageThreshold: 19},
         {circuitId: 'mdl_kr_region' as const, scope: 'd', targetRegion: '경기도'},
       ]) {
-        const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]})});
+        resetClaimsForTests();
+        const {deps, posts} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', fields}])});
+        const seen: string[][] = [];
+        const generate = deps.prover.generate;
+        deps.prover.generate = (json, srs, flat, vk) => {
+          seen.push(flat);
+          return generate(json, srs, flat, vk);
+        };
         const r = await approveAndProve(deps, {...request, circuitId: inputs.circuitId, inputs} as ProofRequest, 'comrc_v1_5', () => undefined);
-        expect(r).toMatchObject({answered: false, code: 'E2005'});
-        expect(posts).toHaveLength(0);
-        if (!r.ok) for (const v of ['홍길동', '9001011234567', '9001021234567', CI]) expect(r.detail).not.toContain(v);
+        expect(r).toMatchObject({ok: true});
+        expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
+        expect(slotHexAt(seen[0], inputs.circuitId)).toBe(IDENTITY_SLOT_HEX);
       }
     }
   });
 
-  test('a name + birth card proves in a test environment, with the tagged hash in the ci input', async () => {
+  test('a name + birth card proves in a test environment with a valid verification, with the verification\'s material in the ci input', async () => {
     const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
     const {deps, posts} = setup({
       ciSlotPrecedence: ['name_birth_rrn', 'ci', 'name_birth_test'],
-      openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]}),
+      openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', fields}]),
     });
     const seen: string[][] = [];
     const generate = deps.prover.generate;
@@ -175,24 +223,21 @@ describe('approveAndProve', () => {
       return generate(json, srs, flat, vk);
     };
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    const slot = seen[0].slice(66, 154).map(Number);
-    // domain/__tests__/ciSlot.test.ts holds the independently computed vector for this name and birth.
-    expect(Buffer.from(slot).toString('hex')).toBe(`024b900a7324c9c73cf4e785a079776399869af3af8c0e16562fe09c7cbe6088ef${'00'.repeat(55)}`);
+    // The verification's material comes first (domain/ciSlot.ts ciSlotForProof), not the card's name + birth hash.
+    expect(slotHexAt(seen[0], 'mdl_kr_age')).toBe(IDENTITY_SLOT_HEX);
     expect(posts.map((p) => p.status)).toContain('completed');
   });
 
-  test('the same name + birth card in an environment that does not accept it: E2005, nothing sent', async () => {
+  test('the same name + birth card in an environment that does not accept it still proves with a valid verification', async () => {
     const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
-    const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields}]})});
-    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
-    expect(r).toMatchObject({answered: false, code: 'E2005'});
-    expect(posts).toHaveLength(0);
-    if (!r.ok) expect(r.detail).not.toContain('홍길동');
+    const {deps, posts} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', fields}])});
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+    expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
   });
 
-  test('a CI card proves with the CI itself in the ci input', async () => {
+  test('a CI card with a valid verification proves with the verification\'s material, not the CI', async () => {
     const CI = `${'C'.repeat(86)}==`;
-    const {deps} = setup({openVault: async () => ({v: 1, cards: [{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', ci: CI, ciSource: 'ci'}}]})});
+    const {deps} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', fields: {name: '홍길동', birth: '19900101', ci: CI, ciSource: 'ci'}}])});
     const seen: string[][] = [];
     const generate = deps.prover.generate;
     deps.prover.generate = (json, srs, flat, vk) => {
@@ -200,7 +245,8 @@ describe('approveAndProve', () => {
       return generate(json, srs, flat, vk);
     };
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    expect(String.fromCharCode(...seen[0].slice(66, 154).map(Number))).toBe(CI);
+    expect(slotHexAt(seen[0], 'mdl_kr_age')).toBe(IDENTITY_SLOT_HEX);
+    expect(String.fromCharCode(...seen[0].slice(66, 154).map(Number))).not.toBe(CI);
   });
 
   test('a proof the phone does not verify is never sent: error E2004 instead', async () => {
@@ -286,5 +332,76 @@ describe('one approval per request', () => {
     expect(again).toMatchObject({ok: false, answered: true, code: 'E1007'});
     expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
     expect(order).toEqual([]);
+  });
+});
+
+describe('phone identity verification before any proof', () => {
+  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}};
+  const at = (ms: number) => new Date(ms).toISOString();
+
+  test('no verification: E7006 after the prompt, nothing sent, nothing proved', async () => {
+    const {deps, posts, order} = setup({openVault: async () => ({v: 1, cards: [card]})});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    expect(r).toMatchObject({ok: false, answered: false, code: 'E7006'});
+    expect(posts).toHaveLength(0);
+    expect(order).toEqual([]);
+  });
+
+  test.each([
+    ['expired 1 s ago', NOW_MS - 1000, 'E7006'],
+    ['expiresAt exactly now', NOW_MS, 'E7006'],
+    ['1 ms left', NOW_MS + 1, null],
+    ['1 s left', NOW_MS + 1000, null],
+  ])('%s', async (_label, expiresMs, code) => {
+    const record = identity({issuedAt: at(NOW_MS - 3600_000), expiresAt: at(expiresMs)});
+    const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [card], identity: record})});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    if (code === null) {
+      expect(r).toMatchObject({ok: true});
+    } else {
+      expect(r).toMatchObject({ok: false, answered: false, code});
+      expect(posts).toHaveLength(0);
+    }
+  });
+
+  test.each([
+    ['another name', {name: '김철수'}],
+    ['another birth date', {birth: '19900102'}],
+    ['the same name with a space', {name: '홍 길동'}],
+    ['the same name with a trailing space', {name: '홍길동 '}],
+    ['an emoji added', {name: '홍길동😀'}],
+  ])('a verification of another person (%s): E7005, nothing sent, no field value in the detail', async (_label, over) => {
+    const {deps, posts} = setup({openVault: async () => ({v: 1, cards: [card], identity: identity(over)})});
+    const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
+    expect(r).toMatchObject({ok: false, answered: false, code: 'E7005'});
+    expect(posts).toHaveLength(0);
+    if (!r.ok) for (const v of ['홍길동', '김철수', '19900101', '19900102']) expect(r.detail).not.toContain(v);
+  });
+
+  test('the card name decomposed (NFD) and the verification composed (NFC) are the same person', async () => {
+    const nfd = {...card, fields: {...card.fields, name: '홍길동'.normalize('NFD')}};
+    const {deps} = setup({openVault: async () => ({v: 1, cards: [nfd], identity: identity()})});
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+  });
+
+  test('Korean, Latin with spaces and emoji names match exactly', async () => {
+    for (const name of ['HONG GIL DONG', 'Kim 😀 김', '남궁 민수']) {
+      resetClaimsForTests();
+      const c = {...card, fields: {...card.fields, name}};
+      const {deps} = setup({openVault: async () => ({v: 1, cards: [c], identity: identity({name})})});
+      expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+    }
+  });
+
+  test('the check reads the vault the prompt just opened, not an earlier one', async () => {
+    let reads = 0;
+    const {deps} = setup({
+      openVault: async () => {
+        reads++;
+        return {v: 1, cards: [card]};
+      },
+    });
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({code: 'E7006'});
+    expect(reads).toBe(1);
   });
 });

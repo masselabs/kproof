@@ -119,6 +119,12 @@ export function dateDots(iso: string): string {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** 2026.10.27 19:12, local time */
+export function dateTimeDots(ms: number): string {
+  const d = new Date(ms);
+  return `${dateDots(d.toISOString())} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 /** 10.27 19:12 */
 export function shortStamp(iso: string): string {
   const d = new Date(iso);

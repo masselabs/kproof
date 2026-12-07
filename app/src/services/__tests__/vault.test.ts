@@ -1,5 +1,5 @@
 import {AppError} from '../../errors';
-import {EMPTY_VAULT, VAULT_SERVICE, openVault, parseVault, withCard, withoutCard, writeVault, type KeychainPort} from '../vault';
+import {EMPTY_VAULT, VAULT_SERVICE, openVault, parseVault, withCard, withIdentity, withoutCard, writeVault, type KeychainPort} from '../vault';
 import type {StoredCard} from '../importCard';
 
 const PROMPT = {title: 't', cancel: 'c'};
@@ -122,5 +122,66 @@ describe('vault', () => {
     await writeVault(kc, v2);
     expect(await openVault(kc, PROMPT)).toEqual(v2);
     expect(withoutCard(v2, 'comrc_v1_5').cards).toEqual([]);
+  });
+});
+
+describe('the phone identity verification in the vault item', () => {
+  const identity = {
+    statement: {
+      v: 1 as const,
+      keyId: 'identity-1',
+      material: 'ab'.repeat(32),
+      name: '홍길동',
+      birth: '19900101',
+      nationality: 'LOCAL',
+      issuedAt: '2026-12-07T00:00:00.000Z',
+      expiresAt: '2026-12-08T00:00:00.000Z',
+    },
+    signature: 'A'.repeat(86),
+  };
+
+  test('written and read back in the same item, with the same protection, through the same prompt', async () => {
+    const {kc, items, calls} = fakeKeychain();
+    await writeVault(kc, withIdentity(withCard(EMPTY_VAULT, card), identity));
+    expect(items.size).toBe(1);
+    expect(items.get(VAULT_SERVICE)!.accessControl).toBe('BiometryCurrentSet');
+    expect(await openVault(kc, PROMPT)).toEqual({v: 1, cards: [card], identity});
+    expect(calls.filter((c) => c === 'get')).toHaveLength(1);
+  });
+
+  test('adding or removing a card keeps it; a newer one replaces it; wiping to the empty vault drops it', () => {
+    const v = withIdentity(EMPTY_VAULT, identity);
+    expect(withCard(v, card).identity).toEqual(identity);
+    expect(withoutCard(withCard(v, card), card.type).identity).toEqual(identity);
+    const newer = {...identity, statement: {...identity.statement, expiresAt: '2026-12-09T00:00:00.000Z'}};
+    expect(withIdentity(v, newer).identity).toEqual(newer);
+    expect(EMPTY_VAULT.identity).toBeUndefined();
+  });
+
+  test('a vault without one reads as before', () => {
+    expect(parseVault(JSON.stringify({v: 1, cards: []}))).toEqual(EMPTY_VAULT);
+    expect('identity' in parseVault(JSON.stringify({v: 1, cards: []}))).toBe(false);
+  });
+
+  test.each([
+    ['null', null],
+    ['a string', 'x'],
+    ['no signature', {statement: identity.statement}],
+    ['a short signature', {...identity, signature: 'A'}],
+    ['an extra key', {...identity, extra: 1}],
+    ['a malformed statement', {...identity, statement: {...identity.statement, material: 'x'}}],
+    ['a statement with an extra key', {...identity, statement: {...identity.statement, ci: 'x'}}],
+  ])('a stored verification that is %s: E4003, never read as none', (_label, value) => {
+    expect(() => parseVault(JSON.stringify({v: 1, cards: [], identity: value}))).toThrow(expect.objectContaining({code: 'E4003'}));
+  });
+
+  test('the E4003 detail carries no field value', () => {
+    try {
+      parseVault(JSON.stringify({v: 1, cards: [], identity: {...identity, statement: {...identity.statement, name: '홍길동\n'}}}));
+    } catch (err) {
+      expect((err as AppError).detail).not.toContain('홍길동');
+      return;
+    }
+    throw new Error('expected E4003');
   });
 });

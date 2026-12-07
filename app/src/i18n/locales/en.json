@@ -233,8 +233,13 @@
     "cards": "IDs",
     "addCard": "Add an ID",
     "deleteAll": "Remove all IDs",
+    "identity": "Phone verification",
+    "identityNone": "None",
+    "identityValid": "Until {{date}}",
+    "identityExpired": "Expired",
+    "identityAction": "Verify",
     "deleteConfirmTitle": "Remove all IDs?",
-    "deleteConfirmBody": "The ID details saved on this phone will be erased. To use them again, bring them in again from the mobile ID app.",
+    "deleteConfirmBody": "The ID details and the phone verification saved on this phone will be erased. To use them again, bring them in again from the mobile ID app.",
     "deleteConfirm": "Remove all",
     "deleteCancel": "Cancel",
     "general": "General",
@@ -275,6 +280,17 @@
     "경상남도": "Gyeongsangnam-do",
     "제주특별자치도": "Jeju"
   },
+  "identity": {
+    "title": "Phone verification",
+    "back": "Close",
+    "neededNone": "Verify with your phone once before making a proof.",
+    "neededExpired": "Your phone verification has expired. Please verify again.",
+    "starting": "Opening the verification screen…",
+    "checking": "Checking the verification result…",
+    "doneTitle": "Phone verification complete",
+    "doneBody": "You can use it for proofs until {{date}}.",
+    "doneButton": "Done"
+  },
   "errorModal": {
     "code": "Error code {{code}}",
     "close": "Close",
@@ -313,6 +329,13 @@
     "E6008": {"title": "This ID can't be brought in right now", "body": "The mobile ID request wasn't accepted. Please try again in a moment."},
     "E6009": {"title": "This ID can't be used", "body": "This ID is not in a usable state right now. Nothing was saved."},
     "E6010": {"title": "Couldn't check the ID's status", "body": "Try bringing it in again in a moment. Nothing was saved."},
-    "E6011": {"title": "Couldn't confirm this app", "body": "KProof couldn't confirm it is the genuine app on this phone, so the ID can't be brought in. Try again with KProof installed from its official source. Nothing was saved."}
+    "E6011": {"title": "Couldn't confirm this app", "body": "KProof couldn't confirm it is the genuine app on this phone, so the ID can't be brought in. Try again with KProof installed from its official source. Nothing was saved."},
+    "E7001": {"title": "Couldn't start phone verification", "body": "The verification screen didn't open. Check your connection and try again shortly."},
+    "E7002": {"title": "Couldn't get the verification result", "body": "Please verify again. Nothing was saved."},
+    "E7003": {"title": "Couldn't confirm the verification result", "body": "The result received wasn't valid, so it wasn't saved. Please verify again."},
+    "E7004": {"title": "Phone verification didn't finish", "body": "Something went wrong on the verification screen. Please try again."},
+    "E7005": {"title": "Verified for a different person", "body": "The name or date of birth from phone verification differs from this ID. Verify again in the ID holder's name."},
+    "E7006": {"title": "Phone verification needed", "body": "Verify with your phone before making a proof."},
+    "E7007": {"title": "Couldn't open the app", "body": "The app needed for verification didn't open. Check that it's installed."}
   }
 }

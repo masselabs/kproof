@@ -19,6 +19,8 @@ KProof 모바일 앱입니다(React Native 0.81.4, iOS 우선). 모바일 신분
 | 모바일 신분증 앱이 돌려준 credential의 id(신분증 정보 아님) | KProof 서버. 각각이 아직 유효한지 확인합니다 | 가져오기마다 한 번, 휴대폰이 답을 연 뒤 |
 | 증명과 공개 입력(scope 해시, nullifier, 요청한 나이 기준이나 시·도 해시) | 요청의 callback URL. 허용 목록에 있는 KProof relay여야 합니다 | 사용자가 요청을 승인할 때 |
 | `generating`, `cancelled`, `error`와 오류 코드 | 같은 callback | 요청에 답하는 동안 |
+| 저장한 신분증의 이름과 생년월일. 저장한 신분증이 모두 같은 사람일 때만(본인확인 화면에서 고칠 수 없게 채워집니다) | KProof 서버. 휴대폰 본인확인 세션을 엽니다 | 휴대폰 본인확인을 시작할 때 |
+| 휴대폰 본인확인 화면에 사용자가 입력하는 것과 거기서 고른 인증 앱 | 그 화면(KProof 서버가 제공)과 인증 앱 | 휴대폰 본인확인 중 |
 
 그 밖에는 아무것도 보내지 않습니다. 신분증 정보 자체(이름, 생년월일, 그리고 신분증에
 있으면 주소, 주민등록번호, CI, 사진)는 모바일 신분증 앱이 가져오기용 키로 암호화해 돌려주고
@@ -27,7 +29,8 @@ Keystore, AES-GCM)에 저장하고, 이 항목은 생체 인증(`BIOMETRY_CURREN
 열립니다. 생체 인증이 등록되지 않은 기기에서는 기기 암호로 엽니다. Face ID나 지문을
 다시 등록하면 항목이 무효가 되고, 앱은 신분증을 다시 가져오라고 안내합니다. 기록은
 휴대폰에만 남습니다(AsyncStorage, 평문: 무엇을 누구에게 언제 증명했고 결과가 어땠는지.
-신분증 정보는 없음).
+신분증 정보는 없음). 휴대폰 본인확인 결과(KProof 서버가 서명한 문장: 이름, 생년월일, 국적,
+사람마다 하나인 값, 유효 기간)는 신분증과 같은 Keychain 항목에 저장합니다.
 
 ## 빌드
 
@@ -149,7 +152,8 @@ Connect 앱: KProof (6827592413).
 
 `src/config/env.ts`에 환경(`development`, `staging`)마다 한 행이 있습니다: relay
 callback 허용 목록, 모바일 신분증 가져오기(KProof 서버 origin, 서비스 코드,
-모바일 신분증 앱의 패키지와 URL scheme). 모르는 환경 이름은 예외를 던집니다. 빌드의
+모바일 신분증 앱의 패키지와 URL scheme), 휴대폰 본인확인 origin(`identity`). 모르는
+환경 이름이나 `identity`가 없는 행은 예외를 던집니다. 빌드의
 환경은 `src/config/buildEnv.ts`에서 정합니다.
 
 ## 예외 상황
@@ -171,6 +175,31 @@ callback 허용 목록, 모바일 신분증 가져오기(KProof 서버 origin, �
 3. 하나는 거절(데모에 `cancelled`), 하나는 시간 초과(데모에 `expired`, 늦은 답에는 앱이
    E1003), 이미 답한 링크를 다시 열기(앱이 E1007, 아무것도 보내지 않음).
 
+## 휴대폰 본인확인
+
+증명을 만들기 전에 신분증 주인의 유효한 휴대폰 본인확인이 있어야 합니다. 설정의
+"휴대폰 본인확인"이 없음 / 날짜·시각까지 / 만료됨을 보여 주고 본인확인을 엽니다. 유효한
+본인확인 없이 요청을 승인하면 본인확인을 먼저 열고 끝나면 증명합니다.
+
+1. 환경 행의 `identity.serverOrigin`(`src/config/env.ts`. 없으면 예외)에
+   `POST /identity/v1/sessions`. 저장한 신분증이 모두 같은 사람이면 그 이름과
+   생년월일을, 아니면 빈 본문을 보냅니다.
+2. 돌아온 화면 주소는 그 origin의 이 세션 화면이어야 하고, WebView에서 엽니다
+   (`src/screens/IdentityVerificationScreen.tsx`). 다른 앱으로 가는 링크(은행·인증서 앱,
+   Android `intent://`)는 밖에서 열고 화면은 그대로 둡니다. 그 앱들에서 돌아오는
+   `kproof://identity`는 KProof를 앞으로 가져오기만 합니다. 화면은 `identity:done`,
+   `identity:closed`, `identity:error`를 알립니다.
+3. done이면 `GET /identity/v1/keys`, 이어서 문장을 한 번
+   (`GET /identity/v1/sessions/:id/statement`, `X-Identity-App-Token`) 받습니다. 문장의
+   정규 JSON(키 정렬, 공백 없음)에 대한 ES256 서명이 문장이 가리키는 키로 검증되어야 하고,
+   이 휴대폰 시계로 만료 전이어야 하며, 미리 채웠다면 같은 사람이어야 합니다. 그다음 신분증
+   보관 항목에 저장합니다(`src/services/identityVerification.ts`,
+   `src/domain/identityStatement.ts`).
+4. 증명(`src/services/answerFlow.ts`)은 생체 인증으로 보관 항목을 다시 읽고, 유효한
+   본인확인이 없으면(E7006) 또는 다른 사람의 것이면(E7005. 이름은 유니코드 NFC 뒤
+   비교하고 공백은 그대로, 생년월일은 같아야 함) 증명하지 않습니다. 유효는 지금 <
+   `expiresAt`입니다.
+
 ## 모바일 신분증 가져오기
 
 사용자가 신분증 종류를 고르면 모바일 신분증 앱이 열립니다(Android: activity result,
@@ -185,8 +214,10 @@ iOS: `kproof://verify`로 돌아오는 URL scheme). 휴대폰이 네이티브 �
 ### 회로의 `ci` 입력
 
 모든 회로는 비공개 88바이트 입력 `ci`로 사람마다 하나인 값을 만듭니다:
-`nullifier = keccak(keccak(ci) ‖ keccak(scope))`. 무엇을 넣을지는 가져올 때 정하고,
-규칙은 환경과 상관없이 하나입니다(`src/domain/ciSlot.ts`).
+`nullifier = keccak(keccak(ci) ‖ keccak(scope))`. 신분증 주인의 유효한 휴대폰
+본인확인이 있으면 그 사람마다 하나인 값이 들어가고(아래 `identity`) 신분증 자체의 재료는
+읽지 않습니다(`src/domain/ciSlot.ts`의 `ciSlotForProof`). 없으면 가져올 때 정하고,
+규칙은 환경과 상관없이 하나입니다.
 
 1. 신분증에 주민등록번호가 있으면: 이름, 생년월일, 주민등록번호의 해시(`name_birth_rrn`).
 2. 없고 CI가 있으면: CI 그대로(`ci`).
@@ -198,6 +229,7 @@ iOS: `kproof://verify`로 돌아오는 URL scheme). 휴대폰이 네이티브 �
 
 | 재료 | 88바이트 |
 |---|---|
+| `identity` | `0x03` ‖ keccak256(`kproof:ci-slot:identity:v1` ‖ `0x00` ‖ 본인확인의 32바이트 값) ‖ 0 55바이트 |
 | `ci` | CI의 ASCII 88바이트(base64 86자 뒤에 `==`) |
 | `name_birth_rrn` | `0x01` ‖ keccak256(preimage) ‖ 0 55바이트; preimage = `kproof:ci-slot:name-birth-rrn:v1` ‖ `0x00` ‖ 이름 길이(1바이트) ‖ 이름(유니코드 NFC, UTF-8, 64바이트 이하) ‖ 생년월일(`YYYYMMDD`, ASCII 숫자 8자) ‖ 주민등록번호(ASCII 숫자 13자, 앞 6자리가 생년월일의 `YYMMDD`) |
 
