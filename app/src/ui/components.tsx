@@ -1,6 +1,8 @@
 import React from 'react';
 import {Modal, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
 import Svg, {Circle, Path, Rect, SvgXml} from 'react-native-svg';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {sheetBottomPadding} from './sheetPadding';
 import {colors, font} from './theme';
 import {SYMBOL_COLOR, WORDMARK_COLOR} from './brandMarks';
 
@@ -123,6 +125,11 @@ export function DestructiveButton(props: {label: string; onPress: () => void; te
   );
 }
 
+/** sheetBottomPadding for the current window (see ./sheetPadding). */
+export function useSheetBottomPadding(): number {
+  return sheetBottomPadding(useSafeAreaInsets().bottom);
+}
+
 /** The bottom sheet every destructive action goes through: what happens, then a red confirm and a cancel. */
 export function ConfirmSheet(props: {
   visible: boolean;
@@ -134,10 +141,11 @@ export function ConfirmSheet(props: {
   onCancel: () => void;
   testID?: string;
 }) {
+  const paddingBottom = useSheetBottomPadding();
   return (
     <Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onCancel}>
       <View style={styles.scrim}>
-        <View style={styles.sheet} testID={props.testID}>
+        <View style={[styles.sheet, {paddingBottom}]} testID={props.testID}>
           <Txt weight="bold" size={20}>
             {props.title}
           </Txt>

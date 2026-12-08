@@ -3,19 +3,20 @@ import {Modal, Pressable, StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {session, useSession} from '../state/session';
 import {colors} from './theme';
-import {Icon, PrimaryButton, Txt} from './components';
+import {Icon, PrimaryButton, Txt, useSheetBottomPadding} from './components';
 
 /** The one way an error reaches the person: a bottom sheet with its code. */
 export function ErrorModal() {
   const {t} = useTranslation();
   const error = useSession((s) => s.error);
   const [showDetail, setShowDetail] = useState(false);
+  const paddingBottom = useSheetBottomPadding();
   if (!error) return null;
   const text = {title: t(`errors.${error.code}.title`), body: t(`errors.${error.code}.body`)};
   return (
     <Modal transparent animationType="fade" visible onRequestClose={session.clearError}>
       <Pressable style={styles.scrim} onPress={() => { setShowDetail(false); session.clearError(); }}>
-        <Pressable style={styles.sheet} onPress={() => undefined} testID="error-modal">
+        <Pressable style={[styles.sheet, {paddingBottom}]} onPress={() => undefined} testID="error-modal">
           <Txt weight="semibold" size={13} color={colors.red}>
             {t('errorModal.code', {code: error.code})}
           </Txt>

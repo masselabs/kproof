@@ -13,7 +13,7 @@ import {keychain} from '../services/keychainAdapter';
 import {runIdImport} from '../services/idImport';
 import {withCard, writeVault} from '../services/vault';
 import {session, useSession} from '../state/session';
-import {Icon, PrimaryButton, TextButton, Txt} from '../ui/components';
+import {Icon, PrimaryButton, TextButton, Txt, useSheetBottomPadding} from '../ui/components';
 import {cardColor, cardName} from '../ui/describe';
 import {colors} from '../ui/theme';
 
@@ -21,6 +21,7 @@ export const IMPORT_TIMEOUT_MS = 180_000;
 
 export function AddIdScreen() {
   const {t} = useTranslation();
+  const sheetPadding = useSheetBottomPadding();
   const nav = useNavigation();
   const vault = useSession((s) => s.vault);
   const [running, setRunning] = useState(false);
@@ -134,7 +135,7 @@ export function AddIdScreen() {
 
       <Modal transparent visible={running} animationType="fade" onRequestClose={cancel}>
         <View style={styles.scrim}>
-          <View style={styles.sheet} testID="addid-waiting">
+          <View style={[styles.sheet, {paddingBottom: sheetPadding}]} testID="addid-waiting">
             <ActivityIndicator size="large" color={colors.blue} />
             <Txt weight="bold" size={18} style={styles.center}>
               {t('addId.waiting')}

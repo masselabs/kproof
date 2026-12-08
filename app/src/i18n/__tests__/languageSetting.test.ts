@@ -35,7 +35,7 @@ jest.mock('react-native', () => ({
   NativeModules: {},
 }));
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
-jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView'}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('@react-navigation/native', () => ({useNavigation: () => ({goBack: mockGoBack})}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
