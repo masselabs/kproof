@@ -4,7 +4,7 @@
  * explained to the person instead of failing inside the prover.
  */
 import type {RequestInputs} from './request';
-import {firstAddressToken} from './regions';
+import {addressPrefix, referenceFirstItem} from './regions';
 import type {CardSecrets} from './mdlInputs';
 import {identitySlot} from './ciSlot';
 import type {IdentityGate} from './identityStatement';
@@ -14,7 +14,7 @@ import {importedHere, type StoredCard} from '../services/importCard';
  * `why` is what the screen explains (in the person's language); `reason` is
  * the developer detail logged and sent to the relay, without personal data.
  */
-export type Infeasible = 'noNullifierSource' | 'importAgain' | 'ageBelow' | 'noAddress' | 'regionDiffers';
+export type Infeasible = 'noNullifierSource' | 'importAgain' | 'ageBelow' | 'noAddress' | 'noDong' | 'regionDiffers';
 export type Feasibility = {ok: true} | {ok: false; why: Infeasible; reason: string};
 
 /** Birth year from "YYYYMMDD", as `assert_age` reads the first four bytes. */
@@ -63,9 +63,20 @@ export function canProve(card: CardForCheck, request: RequestInputs, currentYear
       if (card.address === undefined || card.address.trim().length === 0) {
         return {ok: false, why: 'noAddress', reason: 'card has no address'};
       }
-      if (firstAddressToken(card.address) !== request.targetRegion) {
-        return {ok: false, why: 'regionDiffers', reason: 'card address is not in the requested region'};
+      // Exactly what the circuit compares: the address's leading words (as
+      // many as the listed areas have) and, when the areas name a dong, the
+      // first item of the address's trailing reference.
+      const head = request.regions[0];
+      const level = head.area.split(' ').length;
+      const prefix = addressPrefix(card.address, level);
+      let dong: string | undefined;
+      if (head.dong !== undefined) {
+        const item = referenceFirstItem(card.address);
+        if (item === null) return {ok: false, why: 'noDong', reason: 'card address has no legal dong reference'};
+        dong = item;
       }
+      const inList = prefix !== null && request.regions.some((r) => r.area === prefix && r.dong === dong);
+      if (!inList) return {ok: false, why: 'regionDiffers', reason: 'card address is not in any requested area'};
       return {ok: true};
     }
   }

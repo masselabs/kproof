@@ -33,9 +33,10 @@
           <input name="ageThreshold" inputmode="numeric" autocomplete="off" value="19" />
         </label>
 
-        <label class="field" id="field-targetRegion" hidden>
-          <span>시·도</span>
-          <select name="targetRegion"></select>
+        <label class="field" id="field-regions" hidden>
+          <span>지역 (한 줄에 한 곳, 최대 16곳)</span>
+          <textarea name="regions" rows="4" autocomplete="off" spellcheck="false">경기도</textarea>
+          <small>시·도부터 적습니다: 경기도 · 경기도 성남시 · 경기도 성남시 분당구. 동까지 보려면 / 뒤에 법정동: 경기도 성남시 / 정자동. 모든 줄의 단어 수가 같아야 합니다.</small>
         </label>
 
         <label class="field">

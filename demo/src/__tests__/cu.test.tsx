@@ -417,7 +417,7 @@ describe("CU environment: the page's relay and network, never a built-in one", (
     expect(link.href).toBe(cuVerifierContract('staging').url);
   });
   it('refuses an unknown environment by name instead of using another', () => {
-    expect(() => cuVerifierContract('production' as never)).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => cuVerifierContract('prod' as never)).toThrow(/Unknown KProof environment 'prod'/);
   });
 });
 

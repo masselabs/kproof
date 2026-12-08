@@ -50,7 +50,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
     publicInputs: 96,
     scope: 0,
     nullifier: 32,
-    extra: { regionCode: { offset: 64, words: 32 } },
+    extra: { regionSet: { offset: 64, words: 32 } },
   },
 };
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CIRCUITS, NETWORKS, type CircuitId } from '../circuits';
-import { checkAnswer, encodeVerifyCall, koreanYear, readBytes, regionHash, scopeHash, verifyAnswer, verifyOnChain } from '../verify';
+import { checkAnswer, encodeVerifyCall, koreanYear, readBytes, regionEntryHash, regionSetBytes, regionSetHash, scopeHash, verifyAnswer, verifyOnChain } from '../verify';
+import type { RegionArea } from '../requests';
 
 const NOW = new Date('2026-10-27T12:00:00Z');
 const word = (n: number | bigint) => `0x${BigInt(n).toString(16).padStart(64, '0')}`;
@@ -20,10 +21,10 @@ function ageAnswer(over: { scope?: string; age?: number; year?: number } = {}) {
     publicInputs: [...byteWords(scopeHash(over.scope ?? 's')), ...byteWords(NULLIFIER), word(over.age ?? 19), word(over.year ?? 2026)],
   };
 }
-function regionAnswer(region: string) {
+function regionAnswer(regions: RegionArea[]) {
   return {
     status: 'completed', circuit: 'mdl_kr_region', proof: PROOF,
-    publicInputs: [...byteWords(scopeHash('s')), ...byteWords(NULLIFIER), ...byteWords(regionHash(region))],
+    publicInputs: [...byteWords(scopeHash('s')), ...byteWords(NULLIFIER), ...byteWords(regionSetHash(regions))],
   };
 }
 function ownershipAnswer() {
@@ -53,7 +54,16 @@ describe('verifyAnswer: a correct answer', () => {
   });
 
   it.each(['서울특별시', '전북특별자치도', '제주특별자치도'])('region %s verifies', async (region) => {
-    const out = await verifyAnswer({ circuitId: 'mdl_kr_region', inputs: { scope: 's', targetRegion: region } }, regionAnswer(region), { environment: 'staging', fetchImpl: rpc(TRUE) });
+    const regions = [{ area: region }];
+    const out = await verifyAnswer({ circuitId: 'mdl_kr_region', inputs: { scope: 's', regions } }, regionAnswer(regions), { environment: 'staging', fetchImpl: rpc(TRUE) });
+    expect(out.valid).toBe(true);
+  });
+
+  it('a list of areas with dongs verifies, whatever order the service lists them in', async () => {
+    const regions = [{ area: '서울특별시 강남구', dong: '역삼동' }, { area: '경기도 성남시', dong: '정자동' }];
+    const reversed = [...regions].reverse();
+    const out = await verifyAnswer({ circuitId: 'mdl_kr_region', inputs: { scope: 's', regions: reversed } }, regionAnswer(regions), { environment: 'staging', fetchImpl: rpc(TRUE) });
+    expect(out.checks.filter((c) => !c.ok)).toEqual([]);
     expect(out.valid).toBe(true);
   });
 
@@ -96,11 +106,13 @@ describe('verifyAnswer: refusals name the reason', () => {
     expect(failed(await run(ageAnswer({ year: 2026 }), ageRequest, rpc(TRUE), later))).toEqual(['current_year']);
   });
 
-  it('a different region, including the retired name 전라북도', async () => {
-    const req = { circuitId: 'mdl_kr_region' as CircuitId, inputs: { scope: 's', targetRegion: '전북특별자치도' } };
-    expect(failed(await run(regionAnswer('서울특별시'), req))).toEqual(['region']);
-    const old = { circuitId: 'mdl_kr_region' as CircuitId, inputs: { scope: 's', targetRegion: '전라북도' } };
-    expect(failed(await run(regionAnswer('전라북도'), old))).toEqual(['region']);
+  it('a different region, a different list, a list one area short, and the retired name 전라북도', async () => {
+    const req = (regions: unknown) => ({ circuitId: 'mdl_kr_region' as CircuitId, inputs: { scope: 's', regions } });
+    expect(failed(await run(regionAnswer([{ area: '서울특별시' }]), req([{ area: '전북특별자치도' }])))).toEqual(['region']);
+    const two = [{ area: '서울특별시 강남구' }, { area: '경기도 성남시' }];
+    expect(failed(await run(regionAnswer(two), req(two.slice(0, 1))))).toEqual(['region']);
+    expect(failed(await run(regionAnswer([{ area: '경기도 성남시', dong: '정자동' }]), req([{ area: '경기도 성남시' }])))).toEqual(['region']);
+    expect(failed(await run(regionAnswer([{ area: '서울특별시' }]), req([{ area: '전라북도' }])))).toEqual(['region']);
   });
 
   it('an answer for another circuit', async () => {
@@ -208,9 +220,26 @@ describe('encoding helpers', () => {
     expect(at(6)).toBe(word(1).slice(2));
   });
 
-  it('regionHash refuses a name longer than 64 bytes', () => {
-    expect(() => regionHash('가'.repeat(22))).toThrow(/66 bytes, more than 64/);
-    expect(regionHash('가'.repeat(21))).toHaveLength(32);
+  it('region hashes match the circuit generator (circuits/mdl/scripts/gen.mjs, js-sha3)', () => {
+    // gen.mjs --regions "경기도" and the two-area list, 2026-12-08.
+    const hex = (b: Uint8Array) => '0x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    expect(hex(regionSetHash([{ area: '경기도' }]))).toBe('0x8f2c753a15538260adb65f80944cb5260afcc8a93f2f86ca9374f09d11ba8cd0');
+    expect(hex(regionSetHash([{ area: '서울특별시 강남구', dong: '역삼동' }, { area: '경기도 성남시 분당구', dong: '가상동' }]))).toBe('0x74262bcf14c8ce5730cb5226e93c701867fa8d0c8f4ecdcd14619b40faa03ef3');
+  });
+
+  it('the set is sorted entries padded with zeros to 16; 0 or 17 areas and names over 64 bytes are refused', () => {
+    const a = { area: '경기도' };
+    const b = { area: '서울특별시' };
+    expect(regionSetBytes([a, b])).toEqual(regionSetBytes([b, a]));
+    const flat = regionSetBytes([a]);
+    expect(flat).toHaveLength(512);
+    expect(flat.slice(0, 32)).toEqual(regionEntryHash(a));
+    expect(flat.slice(32).every((x) => x === 0)).toBe(true);
+    expect(() => regionSetHash([])).toThrow(/1 to 16/);
+    expect(() => regionSetHash(Array.from({ length: 17 }, (_, i) => ({ area: `서울특별시 구${i}` })))).toThrow(/1 to 16/);
+    expect(() => regionEntryHash({ area: '가'.repeat(22) })).toThrow(/66 bytes, more than 64/);
+    expect(regionEntryHash({ area: '가'.repeat(21) })).toHaveLength(32);
+    expect(regionEntryHash({ area: '경기도 성남시' })).not.toEqual(regionEntryHash({ area: '경기도 성남시', dong: '정자동' }));
   });
 
   it('readBytes reports a missing word', () => {

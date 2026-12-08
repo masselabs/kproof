@@ -45,8 +45,8 @@ describe('createInAppRequest', () => {
     await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', ageThreshold: 19});
     expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, ageThreshold: 19});
     f = fakeFetch(creating());
-    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_region', targetRegion: '전북특별자치도'});
-    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, targetRegion: '전북특별자치도'});
+    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_region', regions: [{area: '전북특별자치도'}]});
+    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, regions: [{area: '전북특별자치도'}]});
   });
 
   test('an age the SDK refuses never reaches the relay', async () => {

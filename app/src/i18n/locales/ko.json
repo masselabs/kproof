@@ -64,12 +64,12 @@
   "facts": {
     "mdl_kr_ownership": "본인 확인",
     "mdl_kr_age": "나이",
-    "mdl_kr_region": "거주 시·도"
+    "mdl_kr_region": "거주 지역"
   },
   "factDesc": {
     "mdl_kr_ownership": "유효한 모바일 신분증을 가진 사람이라는 것",
     "mdl_kr_age": "서비스가 정한 나이 이상이라는 것(출생 연도 기준). 생년월일은 보내지 않음",
-    "mdl_kr_region": "특정 시·도에 산다는 것. 주소는 보내지 않음"
+    "mdl_kr_region": "특정 지역(시·도부터 동까지)에 산다는 것. 주소는 보내지 않음"
   },
   "proofs": {
     "title": "증명",
@@ -119,6 +119,7 @@
   "cannot": {
     "ageBelow": "이 신분증의 출생 연도로는 {{age}}세 이상이 아닙니다.",
     "noAddress": "이 신분증에는 주소가 없어 거주 시·도를 증명할 수 없습니다.",
+    "noDong": "이 신분증 주소에는 법정동 표기가 없어 동까지 증명할 수 없습니다.",
     "regionDiffers": "이 신분증의 주소는 {{region, josa(p: 가)}} 아닙니다.",
     "noNullifierSource": "이 신분증은 다시 가져와야 증명할 수 있습니다.",
     "importAgain": "이 신분증은 지우고 다시 가져와야 증명할 수 있습니다."
@@ -266,6 +267,7 @@
     "comdc_v1_5": {"name": "모바일 장애인등록증", "plain": "장애인등록증", "short": "장애인"},
     "coresidence_v1_5": {"name": "모바일 외국인등록증", "plain": "외국인등록증", "short": "외국인"}
   },
+  "regionsAny": "{{list}} 중 한 곳",
   "regions": {
     "서울특별시": "서울특별시",
     "부산광역시": "부산광역시",

@@ -4,7 +4,8 @@ import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
 import {canProve, birthYear, requestFeasibility, slotForRequestCheck} from '../predicates';
 import {identitySlot} from '../ciSlot';
-import {firstAddressToken} from '../regions';
+import {addressPrefix, referenceFirstItem} from '../regions';
+import {regionSetBytes, regionSetHash} from '@kproof/sdk';
 
 const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
 const card: CardSecrets = {
@@ -26,10 +27,11 @@ describe('circuit inputs', () => {
   test('flat lengths match the main() signatures', () => {
     expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'}, 2026)).toHaveLength(FLAT_LENGTH.mdl_kr_ownership);
     expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 19}, 2026)).toHaveLength(FLAT_LENGTH.mdl_kr_age);
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '전북특별자치도'}, 2026)).toHaveLength(
+    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]}, 2026)).toHaveLength(
       FLAT_LENGTH.mdl_kr_region,
     );
-    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 440});
+    // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, regions 16 x 32
+    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 954});
   });
 
   test('nullifier = keccak(keccak(ci slot, 88 bytes) || keccak(scope))', () => {
@@ -55,11 +57,19 @@ describe('circuit inputs', () => {
     expect(own.slice(65, 97).every((x) => x === '0')).toBe(true); // owner_commit
     expect(own[own.length - 1]).toBe(String('M'.charCodeAt(0)));
 
-    const region = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '전북특별자치도'}, 2026);
-    const padded = new Uint8Array(64);
-    padded.set(utf8Encode('전북특별자치도'));
-    expect(toBytes(region.slice(64, 96))).toEqual(keccak_256(padded));
-    expect(region.slice(184).length).toBe(256);
+    const one = [{area: '전북특별자치도'}];
+    const region = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: one}, 2026);
+    expect(toBytes(region.slice(64, 96))).toEqual(regionSetHash(one));
+    expect(region.slice(184, 440).length).toBe(256);
+    expect(region[440]).toBe('1'); // level: one word
+    expect(region[441]).toBe('0'); // no dong
+    expect(toBytes(region.slice(442))).toEqual(regionSetBytes(one));
+
+    const dongs = [{area: '서울특별시 강남구', dong: '역삼동'}, {area: '전북특별자치도 전주시', dong: '효자동'}];
+    const withDong = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: dongs}, 2026);
+    expect(withDong[440]).toBe('2');
+    expect(withDong[441]).toBe('1');
+    expect(toBytes(withDong.slice(64, 96))).toEqual(regionSetHash(dongs));
   });
 
   test('oversized fields and a missing address are refused', () => {
@@ -67,7 +77,7 @@ describe('circuit inputs', () => {
       expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1}, 2026)).toThrow(/88/);
     }
     const noAddress = {...card, address: undefined};
-    expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '경기도'}, 2026)).toThrow(/address/);
+    expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]}, 2026)).toThrow(/address/);
   });
 });
 
@@ -121,15 +131,50 @@ describe('feasibility before proving', () => {
     expect(canProve(card, age(1), 2006).ok).toBe(false); // birth year after the current year
   });
 
-  test('region compares the first address token', () => {
-    const region = (r: '전북특별자치도' | '경기도') => ({circuitId: 'mdl_kr_region' as const, scope: 's', targetRegion: r});
-    expect(canProve(card, region('전북특별자치도'), 2026).ok).toBe(true);
-    expect(canProve(card, region('경기도'), 2026).ok).toBe(false);
-    expect(canProve({...card, address: '전라북도 전주시'}, region('전북특별자치도'), 2026).ok).toBe(false);
+  test('region: the leading words of the address, and the legal dong, against the listed areas', () => {
+    const region = (regions: {area: string; dong?: string}[]) => ({circuitId: 'mdl_kr_region' as const, scope: 's', regions});
+    const real = {...card, address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)'};
+    expect(canProve(card, region([{area: '전북특별자치도'}]), 2026).ok).toBe(true);
+    expect(canProve(card, region([{area: '경기도'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '경기도 성남시 분당구'}]), 2026).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시 수정구'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '서울특별시 강남구'}, {area: '경기도 성남시'}]), 2026).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시', dong: '가상동'}]), 2026).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시', dong: '101동'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(card, region([{area: '전북특별자치도 전주시', dong: '효자동'}]), 2026)).toMatchObject({ok: false, why: 'noDong'});
+    expect(canProve({...card, address: '전라북도 전주시'}, region([{area: '전북특별자치도'}]), 2026).ok).toBe(false);
+    expect(canProve({...card, address: '경기도'}, region([{area: '경기도 성남시'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
     const noAddress = {...card, address: undefined};
-    expect(canProve(noAddress, region('경기도'), 2026)).toEqual({ok: false, why: 'noAddress', reason: 'card has no address'});
-    expect(firstAddressToken('  \t경기도\t성남시')).toBe('경기도');
-    expect(firstAddressToken('')).toBe('');
+    expect(canProve(noAddress, region([{area: '경기도'}]), 2026)).toEqual({ok: false, why: 'noAddress', reason: 'card has no address'});
+  });
+
+  // The same inputs as circuits/mdl/kr-region/scripts/post-build.sh: the app must
+  // decide exactly what the circuit decides, before the prover runs.
+  test('the address readers agree with the circuit cases', () => {
+    const addr = '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)';
+    expect(addressPrefix(addr, 1)).toBe('경기도');
+    expect(addressPrefix(addr, 3)).toBe('경기도 성남시 분당구');
+    expect(addressPrefix(addr, 4)).toBe('경기도 성남시 분당구 가상로');
+    expect(addressPrefix('  \t경기도  \t 성남시 분당구', 2)).toBe('경기도 성남시');
+    expect(addressPrefix('경기도 성남시 분당구', 4)).toBeNull();
+    expect(addressPrefix('', 1)).toBeNull();
+    expect(addressPrefix('경기도성남시분당구', 1)).toBe('경기도성남시분당구');
+    expect(addressPrefix('경기도 가나다라마바사아자차카타파하가나다시 가상로 1', 2)).toBe('경기도 가나다라마바사아자차카타파하가나다시');
+    expect(addressPrefix('경기도 가나다라마바사아자차카타파하가나다시A 가상로 1', 2)).toBeNull();
+    expect(addressPrefix('경기도 성남시\u0000 분당구', 2)).toBe('경기도 성남시');
+    expect(() => addressPrefix(addr, 0)).toThrow(/1 to 4/);
+    expect(() => addressPrefix(addr, 5)).toThrow(/1 to 4/);
+
+    expect(referenceFirstItem(addr)).toBe('가상동');
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (가상동)')).toBe('가상동');
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (  가상동 ,  가상마을아파트 )   ')).toBe('가상동');
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (가상동, 가상마을(2단지))')).toBe('가상동');
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100, 101동 1001호')).toBeNull();
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (가상동) 1001호')).toBeNull();
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 가상동)')).toBeNull();
+    expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (, 가상마을아파트)')).toBeNull();
+    expect(referenceFirstItem('')).toBeNull();
+    expect(referenceFirstItem(`경기도 성남시 (${'가'.repeat(22)})`)).toBeNull();
   });
 
   test('ownership needs nothing more', () => {
@@ -141,7 +186,7 @@ describe('feasibility before proving', () => {
     const requests: RequestInputs[] = [
       {circuitId: 'mdl_kr_ownership', scope: 's'},
       {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1},
-      {circuitId: 'mdl_kr_region', scope: 's', targetRegion: '경기도'},
+      {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]},
     ];
     for (const request of requests) {
       const f = canProve(noSlot, request, 2026);

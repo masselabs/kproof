@@ -13,7 +13,7 @@ import {RELAY_CALLBACK_PATH, type EnvRow} from '../config/env';
 import {isCircuitId, type CircuitId} from '../config/circuits';
 import {AppError} from '../errors';
 import {decodeBase64Url, utf8Decode} from './bytes';
-import {isSiDo, type SiDo} from './regions';
+import {InputError, checkRegions, type RegionArea} from '@kproof/sdk';
 
 export const APP_SCHEME = 'kproof';
 export const REQUEST_ROUTE = 'proof-request';
@@ -38,7 +38,7 @@ const TEXT_CONTROL_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
 export type RequestInputs =
   | {circuitId: 'mdl_kr_ownership'; scope: string}
   | {circuitId: 'mdl_kr_age'; scope: string; ageThreshold: number}
-  | {circuitId: 'mdl_kr_region'; scope: string; targetRegion: SiDo};
+  | {circuitId: 'mdl_kr_region'; scope: string; regions: RegionArea[]};
 
 export interface ProofRequest {
   requestId: string;
@@ -55,7 +55,7 @@ export interface ProofRequest {
 const INPUT_KEYS: Readonly<Record<CircuitId, readonly string[]>> = {
   mdl_kr_ownership: ['scope'],
   mdl_kr_age: ['scope', 'ageThreshold'],
-  mdl_kr_region: ['scope', 'targetRegion'],
+  mdl_kr_region: ['scope', 'regions'],
 };
 
 function codePoints(s: string): number {
@@ -163,9 +163,15 @@ function checkInputs(circuitId: CircuitId, raw: unknown, topLevelScope: unknown)
       return {circuitId, scope, ageThreshold: age};
     }
     case 'mdl_kr_region': {
-      const region = raw.targetRegion;
-      if (!isSiDo(region)) fail('E1005', 'inputs.targetRegion must be one of the 17 current si/do names');
-      return {circuitId, scope, targetRegion: region};
+      // The SDK's rules, the same ones a service's request was built with.
+      let regions: RegionArea[];
+      try {
+        regions = checkRegions(raw.regions);
+      } catch (err) {
+        if (err instanceof InputError) fail('E1005', `inputs.regions: ${err.message}`);
+        throw err;
+      }
+      return {circuitId, scope, regions};
     }
   }
 }

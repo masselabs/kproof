@@ -17,7 +17,15 @@
 //   --flags 0x0F                  ownership: disclose_flags
 //   --age-threshold N             age: minimum age (default 19)
 //   --current-year N              age: reference year (default 2026)
-//   --region "경기도"             region: dApp target si/do
+//   --regions "<area>[:<dong>];..."  region: the service's list, e.g.
+//                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동"
+//                                 or "경기도;서울특별시" (default "경기도")
+//   --region "경기도"             region: one area (same as --regions with one entry)
+//   --level N / --with-dong 0|1   region: override what the prover claims
+//                                 (default: derived from the list) — negative tests
+//   --prover-regions "..."        region: a different list in the private input than
+//                                 the one committed publicly — negative tests
+//   --corrupt-set                 region: randomize the public region_set
 //   --address-override <STR>      replace demo address (test leading space / empty)
 //
 // Negative-test overrides (produce intentionally invalid Prover.toml):
@@ -80,7 +88,12 @@ if (!['ownership', 'age', 'region'].includes(CIRCUIT)) {
 
 const FLAGS_HEX   = typeof args['flags'] === 'string' ? args['flags'] : '0x0F';
 const SCOPE_STR   = typeof args['scope'] === 'string' ? args['scope'] : 'openstoa:login:v1';
-const REGION      = typeof args['region'] === 'string' ? args['region'] : '경기도';
+const REGIONS_ARG = typeof args['regions'] === 'string' ? args['regions']
+  : (typeof args['region'] === 'string' ? args['region'] : '경기도');
+const PROVER_REGIONS_ARG = typeof args['prover-regions'] === 'string' ? args['prover-regions'] : null;
+const LEVEL_OVERRIDE = typeof args['level'] === 'string' ? parseInt(args['level'], 10) : null;
+const WITH_DONG_OVERRIDE = typeof args['with-dong'] === 'string' ? args['with-dong'] === '1' : null;
+const CORRUPT_SET = args['corrupt-set'] === true;
 const CURR_YEAR   = parseInt(typeof args['current-year']  === 'string' ? args['current-year']  : '2026', 10);
 const AGE_THRESH  = parseInt(typeof args['age-threshold'] === 'string' ? args['age-threshold'] : '19',   10);
 
@@ -105,7 +118,7 @@ const CORRUPT_BIRTH         = args['corrupt-birth']         === true;
 // --corrupt-birth only mutates byte 7 (day digit) which assert_age ignores.
 const CORRUPT_BIRTH_YEAR    = args['corrupt-birth-year']    === true;
 const CORRUPT_ADDRESS       = args['corrupt-address']       === true;
-// Corrupt bytes in the FIRST token of address (bytes 0-8) so extract_region_token fails.
+// Corrupt bytes in the FIRST token of address (bytes 0-8) so address_prefix no longer matches.
 const CORRUPT_ADDRESS_TOKEN = args['corrupt-address-token'] === true;
 const CORRUPT_SCOPE         = args['corrupt-scope']         === true;
 const CORRUPT_CI            = args['corrupt-ci']            === true;
@@ -117,15 +130,20 @@ const EXPECTED_BIRTH_OVERRIDE = typeof args['expected-birth'] === 'string' ? arg
 const EXPECTED_SEX_OVERRIDE   = typeof args['expected-sex']   === 'string' ? args['expected-sex']   : null;
 const EXPECTED_TELNO_OVERRIDE = typeof args['expected-telno'] === 'string' ? args['expected-telno'] : null;
 
+// A made-up person. Never put a real person's values here: this repository is
+// public. The address follows the road-name address order (Enforcement Decree
+// of the Road Name Address Act, Article 6) with a fictional road, dong and
+// complex, in the shape real mobile IDs carry. The birth year stays 1985: the
+// age acceptance cases count from it.
 const DEMO_RESPONSE = {
-  ci: '258NYBwTVSUV7ph8dL55wJXVkalUCp1xiVqm5pIxVEY1wiq2/4uCH0QjI2rQKSXG1wQ9q/Z0+s5NlQHzJva+iQ==',
-  name: '현제혁',
-  birth: '19850130',
-  telno: '01046564126',
+  ci: 'S1Byb29mIHN5bnRoZXRpYyB0ZXN0IENJIC0gbm90IGEgcmVhbCBwZXJzb24gLSAwMTIzNDU2Nzg5Li4uLi4uLg==',
+  name: '홍길동',
+  birth: '19850615',
+  telno: '01000000000',
   sex: '',
-  jti: '6c53fdbc92be40388afc649166cb71419dhga1oi',
-  pri: 'kJfvI0WelD8x9c29ab8ep3z1H8mHkn+91yTM3XbcKUw=',
-  address: '경기도 파주시 교하로 100, 910동 2903호 (목동동, 힐스테이트운정)',
+  jti: '00000000000000000000000000000000synthetic',
+  pri: 'U3ludGhldGljIHRlc3Qgb25seSAwMDAwMDAwMDAwMDA=',
+  address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)',
 };
 
 const inputPath = typeof args['input'] === 'string' ? args['input'] : null;
@@ -161,7 +179,26 @@ const telno   = padZero(answer.telno, 16, 'utf8');
 const sex     = answer.sex && answer.sex.length > 0 ? answer.sex.charCodeAt(0) : 0;
 const birth   = padZero(answer.birth, 8,  'utf8');
 const address = padZero(answer.address || '', 256, 'utf8');
-const targetRegion = padZero(REGION, 64, 'utf8');
+
+// Region entries, exactly as the SDK builds them:
+//   entry = keccak256(pad64(area) || pad64(dong or nothing)), sorted ascending,
+//   padded with zero entries to 16; region_set = keccak256 of the 16.
+const parseRegions = (s) => s.split(';').filter((e) => e.length > 0).map((e) => {
+  const [area, dong] = e.split(':');
+  return { area: area.normalize('NFC'), dong: dong === undefined ? null : dong.normalize('NFC') };
+});
+const entryHash = (r) => k256(Buffer.concat([padZero(r.area, 64), r.dong === null ? Buffer.alloc(64) : padZero(r.dong, 64)]));
+const regionList = (list) => {
+  if (list.length < 1 || list.length > 16) throw new Error(`1 to 16 regions, got ${list.length}`);
+  const hashes = list.map(entryHash).sort(Buffer.compare);
+  while (hashes.length < 16) hashes.push(Buffer.alloc(32));
+  return hashes;
+};
+const publicRegions = parseRegions(REGIONS_ARG);
+const regionEntries = regionList(publicRegions);
+const proverEntries = PROVER_REGIONS_ARG === null ? regionEntries : regionList(parseRegions(PROVER_REGIONS_ARG));
+const regionLevel = LEVEL_OVERRIDE ?? publicRegions[0].area.split(' ').length;
+const regionWithDong = WITH_DONG_OVERRIDE ?? (publicRegions[0].dong !== null);
 
 // "Expected" overrides only affect the off-circuit owner_commit hash.
 const expectedNameStr  = EXPECTED_NAME_OVERRIDE  ?? answer.name;
@@ -206,7 +243,8 @@ if (CORRUPT_NULLIFIER) nullifier_value = randomBytes(32);
 // --corrupt-scope: mutate the *published* scope after nullifier derivation.
 if (CORRUPT_SCOPE) scope = randomBytes(32);
 
-const region_code = k256(targetRegion);
+let region_set = k256(Buffer.concat(regionEntries));
+if (CORRUPT_SET) region_set = randomBytes(32);
 
 const disclose_flags = parseInt(FLAGS_HEX, 16);
 // owner_commit computed OFF-CIRCUIT from expected values.
@@ -244,7 +282,7 @@ if (CORRUPT_BIRTH_YEAR) {
   outBirth[0] = outBirth[0] === 0x31 ? 0x32 : 0x31; // '1' <-> '2'
 }
 if (CORRUPT_ADDRESS) {
-  // Flips a byte deep in the address buffer (byte 200). NOTE: extract_region_token
+  // Flips a byte deep in the address buffer (byte 200). NOTE: address_prefix
   // reads only the first whitespace-separated token (bytes 0-~15 for Korean
   // si/do), so this does NOT cause a region mismatch in v4. This flag is kept
   // for compatibility; use --corrupt-address-token for a real FAIL.
@@ -253,7 +291,7 @@ if (CORRUPT_ADDRESS) {
 }
 if (CORRUPT_ADDRESS_TOKEN) {
   // Flips byte 0 of the address, corrupting the first character of the first
-  // token that extract_region_token extracts. This reliably fails the region
+  // word that address_prefix reads. This reliably fails the region
   // assertion even after the v4 nullifier change.
   outAddress = Buffer.from(address);
   outAddress[0] = outAddress[0] ^ 0x01;
@@ -270,7 +308,7 @@ if (YEAR_BEFORE_BIRTH) {
 // ───────────────────────────────────────────────
 const lines = [
   `# Auto-generated by scripts/gen.mjs --circuit ${CIRCUIT} (v4)`,
-  `# Demo: Korean mobile driver license (${answer.name})`,
+  `# A made-up mobile ID holder (gen.mjs DEMO_RESPONSE), not a real person.`,
   `# v4 nullifier: keccak(keccak(ci) || scope) — signal_hash and cx_integrity_root`,
   `# are commented out (HS256 path dormant).`,
   '',
@@ -292,7 +330,7 @@ if (CIRCUIT === 'ownership') {
   lines.push(`age_threshold     = ${AGE_THRESH}`);
   lines.push(`current_year      = ${outCurrYear}`);
 } else if (CIRCUIT === 'region') {
-  lines.push(`region_code       = ${tomlArray(region_code)}`);
+  lines.push(`region_set        = ${tomlArray(region_set)}`);
 }
 
 lines.push('');
@@ -321,6 +359,9 @@ if (CIRCUIT === 'ownership') {
   // TODO(HS256): Re-enable birth_date when derive_self_id_20 is re-enabled.
   // lines.push(`birth_date  = ${tomlArray(outBirth)}`);
   lines.push(`address     = ${tomlArray(outAddress)}`);
+  lines.push(`level       = ${regionLevel}`);
+  lines.push(`with_dong   = ${regionWithDong}`);
+  lines.push(`regions     = [${proverEntries.map(tomlArray).join(', ')}]`);
 }
 
 lines.push('');
@@ -346,5 +387,6 @@ if (CIRCUIT === 'ownership') {
   console.log('  age_threshold    =', AGE_THRESH);
   console.log('  current_year     =', outCurrYear);
 } else if (CIRCUIT === 'region') {
-  console.log('  region_code      = 0x' + region_code.toString('hex'));
+  console.log('  region_set       = 0x' + region_set.toString('hex'));
+  console.log('  level            =', regionLevel, ' with_dong =', regionWithDong);
 }

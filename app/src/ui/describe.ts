@@ -4,6 +4,7 @@ import {cardType, isCardTypeKey, type CardTypeKey} from '../config/cardTypes';
 import {isSiDo, SI_DO} from '../domain/regions';
 import type {Infeasible} from '../domain/predicates';
 import type {RequestInputs} from '../domain/request';
+import type {RegionArea} from '@kproof/sdk';
 import {IN_APP_DAPP_NAME} from '../services/inAppProof';
 
 const t = i18n.t.bind(i18n);
@@ -18,6 +19,21 @@ export function regionName(region: string): string {
   return t(`regions.${region}`);
 }
 
+/**
+ * The areas a region request lists, as one phrase: a lone si/do by its
+ * display name, deeper areas by their Korean names (proper names, with the
+ * dong after them), several as "one of ...".
+ */
+export function regionsPhrase(regions: readonly RegionArea[]): string {
+  const one = (r: RegionArea) => {
+    const area = isSiDo(r.area) ? regionName(r.area) : r.area;
+    return r.dong === undefined ? area : `${area} ${r.dong}`;
+  };
+  if (regions.length === 0) throw new Error('a region request lists at least one area');
+  if (regions.length === 1) return one(regions[0]);
+  return t('regionsAny', {list: regions.map(one).join(', ')});
+}
+
 /** Why this card cannot answer the request, for the request screen. */
 export function cannotText(why: Infeasible, inputs: RequestInputs): string {
   switch (why) {
@@ -30,9 +46,11 @@ export function cannotText(why: Infeasible, inputs: RequestInputs): string {
     case 'ageBelow':
       if (inputs.circuitId !== 'mdl_kr_age') throw new Error(`'${why}' does not apply to ${inputs.circuitId}`);
       return t('cannot.ageBelow', {age: inputs.ageThreshold});
+    case 'noDong':
+      return t('cannot.noDong');
     case 'regionDiffers':
       if (inputs.circuitId !== 'mdl_kr_region') throw new Error(`'${why}' does not apply to ${inputs.circuitId}`);
-      return t('cannot.regionDiffers', {region: regionName(inputs.targetRegion)});
+      return t('cannot.regionDiffers', {region: regionsPhrase(inputs.regions)});
   }
 }
 
@@ -43,7 +61,7 @@ export function questionText(inputs: RequestInputs): string {
     case 'mdl_kr_age':
       return t('request.question.mdl_kr_age', {age: inputs.ageThreshold});
     case 'mdl_kr_region':
-      return t('request.question.mdl_kr_region', {region: regionName(inputs.targetRegion)});
+      return t('request.question.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }
 }
 
@@ -54,7 +72,7 @@ export function factText(inputs: RequestInputs): string {
     case 'mdl_kr_age':
       return t('request.sendsFact.mdl_kr_age', {age: inputs.ageThreshold});
     case 'mdl_kr_region':
-      return t('request.sendsFact.mdl_kr_region', {region: regionName(inputs.targetRegion)});
+      return t('request.sendsFact.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }
 }
 
@@ -65,7 +83,7 @@ export function shortWhat(inputs: RequestInputs): string {
     case 'mdl_kr_age':
       return t('history.what.mdl_kr_age', {age: inputs.ageThreshold});
     case 'mdl_kr_region':
-      return t('history.what.mdl_kr_region', {region: regionName(inputs.targetRegion)});
+      return t('history.what.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }
 }
 

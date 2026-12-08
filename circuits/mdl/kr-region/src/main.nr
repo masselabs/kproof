@@ -1,56 +1,54 @@
-// ZKProofport: Korea Mobile ID - Region predicate v4.
+// KProof: Korea Mobile ID - region predicate v5.
 //
-// v4 change: nullifier formula changed to keccak(keccak(ci) || scope),
-// matching the OIDC-domain-attestation pattern. signal_hash removed.
-// cx_integrity_root, cx_jti, cx_pri commented out pending HS256 registration.
+// The holder's address lies in one of the areas a service lists. An area is
+// the address's first `level` words (si/do, si/gun/gu, administrative gu,
+// eup/myeon: 1 to 4 words), optionally together with the legal dong from the
+// address's trailing parenthesised reference. Up to 16 areas; the service's
+// list is committed by `region_set` and the proof does not say which one
+// matched.
 //
-// Predicate: the first whitespace-separated token of the prover's
-// `address` hashes to the public `region_code`. The address bytes come
-// straight from the mobile ID answer.
+//   entry      = keccak256(prefix64 || dong64)   dong64 all zero without a dong
+//   region_set = keccak256(entry_1 || ... || entry_16)   sorted, unused all zero
 //
-// No selective disclosure, no age check. Always anonymous; the proof
-// reveals only that the holder resides in the requested si/do (and that
-// they pass the nullifier check).
+// The nullifier is keccak(keccak(ci) || scope), as in the other mdl circuits.
+// No issuer signature is checked (none of the mdl circuits does).
 
-use keccak256::keccak256;
-use mdl_kr_common::{
-    verify_nullifier,
-    extract_region_token,
-};
+use mdl_kr_common::{address_prefix, reference_first_item, region_entry, region_set_hash, verify_nullifier};
 
 fn main(
     // ============ Public Inputs ============
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // signal_hash:       pub [u8; 32],
-    scope:             pub [u8; 32],
-    nullifier_value:   pub [u8; 32],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_integrity_root: pub [u8; 32],
-    region_code:       pub [u8; 32],
+    scope: pub [u8; 32],
+    nullifier_value: pub [u8; 32],
+    region_set: pub [u8; 32],
     // ============ Private Inputs ============
-    ci:                [u8; 88],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_jti:            [u8; 40],
-    // cx_pri:            [u8; 44],
-    // birth_date:        [u8; 8],  // not needed for nullifier in v4
-    address:           [u8; 256],
+    ci: [u8; 88],
+    address: [u8; 256],
+    // How many leading words the service's areas have (1..=4); every listed
+    // area has this many, so a different value cannot match any of them.
+    level: u32,
+    // Whether the service's areas name a legal dong; same reasoning.
+    with_dong: bool,
+    // The service's entries, as the SDK orders them, unused slots all zero.
+    regions: [[u8; 32]; 16],
 ) {
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // verify_cx_integrity(cx_jti, cx_pri, cx_integrity_root);
-    // let self_id_20 = derive_self_id_20(ci, cx_jti, cx_pri, birth_date, address);
-    // nullifier::verify_nullifier(self_id_20, signal_hash, scope, nullifier_value);
-
     verify_nullifier(ci, scope, nullifier_value);
 
-    let extracted = extract_region_token(address);
-    let extracted_hash = keccak256(extracted, 64);
-    assert(extracted_hash == region_code, "Region mismatch");
+    assert(region_set_hash(regions) == region_set, "region set mismatch");
+
+    let prefix = address_prefix(address, level);
+    let mut dong: [u8; 64] = [0u8; 64];
+    if with_dong {
+        // A dong name repeats across si/gun/gu; it means something only with one.
+        assert(level >= 2, "a dong is matched together with its si/gun/gu");
+        dong = reference_first_item(address);
+    }
+    let entry = region_entry(prefix, dong);
+
+    let mut member: bool = false;
+    for k in 0..16 {
+        if regions[k] == entry {
+            member = true;
+        }
+    }
+    assert(member, "Region mismatch");
 }

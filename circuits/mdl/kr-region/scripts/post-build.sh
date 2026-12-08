@@ -1,17 +1,21 @@
 #!/bin/bash
-# mdl_kr_region — acceptance tests (v4).
+# mdl_kr_region — acceptance tests (v5).
 #
-# Predicate under test: keccak(first whitespace-separated token of
-# address, zero-padded to 64 bytes) == public region_code, always
-# anonymous.
+# Predicate under test: the address's first `level` words (1-4), with the
+# legal dong from its trailing "(dong, complex)" reference when the service
+# asks for one, hash to an entry of the service's list (up to 16), which the
+# public region_set commits. Always anonymous.
+#
+# The holder is gen.mjs DEMO_RESPONSE (made up), whose address is
+#   경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)
 #
 # Groups:
-#   A — happy path + mismatch across all major si/do.
-#   B — address normalisation (the circuit must do the trimming).
-#   C — single-assertion tamper paths.
-#       NOTE: C_corrupt_integrity and C_corrupt_signal_hash are REMOVED in v4
-#       because cx_integrity_root and signal_hash are no longer circuit inputs.
-#   D — nullifier determinism regression guards (v4 addition).
+#   A — level 1..4 match / mismatch, and the list (one of several).
+#   B — legal dong: match, wrong dong, dong without si/gun/gu, the "101동"
+#       inside the detail address, references that move or are missing.
+#   C — address normalisation and limits (spaces, tabs, 64-byte prefix).
+#   D — tamper paths: the prover's claims, the committed set, nullifier, scope.
+#   E — nullifier determinism regression guards.
 #
 # Fixtures + per-case logs are written to test-vectors/ (gitignored).
 set -u
@@ -74,56 +78,85 @@ run_case() {
 TAB=$(printf '\t')
 
 echo ""
-echo "mdl_kr_region — acceptance tests (v4)"
+echo "mdl_kr_region — acceptance tests (v5)"
 echo ""
 
-# ─────────────────────────────────────────────────────────────────────────
-# Group A — happy path + mismatch across all major si/do.
-# ─────────────────────────────────────────────────────────────────────────
-echo "  Group A — region match / mismatch"
-run_case "A_match_gyeonggi"      PASS --region "경기도"
-run_case "A_mismatch_seoul"      FAIL --region "서울특별시"
-run_case "A_mismatch_chungnam"   FAIL --region "충청남도"
-run_case "A_mismatch_incheon"    FAIL --region "인천광역시"
+ADDR="경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)"
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group B — address normalisation (the circuit must do the trimming).
+# Group A — levels and lists.
 # ─────────────────────────────────────────────────────────────────────────
-echo ""
-echo "  Group B — address normalisation"
-run_case "B_leading_space"       PASS --region "경기도" --address-override " 경기도 파주시 교하로 100"
-run_case "B_multi_leading_space" PASS --region "경기도" --address-override "   경기도 파주시 교하로 100"
-run_case "B_leading_tab"         PASS --region "경기도" --address-override "${TAB}경기도 파주시 교하로 100"
-run_case "B_tab_separator"       PASS --region "경기도" --address-override "경기도${TAB}파주시 교하로 100"
-run_case "B_empty_address"       FAIL --region "경기도" --address-override ""
-run_case "B_no_whitespace"       FAIL --region "경기도" --address-override "경기도파주시교하로100"
+echo "  Group A — area by level, one of several"
+run_case "A_level1_match"        PASS --regions "경기도"
+run_case "A_level1_mismatch"     FAIL --regions "서울특별시"
+run_case "A_level2_match"        PASS --regions "경기도 성남시"
+run_case "A_level2_mismatch"     FAIL --regions "경기도 수원시"
+run_case "A_level3_match"        PASS --regions "경기도 성남시 분당구"
+run_case "A_level3_sibling"      FAIL --regions "경기도 성남시 수정구"
+run_case "A_level4_road_word"    PASS --regions "경기도 성남시 분당구 가상로"
+run_case "A_list_one_of_three"   PASS --regions "서울특별시 강남구;경기도 성남시;부산광역시 해운대구"
+run_case "A_list_none_of_three"  FAIL --regions "서울특별시 강남구;경기도 수원시;부산광역시 해운대구"
+run_case "A_list_sixteen_last"   PASS --regions "서울특별시 종로구;서울특별시 중구;서울특별시 용산구;서울특별시 성동구;서울특별시 광진구;서울특별시 동대문구;서울특별시 중랑구;서울특별시 성북구;서울특별시 강북구;서울특별시 도봉구;서울특별시 노원구;서울특별시 은평구;서울특별시 서대문구;서울특별시 마포구;서울특별시 양천구;경기도 성남시"
+run_case "A_word_boundary"       FAIL --regions "경기도 성남" --address-override "경기도 성남시 분당구 가상로 100"
+run_case "A_level_too_deep"      FAIL --regions "경기도 성남시 분당구 가상로" --address-override "경기도 성남시 분당구"
+run_case "A_level5_refused"      FAIL --regions "경기도 성남시 분당구 가상로 100,"
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group C — single-assertion tamper paths.
-#
-# NOTE (v4): C_corrupt_integrity and C_corrupt_signal_hash are REMOVED
-# because cx_integrity_root and signal_hash are no longer circuit inputs
-# (commented out pending issuer HMAC secret provisioning).
+# Group B — legal dong.
 # ─────────────────────────────────────────────────────────────────────────
 echo ""
-echo "  Group C — single-assertion tamper"
-run_case "C_corrupt_nullifier"   FAIL --region "경기도" --corrupt-nullifier
-# C_corrupt_address: flips byte 200, well past the first token that
-# extract_region_token reads (Korean si/do is ~9 bytes). In v4 there is
-# no mdl_commit binding address to the nullifier, so this is an expected
-# PASS. Left here as documentation of v4 behavior change.
-run_case "C_corrupt_address_deep_noop" PASS --region "경기도" --corrupt-address
-# C_corrupt_address_token: flips byte 0, corrupting the first character of
-# the first token. extract_region_token reads this byte, so the region hash
-# changes and the proof fails with "Region mismatch".
-run_case "C_corrupt_address_token" FAIL --region "경기도" --corrupt-address-token
-run_case "C_corrupt_scope"       FAIL --region "경기도" --corrupt-scope
+echo "  Group B — legal dong"
+run_case "B_dong_match"          PASS --regions "경기도 성남시 분당구:가상동"
+run_case "B_dong_level2"         PASS --regions "경기도 성남시:가상동"
+run_case "B_dong_wrong"          FAIL --regions "경기도 성남시 분당구:역삼동"
+run_case "B_dong_wrong_gu"       FAIL --regions "경기도 성남시 수정구:가상동"
+run_case "B_dong_detail_not_it"  FAIL --regions "경기도 성남시 분당구:101동"
+run_case "B_dong_level1_refused" FAIL --regions "경기도:가상동"
+run_case "B_dong_in_list"        PASS --regions "서울특별시 강남구:역삼동;경기도 성남시:가상동"
+# A list mixing word counts cannot all match one level (the SDK refuses it; the circuit cannot satisfy it either).
+run_case "B_mixed_levels_list"   FAIL --regions "서울특별시 강남구:역삼동;경기도 성남시 분당구:가상동"
+run_case "B_dong_only_ref"       PASS --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 (가상동)"
+run_case "B_dong_ref_spaces"     PASS --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 (  가상동 ,  가상마을아파트 )   "
+run_case "B_dong_complex_parens" PASS --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 (가상동, 가상마을(2단지))"
+run_case "B_dong_no_reference"   FAIL --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호"
+run_case "B_dong_not_at_end"     FAIL --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 (가상동) 1001호"
+run_case "B_dong_unbalanced"     FAIL --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 가상동)"
+run_case "B_dong_empty_item"     FAIL --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 (, 가상마을아파트)"
+run_case "B_area_ignores_dong"   PASS --regions "경기도 성남시 분당구" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호"
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group D — nullifier determinism regression guards (v4 addition).
+# Group C — normalisation and limits.
 # ─────────────────────────────────────────────────────────────────────────
 echo ""
-echo "  Group D — nullifier determinism (v4 regression guards)"
+echo "  Group C — address normalisation and limits"
+run_case "C_leading_space"       PASS --regions "경기도 성남시" --address-override " 경기도 성남시 분당구 가상로 100"
+run_case "C_leading_tab"         PASS --regions "경기도 성남시" --address-override "${TAB}경기도 성남시 분당구 가상로 100"
+run_case "C_double_space_tab"    PASS --regions "경기도 성남시" --address-override "경기도  ${TAB} 성남시 분당구 가상로 100"
+run_case "C_empty_address"       FAIL --regions "경기도" --address-override ""
+run_case "C_no_whitespace"       FAIL --regions "경기도" --address-override "경기도성남시분당구가상로100"
+# "경기도 " is 10 bytes, 18 Hangul are 54: exactly 64. One more byte overflows.
+run_case "C_prefix_exactly_64"   PASS --regions "경기도 가나다라마바사아자차카타파하가나다시" --address-override "경기도 가나다라마바사아자차카타파하가나다시 가상로 1"
+run_case "C_prefix_65_refused"   FAIL --regions "경기도 가나" --address-override "경기도 가나다라마바사아자차카타파하가나다시A 가상로 1"
+
+# ─────────────────────────────────────────────────────────────────────────
+# Group D — tamper paths.
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "  Group D — tamper"
+run_case "D_level_lie"           FAIL --regions "경기도 성남시" --level 1
+run_case "D_dong_flag_lie"       FAIL --regions "경기도 성남시 분당구:가상동" --with-dong 0
+run_case "D_set_corrupt"         FAIL --regions "경기도 성남시" --corrupt-set
+run_case "D_private_list_swap"   FAIL --regions "서울특별시 강남구" --prover-regions "경기도 성남시"
+run_case "D_corrupt_nullifier"   FAIL --regions "경기도" --corrupt-nullifier
+run_case "D_corrupt_address_deep_noop" PASS --regions "경기도" --corrupt-address
+run_case "D_corrupt_address_word" FAIL --regions "경기도" --corrupt-address-token
+run_case "D_corrupt_scope"       FAIL --regions "경기도" --corrupt-scope
+
+# ─────────────────────────────────────────────────────────────────────────
+# Group E — nullifier determinism regression guards (v4 addition).
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "  Group E — nullifier determinism (regression guards)"
 
 # D1: Re-login determinism — same ci, different --signal-hash-hex (INERT).
 echo ""
@@ -187,7 +220,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────
 # Restore canonical PASS case + rebuild so target/*.sol survives.
 # ─────────────────────────────────────────────────────────────────────────
-cp "$FIXTURE_DIR/Prover.A_match_gyeonggi.toml" Prover.toml
+cp "$FIXTURE_DIR/Prover.A_level1_match.toml" Prover.toml
 echo ""
 echo "  Re-running build with canonical Prover.toml to regenerate verifier..."
 if ! SKIP_POST_BUILD=1 bash "$BUILD" "$TARGET_REL" >"$FIXTURE_DIR/final_rebuild.log" 2>&1; then

@@ -25,7 +25,7 @@ function required(name: string): string {
 const API = required('KPROOF_E2E_API_URL');
 const DEMO = required('KPROOF_E2E_DEMO_URL');
 const client = new RelayClient({ apiUrl: API, pollIntervalMs: 1000 });
-const values = { scope: `kproof-demo-e2e:${Date.now()}`, ageThreshold: '19', targetRegion: '전북특별자치도' };
+const values = { scope: `kproof-demo-e2e:${Date.now()}`, ageThreshold: '19', regions: [{ area: '전북특별자치도' }] };
 const CIRCUIT_IDS: CircuitId[] = ['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region'];
 
 function decodeDeepLink(deepLink: string): Record<string, unknown> {

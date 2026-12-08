@@ -1,7 +1,8 @@
 import QRCode from 'qrcode';
 import './tokens.css';
 import './style.css';
-import { RelayClient, SI_DO, buildInputs, verifyAnswer, type CircuitId } from '@kproof/sdk';
+import { RelayClient, buildInputs, verifyAnswer, type CircuitId } from '@kproof/sdk';
+import { parseRegionLines } from './regionLines';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
 import { ENVIRONMENTS, loadConfig } from './config';
@@ -31,7 +32,6 @@ const result = el<HTMLDivElement>('result');
 const openApp = el<HTMLAnchorElement>('open-app');
 const requestIdText = el<HTMLElement>('request-id');
 const qr = el<HTMLCanvasElement>('qr');
-const regionSelect = form.elements.namedItem('targetRegion') as HTMLSelectElement;
 
 const { badge, verify: verifyEnvironment } = ENVIRONMENTS[config.env];
 el('env-badge').textContent = badge;
@@ -43,13 +43,6 @@ startShell(document, window, {
     el('panel-cu').textContent = `CU 데모를 불러오지 못했습니다: ${err instanceof Error ? err.message : String(err)}`;
   },
 });
-
-for (const name of SI_DO) {
-  const option = document.createElement('option');
-  option.value = name;
-  option.textContent = name;
-  regionSelect.append(option);
-}
 
 let selected: CircuitId = 'mdl_kr_age';
 for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHOICES[CircuitId]]>) {
@@ -70,7 +63,7 @@ for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHO
 
 function showFields(): void {
   const spec = lookupChoice(selected);
-  for (const field of ['ageThreshold', 'targetRegion'] as const) {
+  for (const field of ['ageThreshold', 'regions'] as const) {
     el(`field-${field}`).hidden = !spec.fields.includes(field);
   }
 }
@@ -85,8 +78,8 @@ choices.addEventListener('change', (e) => {
 showFields();
 
 function formValues() {
-  const get = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement).value;
-  return { scope: get('scope'), ageThreshold: get('ageThreshold'), targetRegion: get('targetRegion') };
+  const get = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement).value;
+  return { scope: get('scope'), ageThreshold: get('ageThreshold'), regions: parseRegionLines(get('regions')) };
 }
 
 function showFormError(message: string): void {

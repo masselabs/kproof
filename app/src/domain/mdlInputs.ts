@@ -4,27 +4,29 @@
  *
  *   mdl_kr_ownership(scope, nullifier_value, disclose_flags, owner_commit, ci, name, birth_date, telno, sex)
  *   mdl_kr_age      (scope, nullifier_value, age_threshold, current_year, ci, birth_date)
- *   mdl_kr_region   (scope, nullifier_value, region_code, ci, address)
+ *   mdl_kr_region   (scope, nullifier_value, region_set, ci, address, level, with_dong, regions[16][32])
  *
  * Ported from proofport-app src/utils/mdlKr.ts (v4 layout), with ethers
  * replaced by @noble/hashes. Byte layouts and padding must match
  * mdl/kr-common/src/lib.nr exactly:
  *   nullifier   = keccak(keccak(ci[88]) || keccak(utf8(scope)))
  *   ci[88]      = the slot domain/ciSlot.ts builds (CI, or tagged name+birth+RRN)
- *   region_code = keccak(targetRegion zero-padded to 64 bytes)
+ *   region_set  = keccak of the requested areas' 16 sorted entries (SDK regionSetHash);
+ *                 the same 16 entries are the private `regions`
  *
  * KProof answers ownership requests anonymously (disclose_flags = 0,
  * owner_commit = 32 zero bytes); nothing about the holder is disclosed.
  */
 import {keccak_256} from '@noble/hashes/sha3';
 import {concatBytes, utf8Encode} from './bytes';
+import {regionSetBytes, regionSetHash} from '@kproof/sdk';
 import type {RequestInputs} from './request';
 
 export const CI_LEN = 88;
 export const NAME_MAX = 64;
 export const TELNO_MAX = 16;
 export const BIRTH_LEN = 8;
-export const REGION_MAX = 64;
+export const REGION_SET_MAX = 16;
 export const ADDRESS_MAX = 256;
 
 /** The stored card fields the circuits read. `ciSlot` is the 88-byte private `ci` input (domain/ciSlot.ts). */
@@ -98,14 +100,17 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs, cu
     }
     case 'mdl_kr_region': {
       if (card.address === undefined) throw new Error('the card has no address');
-      const regionCode = keccak_256(padZero('targetRegion', request.targetRegion, REGION_MAX));
       const address = padZero('address', card.address, ADDRESS_MAX);
+      const head = request.regions[0];
       return [
         ...dec(base.scope),
         ...dec(base.nullifier),
-        ...dec(regionCode),
+        ...dec(regionSetHash(request.regions)),
         ...dec(base.ci),
         ...dec(address),
+        String(head.area.split(' ').length),
+        head.dong === undefined ? '0' : '1',
+        ...dec(regionSetBytes(request.regions)),
       ];
     }
   }
@@ -115,5 +120,5 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs, cu
 export const FLAT_LENGTH = {
   mdl_kr_ownership: 32 + 32 + 1 + 32 + CI_LEN + NAME_MAX + BIRTH_LEN + TELNO_MAX + 1,
   mdl_kr_age: 32 + 32 + 1 + 1 + CI_LEN + BIRTH_LEN,
-  mdl_kr_region: 32 + 32 + 32 + CI_LEN + ADDRESS_MAX,
+  mdl_kr_region: 32 + 32 + 32 + CI_LEN + ADDRESS_MAX + 1 + 1 + REGION_SET_MAX * 32,
 } as const;

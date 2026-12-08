@@ -7,7 +7,7 @@ import {RelayError} from '@kproof/sdk';
 import {kv} from '../app/deps';
 import {handleIncomingUrl} from '../app/deepLinks';
 import {BUILD_ENV} from '../config/buildEnv';
-import {SI_DO, firstAddressToken, isSiDo, type SiDo} from '../domain/regions';
+import {SI_DO, addressPrefix, isSiDo, type SiDo} from '../domain/regions';
 import {AppError, toAppError} from '../errors';
 import {createInAppRequest, type InAppAsk} from '../services/inAppProof';
 import {initialCard, nextCard, readPrefs, writePrefs, type CardPrefs} from '../state/prefs';
@@ -36,7 +36,7 @@ export function ProofsScreen() {
   const [age, setAge] = useState<number>(19);
   const ownRegion = (() => {
     const address = vault?.cards.find((c) => c.fields.address !== undefined)?.fields.address;
-    const token = address === undefined ? undefined : firstAddressToken(address);
+    const token = address === undefined ? undefined : addressPrefix(address, 1);
     return isSiDo(token) ? token : null;
   })();
   const [region, setRegion] = useState<SiDo | null>(null);
@@ -161,7 +161,7 @@ export function ProofsScreen() {
                     if (circuit === 'mdl_kr_ownership') void startInApp({circuitId: circuit});
                     else if (circuit === 'mdl_kr_age') void startInApp({circuitId: circuit, ageThreshold: age});
                     else if (targetRegion === null) session.showError('E1005', 'pick a si/do first');
-                    else void startInApp({circuitId: circuit, targetRegion});
+                    else void startInApp({circuitId: circuit, regions: [{area: targetRegion}]});
                   }}
                 />
               )}

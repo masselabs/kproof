@@ -10,9 +10,8 @@
  *
  * Nothing here is a shortcut around the relay or the verifier.
  */
-import {NETWORKS, RelayClient, buildInputs, lookupNetwork, verifyAnswer, type Environment, type VerifyOutcome} from '@kproof/sdk';
+import {NETWORKS, RelayClient, buildInputs, lookupNetwork, verifyAnswer, type Environment, type RegionArea, type VerifyOutcome} from '@kproof/sdk';
 import type {CircuitId} from '../config/circuits';
-import type {SiDo} from '../domain/regions';
 
 /** The scope every in-app proof uses; the nullifier is the same for each of a person's in-app proofs. */
 export const IN_APP_SCOPE = 'kproof-app:in-app-proof';
@@ -21,7 +20,7 @@ export const IN_APP_DAPP_NAME = 'KProof 앱';
 export type InAppAsk =
   | {circuitId: 'mdl_kr_ownership'}
   | {circuitId: 'mdl_kr_age'; ageThreshold: number}
-  | {circuitId: 'mdl_kr_region'; targetRegion: SiDo};
+  | {circuitId: 'mdl_kr_region'; regions: RegionArea[]};
 
 export interface InAppRequest {
   requestId: string;
@@ -45,7 +44,7 @@ export async function createInAppRequest(deps: InAppDeps, ask: InAppAsk): Promis
   const inputs = buildInputs(ask.circuitId, {
     scope: IN_APP_SCOPE,
     ...(ask.circuitId === 'mdl_kr_age' && {ageThreshold: ask.ageThreshold}),
-    ...(ask.circuitId === 'mdl_kr_region' && {targetRegion: ask.targetRegion}),
+    ...(ask.circuitId === 'mdl_kr_region' && {regions: ask.regions}),
   });
   const created = await relayFor(deps).createRequest(ask.circuitId, inputs, IN_APP_DAPP_NAME);
   return {requestId: created.requestId, deepLink: created.deepLink, circuitId: ask.circuitId, inputs};

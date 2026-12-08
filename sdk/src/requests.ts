@@ -21,8 +21,17 @@ export const SI_DO = [
 ] as const;
 export type SiDo = typeof SI_DO[number];
 
-export type InputField = 'scope' | 'ageThreshold' | 'targetRegion';
-export type InputProblem = 'empty' | 'too_long' | 'control_characters' | 'not_an_integer' | 'out_of_range' | 'unknown_region';
+export type InputField = 'scope' | 'ageThreshold' | 'regions';
+export type InputProblem =
+  | 'empty'
+  | 'too_long'
+  | 'control_characters'
+  | 'not_an_integer'
+  | 'out_of_range'
+  | 'unknown_region'
+  | 'malformed'
+  | 'duplicate'
+  | 'mixed';
 
 export class InputError extends Error {
   constructor(readonly field: InputField, readonly problem: InputProblem, message: string) {
@@ -35,7 +44,7 @@ export class InputError extends Error {
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 /** Trimmed text: non-empty, at most 256 characters (code points), no control characters. */
-export function checkText(field: 'scope' | 'targetRegion', raw: unknown): string {
+export function checkText(field: 'scope' | 'regions', raw: unknown): string {
   if (typeof raw !== 'string') throw new InputError(field, 'empty', `${field} must be a string`);
   const value = raw.trim();
   if (value.length === 0) throw new InputError(field, 'empty', `${field} is empty`);
@@ -59,18 +68,86 @@ export function checkAge(raw: unknown): number {
   return age;
 }
 
-export function checkRegion(raw: unknown): SiDo {
-  const value = checkText('targetRegion', raw);
-  if (!(SI_DO as readonly string[]).includes(value)) {
-    throw new InputError('targetRegion', 'unknown_region', `targetRegion must be one of: ${SI_DO.join(', ')}`);
+/**
+ * One area of a region request. `area` is the address's leading words in
+ * road-name address order -- si/do, then si/gun/gu, administrative gu,
+ * eup/myeon -- one to four words joined by one space: "경기도",
+ * "경기도 성남시", "경기도 성남시 분당구". `dong` is a legal dong (법정동), read
+ * from the address's trailing "(dong, complex)" reference; it needs at least
+ * the si/gun/gu in `area`, because dong names repeat across them.
+ */
+export interface RegionArea {
+  area: string;
+  dong?: string;
+}
+
+/** Up to this many areas; the proof shows the address is in one of them, not which. */
+export const MAX_REGIONS = 16;
+export const MAX_REGION_WORDS = 4;
+/** Each area and dong, in UTF-8 bytes: the circuit's fixed buffers. */
+export const MAX_REGION_BYTES = 64;
+
+const utf8Length = (s: string) => new TextEncoder().encode(s).length;
+// A word may not hold what the circuit reads as structure: spaces separate
+// words, and the reference is parenthesised and comma-separated.
+const BAD_WORD = /[\s(),]/;
+
+function regionWords(raw: unknown, at: string): string[] {
+  const text = checkText('regions', raw);
+  const words = text.normalize('NFC').split(/[ \t]+/);
+  if (words.length > MAX_REGION_WORDS) throw new InputError('regions', 'out_of_range', `${at}: an area has 1 to ${MAX_REGION_WORDS} words, got ${words.length}`);
+  for (const w of words) {
+    if (BAD_WORD.test(w)) throw new InputError('regions', 'malformed', `${at}: '${w}' holds a space, a parenthesis or a comma`);
   }
-  return value as SiDo;
+  const first = words[0] ?? '';
+  if (!(SI_DO as readonly string[]).includes(first)) {
+    throw new InputError('regions', 'unknown_region', `${at}: the first word must be one of: ${SI_DO.join(', ')}`);
+  }
+  if (utf8Length(words.join(' ')) > MAX_REGION_BYTES) throw new InputError('regions', 'too_long', `${at}: the area is longer than ${MAX_REGION_BYTES} bytes`);
+  return words;
+}
+
+/**
+ * The areas a region request lists: 1 to 16, all with the same number of
+ * words, all with a dong or none, no two the same. Names are NFC-normalised
+ * and words joined by one space, the form the circuit compares.
+ */
+export function checkRegions(raw: unknown): RegionArea[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new InputError('regions', 'empty', 'regions must be a non-empty list');
+  if (raw.length > MAX_REGIONS) throw new InputError('regions', 'out_of_range', `regions lists at most ${MAX_REGIONS} areas, got ${raw.length}`);
+  const out: RegionArea[] = raw.map((item, i) => {
+    const at = `regions[${i}]`;
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new InputError('regions', 'malformed', `${at} must be an object`);
+    const keys = Object.keys(item);
+    for (const k of keys) {
+      if (k !== 'area' && k !== 'dong') throw new InputError('regions', 'malformed', `${at} has an unknown key '${k}'`);
+    }
+    const words = regionWords((item as Record<string, unknown>).area, at);
+    if (!Object.prototype.hasOwnProperty.call(item, 'dong')) return { area: words.join(' ') };
+    const dong = checkText('regions', (item as Record<string, unknown>).dong).normalize('NFC');
+    if (BAD_WORD.test(dong)) throw new InputError('regions', 'malformed', `${at}: the dong holds a space, a parenthesis or a comma`);
+    if (utf8Length(dong) > MAX_REGION_BYTES) throw new InputError('regions', 'too_long', `${at}: the dong is longer than ${MAX_REGION_BYTES} bytes`);
+    if (words.length < 2) throw new InputError('regions', 'malformed', `${at}: a dong needs its si/gun/gu in the area`);
+    return { area: words.join(' '), dong };
+  });
+  const head = out[0]!;
+  const level = head.area.split(' ').length;
+  const withDong = head.dong !== undefined;
+  const seen = new Set<string>();
+  out.forEach((r, i) => {
+    if (r.area.split(' ').length !== level) throw new InputError('regions', 'mixed', `regions[${i}] has a different number of words than regions[0]`);
+    if ((r.dong !== undefined) !== withDong) throw new InputError('regions', 'mixed', `regions[${i}]: every area names a dong, or none does`);
+    const key = `${r.area}\u0000${r.dong ?? ''}`;
+    if (seen.has(key)) throw new InputError('regions', 'duplicate', `regions[${i}] repeats an earlier area`);
+    seen.add(key);
+  });
+  return out;
 }
 
 export interface RequestValues {
   scope: unknown;
   ageThreshold?: unknown;
-  targetRegion?: unknown;
+  regions?: unknown;
 }
 
 /** The `inputs` object for a circuit, with exactly that circuit's fields. */
@@ -79,6 +156,6 @@ export function buildInputs(circuitId: CircuitId, values: RequestValues): Record
   const scope = checkText('scope', values.scope);
   if (id === 'mdl_kr_ownership') return { scope };
   if (id === 'mdl_kr_age') return { scope, ageThreshold: checkAge(values.ageThreshold) };
-  if (id === 'mdl_kr_region') return { scope, targetRegion: checkRegion(values.targetRegion) };
+  if (id === 'mdl_kr_region') return { scope, regions: checkRegions(values.regions) };
   throw new Error(`No input builder for circuit '${id}'`);
 }

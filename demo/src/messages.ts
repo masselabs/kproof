@@ -4,7 +4,7 @@
  * with no row is an error rather than a blank.
  */
 import type { Check, InputField, InputProblem, RelayErrorKind } from '@kproof/sdk';
-import { InputError, MAX_AGE, MAX_TEXT_LENGTH, MIN_AGE, RelayError } from '@kproof/sdk';
+import { InputError, MAX_AGE, MAX_REGIONS, MAX_REGION_WORDS, MAX_TEXT_LENGTH, MIN_AGE, RelayError } from '@kproof/sdk';
 
 /** Each field's name with the particle it takes, written out: the names are fixed, so no particle is guessed. */
 interface FieldWords {
@@ -16,16 +16,21 @@ interface FieldWords {
 const FIELD: Record<InputField, FieldWords> = {
   scope: { object: '서비스 범위(scope)를', topic: '서비스 범위(scope)는', at: '서비스 범위(scope)에' },
   ageThreshold: { object: '나이를', topic: '나이는', at: '나이에' },
-  targetRegion: { object: '지역을', topic: '지역은', at: '지역에' },
+  regions: { object: '지역을', topic: '지역은', at: '지역에' },
 };
 
-const PROBLEM: Record<InputProblem, (f: FieldWords) => string> = {
+const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string> = {
   empty: (f) => `${f.object} 입력하세요.`,
-  too_long: (f) => `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`,
-  control_characters: (f) => `${f.at} 줄바꿈이나 제어 문자를 넣을 수 없습니다.`,
+  too_long: (f, field) => (field === 'regions' ? '지역 이름과 동 이름은 각각 64바이트(한글 21자) 이하여야 합니다.' : `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`),
+  control_characters: (f) => `${f.at} 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.`,
   not_an_integer: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
-  out_of_range: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
-  unknown_region: () => '지역은 목록에 있는 시·도 중 하나여야 합니다.',
+  out_of_range: (_f, field) => (field === 'regions'
+    ? `지역은 최대 ${MAX_REGIONS}곳, 한 곳은 1~${MAX_REGION_WORDS}단어로 적으세요.`
+    : `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`),
+  unknown_region: () => '지역은 현재 시·도 이름(예: 경기도, 서울특별시, 전북특별자치도)으로 시작해야 합니다.',
+  malformed: () => '지역 이름에 괄호나 쉼표를 넣을 수 없고, 동은 시·군·구까지 적은 줄에만 붙일 수 있습니다.',
+  duplicate: () => '같은 지역이 두 번 적혀 있습니다.',
+  mixed: () => '모든 줄의 단어 수가 같아야 하고, 동은 모든 줄에 적거나 모두 빼야 합니다.',
 };
 
 const RELAY: Record<RelayErrorKind, (e: RelayError) => string> = {
@@ -48,7 +53,7 @@ export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {
 };
 
 export function describeError(err: unknown): string {
-  if (err instanceof InputError) return PROBLEM[err.problem](FIELD[err.field]);
+  if (err instanceof InputError) return PROBLEM[err.problem](FIELD[err.field], err.field);
   if (err instanceof RelayError) return RELAY[err.kind](err);
   return `요청을 만들지 못했습니다: ${err instanceof Error ? err.message : String(err)}`;
 }

@@ -64,12 +64,12 @@
   "facts": {
     "mdl_kr_ownership": "Identity",
     "mdl_kr_age": "Age",
-    "mdl_kr_region": "Province or city of residence"
+    "mdl_kr_region": "Area of residence"
   },
   "factDesc": {
     "mdl_kr_ownership": "That you hold a valid mobile ID",
     "mdl_kr_age": "That you meet the service's minimum age (by birth year). Your date of birth is not shared",
-    "mdl_kr_region": "That you live in a given province or city. Your address is not shared"
+    "mdl_kr_region": "That you live in a given area (province down to dong). Your address is not shared"
   },
   "proofs": {
     "title": "Proofs",
@@ -119,6 +119,7 @@
   "cannot": {
     "ageBelow": "By the birth year on this ID, you are not {{age}} or older.",
     "noAddress": "This ID has no address, so it can't prove where you live.",
+    "noDong": "This ID's address has no legal dong, so it can't prove the dong.",
     "regionDiffers": "The address on this ID is not in {{region}}.",
     "noNullifierSource": "Bring this ID in again to prove with it.",
     "importAgain": "Remove this ID and bring it in again to prove with it."
@@ -266,6 +267,7 @@
     "comdc_v1_5": {"name": "Mobile Disability Registration Card", "plain": "Disability Registration Card", "short": "Disability"},
     "coresidence_v1_5": {"name": "Mobile Residence Card", "plain": "Residence Card", "short": "Residence"}
   },
+  "regionsAny": "one of {{list}}",
   "regions": {
     "서울특별시": "Seoul",
     "부산광역시": "Busan",

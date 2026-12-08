@@ -22,7 +22,6 @@ global CI_LEN: u32      = 88;
 // global PRI_LEN: u32     = 44;
 global NAME_MAX: u32    = 64;
 global TELNO_MAX: u32   = 16;
-global REGION_MAX: u32  = 64;
 global BIRTH_LEN: u32   = 8;
 global ADDRESS_MAX: u32 = 256;
 
@@ -130,41 +129,173 @@ pub fn assert_age(birth: [u8; 8], current_year: u32, age_threshold: u32) {
     assert(age >= age_threshold, "Age below threshold");
 }
 
-// Extract the first whitespace-separated token from `address` as a zero-
-// padded 64-byte buffer.
-//   1. Skip leading whitespace / zero padding.
-//   2. Copy bytes into `extracted` until the next whitespace OR zero byte.
-//   3. Tokens longer than 64 bytes are silently truncated (the longest
-//      Korean wide-area si/do in UTF-8 is < 25 bytes).
-pub fn extract_region_token(address: [u8; 256]) -> [u8; 64] {
-    let mut extracted: [u8; 64] = [0u8; 64];
-    let mut started: bool = false;
+// ---------------------------------------------------------------------------
+// Region (mdl_kr_region). Korean road-name addresses are written in a fixed
+// order (Enforcement Decree of the Road Name Address Act, Article 6 (1)):
+// si/do, si/gun/gu, administrative gu / eup / myeon, road name, building
+// number, detail, then an optional reference in parentheses at the end:
+// "(legal dong)" or "(legal dong, apartment complex)". The administrative
+// levels are therefore the address's leading words, and the legal dong is
+// the first item of the trailing parenthesised group.
+// ---------------------------------------------------------------------------
+
+global REGION_LEVEL_MAX: u32 = 4;
+global REGION_SET_MAX: u32 = 16;
+
+fn is_space(ch: u8) -> bool {
+    (ch == 0x20) | (ch == 0x09)
+}
+
+// The first `level` (1..=4) whitespace-separated words of `address`, joined by
+// one space, zero-padded to 64 bytes. Runs of spaces or tabs count as one
+// separator and leading ones are skipped; the first zero byte ends the
+// address. Fails when the address has fewer than `level` words or the joined
+// words exceed 64 bytes (never truncated: a truncated prefix could match
+// another place).
+pub fn address_prefix(address: [u8; 256], level: u32) -> [u8; 64] {
+    assert((level >= 1) & (level <= REGION_LEVEL_MAX), "region level must be 1 to 4");
+    let mut out: [u8; 64] = [0u8; 64];
+    let mut out_len: u32 = 0;
+    let mut words: u32 = 0;
+    let mut in_word: bool = false;
     let mut ended: bool = false;
-    let mut out_idx: u32 = 0;
     for i in 0..256 {
         let ch = address[i];
-        let is_space = (ch == 0x20) | (ch == 0x09);
-        let is_zero = ch == 0;
+        if ch == 0 {
+            ended = true;
+        }
         if !ended {
-            if !started {
-                if !is_space & !is_zero {
-                    started = true;
-                    if out_idx < 64 {
-                        extracted[out_idx] = ch;
-                        out_idx = out_idx + 1;
+            if is_space(ch) {
+                in_word = false;
+            } else {
+                if !in_word {
+                    in_word = true;
+                    words = words + 1;
+                    if (words > 1) & (words <= level) {
+                        assert(out_len < 64, "region prefix is longer than 64 bytes");
+                        out[out_len] = 0x20;
+                        out_len = out_len + 1;
                     }
                 }
-            } else {
-                if is_space | is_zero {
-                    ended = true;
-                } else if out_idx < 64 {
-                    extracted[out_idx] = ch;
-                    out_idx = out_idx + 1;
+                if words <= level {
+                    assert(out_len < 64, "region prefix is longer than 64 bytes");
+                    out[out_len] = ch;
+                    out_len = out_len + 1;
                 }
             }
         }
     }
-    extracted
+    assert(words >= level, "address has fewer words than the region level");
+    out
+}
+
+// The first item of the parenthesised group that ends the address -- the
+// legal dong in "(legal dong)" or "(legal dong, complex)" -- trimmed of
+// surrounding spaces, zero-padded to 64 bytes. The group is the one whose ")"
+// is the last character that is not a space; its "(" is found by matching
+// depth, so a complex name holding parentheses does not move it. The item
+// ends at the first "," at the group's own depth or at its ")". Fails when the
+// address does not end with ")", the parentheses do not balance, the item is
+// empty, or it exceeds 64 bytes.
+pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
+    let mut len: u32 = 256;
+    let mut seen_zero: bool = false;
+    for i in 0..256 {
+        if !seen_zero & (address[i] == 0) {
+            seen_zero = true;
+            len = i;
+        }
+    }
+    let mut last: u32 = 0;
+    let mut has_last: bool = false;
+    for i in 0..256 {
+        if (i < len) & !is_space(address[i]) {
+            last = i;
+            has_last = true;
+        }
+    }
+    assert(has_last, "address is empty");
+    assert(address[last] == 0x29, "address does not end with a parenthesised reference");
+
+    let mut depth: u32 = 0;
+    let mut open: u32 = 0;
+    let mut found: bool = false;
+    for k in 0..256 {
+        let i = 255 - k;
+        if (i <= last) & !found {
+            let ch = address[i];
+            if ch == 0x29 {
+                depth = depth + 1;
+            } else if (ch == 0x28) & (depth > 0) {
+                depth = depth - 1;
+                if depth == 0 {
+                    found = true;
+                    open = i;
+                }
+            }
+        }
+    }
+    assert(found, "the trailing parentheses do not balance");
+
+    let mut out: [u8; 64] = [0u8; 64];
+    let mut out_len: u32 = 0;
+    let mut kept: u32 = 0;
+    let mut inner: u32 = 0;
+    let mut started: bool = false;
+    let mut done: bool = false;
+    for i in 0..256 {
+        if (i > open) & (i < last) & !done {
+            let ch = address[i];
+            if (ch == 0x2c) & (inner == 0) {
+                done = true;
+            } else {
+                if ch == 0x28 {
+                    inner = inner + 1;
+                } else if (ch == 0x29) & (inner > 0) {
+                    inner = inner - 1;
+                }
+                if started | !is_space(ch) {
+                    started = true;
+                    assert(out_len < 64, "reference item is longer than 64 bytes");
+                    out[out_len] = ch;
+                    out_len = out_len + 1;
+                    if !is_space(ch) {
+                        kept = out_len;
+                    }
+                }
+            }
+        }
+    }
+    assert(kept > 0, "the reference item is empty");
+    for j in 0..64 {
+        if j >= kept {
+            out[j] = 0;
+        }
+    }
+    out
+}
+
+// keccak256(prefix64 || dong64): one region entry. `dong` is all zero when
+// the entry names no dong.
+pub fn region_entry(prefix: [u8; 64], dong: [u8; 64]) -> [u8; 32] {
+    let mut pre: [u8; 128] = [0u8; 128];
+    for i in 0..64 {
+        pre[i] = prefix[i];
+        pre[64 + i] = dong[i];
+    }
+    keccak256(pre, 128)
+}
+
+// keccak256 of the 16 entries, in the order given (the SDK sorts them),
+// unused slots all zero.
+pub fn region_set_hash(entries: [[u8; 32]; 16]) -> [u8; 32] {
+    let mut flat: [u8; 512] = [0u8; 512];
+    for k in 0..16 {
+        for b in 0..32 {
+            flat[k * 32 + b] = entries[k][b];
+        }
+    }
+    keccak256(flat, 512)
 }
 
 // Selective disclosure commitment.

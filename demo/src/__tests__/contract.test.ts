@@ -14,7 +14,7 @@ describe('verifierContract', () => {
   });
 
   it('refuses an unknown environment and an unknown circuit by name', () => {
-    expect(() => verifierContract('production' as never, 'mdl_kr_age')).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => verifierContract('prod' as never, 'mdl_kr_age')).toThrow(/Unknown KProof environment 'prod'/);
     for (const id of ['coinbase_attestation', 'toString', '__proto__']) {
       expect(() => verifierContract('staging', id as never)).toThrow(/Unknown circuit/);
     }

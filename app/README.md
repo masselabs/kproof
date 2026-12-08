@@ -195,7 +195,7 @@ Deep link (`kproof://proof-request?data=<base64url JSON>`), parsed by
 | `inputs.scope` missing, not a string, empty, whitespace-only, 257 characters, control characters | refused, E1005 | `request.test.ts` "scope rules" |
 | Top-level `scope` present and different from `inputs.scope` | refused, E1005 | `request.test.ts` "a top-level scope must equal inputs.scope" |
 | `ageThreshold` 0, 1, 150, 151, 19.5, `"19"`, NaN, missing | 1 and 150 accepted; the rest refused, E1005 | `request.test.ts` "age threshold boundaries" |
-| `targetRegion` `전라북도` (retired), `강원도` (retired), padded with spaces, not in the 17 current names | refused, E1005; `전북특별자치도`, `강원특별자치도` accepted | `request.test.ts` "region must be one of the 17 current si/do names" |
+| `regions`: retired si/do names (`전라북도`, `강원도`), an unknown first word, 5 words, a dong on a one-word area, mixed word counts, duplicates, 17 areas, unknown keys | refused, E1005 (the SDK's `checkRegions`); 1 to 4 words with or without a dong accepted, spaces folded | `request.test.ts` "region: a list of areas under the SDK rules" |
 | Extra keys in `inputs` the circuit does not take | refused, E1005 | `request.test.ts` "unknown input keys are refused" |
 | `dappName` / `message` with control characters, over 100 / 500 characters | refused, E1005 | `request.test.ts` "display text rules" |
 | Korean, emoji and mixed-script `dappName`, `message`, `scope` | accepted unchanged | `request.test.ts` "keeps Korean and emoji text" |

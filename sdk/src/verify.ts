@@ -13,7 +13,7 @@
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { lookupCircuit, lookupNetwork, type CircuitId, type CircuitLayout, type Environment } from './circuits.js';
-import { checkAge, checkRegion, checkText } from './requests.js';
+import { MAX_REGIONS, checkAge, checkRegions, checkText, type RegionArea } from './requests.js';
 
 export interface VerifyRequest {
   circuitId: CircuitId;
@@ -67,13 +67,51 @@ export function scopeHash(scope: string): Uint8Array {
   return keccak_256(utf8(scope));
 }
 
-/** keccak256 of the si/do name zero-padded to 64 bytes: the `region_code` public input. */
-export function regionHash(region: string): Uint8Array {
-  const bytes = utf8(region);
-  if (bytes.length > REGION_BYTES) throw new Error(`region name is ${bytes.length} bytes, more than ${REGION_BYTES}`);
+function padRegion(text: string): Uint8Array {
+  const bytes = utf8(text);
+  if (bytes.length > REGION_BYTES) throw new Error(`'${text}' is ${bytes.length} bytes, more than ${REGION_BYTES}`);
   const padded = new Uint8Array(REGION_BYTES);
   padded.set(bytes);
-  return keccak_256(padded);
+  return padded;
+}
+
+/**
+ * One area's entry, as the circuit computes it from the address:
+ * keccak256(area zero-padded to 64 bytes || dong zero-padded to 64 bytes),
+ * the dong half all zero when the area names none.
+ */
+export function regionEntryHash(region: RegionArea): Uint8Array {
+  const pre = new Uint8Array(REGION_BYTES * 2);
+  pre.set(padRegion(region.area), 0);
+  if (region.dong !== undefined) pre.set(padRegion(region.dong), REGION_BYTES);
+  return keccak_256(pre);
+}
+
+/**
+ * The `region_set` public input: keccak256 of the areas' entries sorted
+ * ascending, padded with all-zero entries to 16. The app builds the same list
+ * from the same request, so the order is fixed by the entries, not by how the
+ * service listed them.
+ */
+export function regionSetHash(regions: readonly RegionArea[]): Uint8Array {
+  if (regions.length === 0 || regions.length > MAX_REGIONS) throw new Error(`1 to ${MAX_REGIONS} regions, got ${regions.length}`);
+  return keccak_256(regionSetBytes(regions));
+}
+
+/** The 16 entries the circuit hashes into `region_set` (and takes as its private list), 512 bytes. */
+export function regionSetBytes(regions: readonly RegionArea[]): Uint8Array {
+  const entries = regions.map(regionEntryHash).sort(compareBytes);
+  const flat = new Uint8Array(MAX_REGIONS * 32);
+  entries.forEach((e, i) => flat.set(e, i * 32));
+  return flat;
+}
+
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  for (let i = 0; i < a.length; i++) {
+    const d = a[i]! - b[i]!;
+    if (d !== 0) return d;
+  }
+  return 0;
 }
 
 /** The calendar year in Korea (UTC+9, no daylight saving) at `date`. */
@@ -179,11 +217,11 @@ function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, wo
     });
   }
   if (id === 'mdl_kr_region') {
-    const field = layout.extra.regionCode!;
+    const field = layout.extra.regionSet!;
     check(checks, 'region', () => {
-      const region = checkRegion(inputs.targetRegion);
-      if (!sameBytes(readBytes(words, field.offset, field.words), regionHash(region))) throw new Error(`the proof is not for ${region}`);
-      return region;
+      const regions = checkRegions(inputs.regions);
+      if (!sameBytes(readBytes(words, field.offset, field.words), regionSetHash(regions))) throw new Error('the proof is not for the requested areas');
+      return regions.map((r) => (r.dong === undefined ? r.area : `${r.area} ${r.dong}`)).join(' | ');
     });
   }
 }

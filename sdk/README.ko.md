@@ -32,7 +32,23 @@ relay.watch(requestId, async (status) => {
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
 | age_threshold | 요청과 다른 나이로 만든 증명 |
 | current_year | 올해(한국 시간)가 아닌 연도. 작년은 새해 첫날 하루만 허용 |
-| region | 다른 시·도로 만든 증명(이름을 64바이트로 0 채움한 keccak256) |
+| region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
+
+### 지역 요청
+
+`buildInputs('mdl_kr_region', { scope, regions })`는 지역 1~16곳을 받습니다. 증명은
+주소가 그중 한 곳에 있다는 것만 보여 주고, 어느 곳인지는 보여 주지 않습니다.
+
+```ts
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도' }] });                       // 시·도
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '서울특별시 강남구' }, { area: '경기도 성남시' }] });
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 성남시 분당구', dong: '정자동' }] });
+```
+
+지역은 도로명주소 순서대로 주소 앞부분의 단어입니다(시·도, 시·군·구, 행정구, 읍·면). 1~4단어이고
+첫 단어는 현재 시·도 이름입니다. `dong`은 주소 끝 `(동, 단지)` 참고항목에서 읽는 법정동이고,
+`area`에 시·군·구까지 있어야 합니다. 한 목록의 지역은 단어 수가 같고, 모두 동을 적거나 모두
+빼야 합니다. 이름은 NFC 정규화 뒤 바이트로 비교하며, 어긋나면 `regions` 필드의 `InputError`입니다.
 | on_chain | GIWA Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
 
 모르는 회로 id와 환경 이름은 이름을 밝혀 오류를 냅니다.

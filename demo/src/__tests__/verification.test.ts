@@ -144,7 +144,7 @@ describe('createVerifier', () => {
 
   it('refuses an unknown environment by name when it is created, before any answer arrives', () => {
     const { deps } = manual();
-    expect(() => createVerifier('production' as never, deps, () => undefined)).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => createVerifier('prod' as never, deps, () => undefined)).toThrow(/Unknown KProof environment 'prod'/);
   });
 
   it('refuses an unknown circuit by name instead of showing another circuit\'s contract', () => {

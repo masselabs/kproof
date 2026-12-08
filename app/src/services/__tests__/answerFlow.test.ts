@@ -198,7 +198,7 @@ describe('approveAndProve', () => {
       for (const inputs of [
         {circuitId: 'mdl_kr_ownership' as const, scope: 'd'},
         {circuitId: 'mdl_kr_age' as const, scope: 'd', ageThreshold: 19},
-        {circuitId: 'mdl_kr_region' as const, scope: 'd', targetRegion: '경기도'},
+        {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '경기도'}]},
       ]) {
         resetClaimsForTests();
         const {deps, posts} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, fields}])});

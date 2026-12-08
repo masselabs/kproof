@@ -175,18 +175,39 @@ describe('parseProofRequestUrl', () => {
     }
   });
 
-  test('region must be one of the 17 current si/do names', () => {
-    const region = (r: unknown) => base({circuitId: 'mdl_kr_region', inputs: {scope: 's', targetRegion: r}});
+  test('region: a list of areas under the SDK rules (first word a current si/do, 1 to 4 words, dong from 2 words, up to 16)', () => {
+    const region = (regions: unknown) => base({circuitId: 'mdl_kr_region', inputs: {scope: 's', regions}});
     for (const ok of ['전북특별자치도', '강원특별자치도', '서울특별시', '제주특별자치도']) {
-      expect(parse(region(ok)).inputs).toEqual({circuitId: 'mdl_kr_region', scope: 's', targetRegion: ok});
+      expect(parse(region([{area: ok}])).inputs).toEqual({circuitId: 'mdl_kr_region', scope: 's', regions: [{area: ok}]});
     }
-    for (const bad of ['전라북도', '강원도', ' 서울특별시', '서울특별시 ', '서울', '', 'Seoul', 1, null]) {
+    // Spaces are folded and names normalised, as the circuit compares them.
+    expect(parse(region([{area: ' 서울특별시  강남구 ', dong: '역삼동'}])).inputs).toEqual({
+      circuitId: 'mdl_kr_region',
+      scope: 's',
+      regions: [{area: '서울특별시 강남구', dong: '역삼동'}],
+    });
+    for (const bad of [
+      [{area: '전라북도'}],
+      [{area: '강원도'}],
+      [{area: '서울'}],
+      [{area: ''}],
+      [{area: 'Seoul'}],
+      [{area: 1}],
+      [{area: '경기도', dong: '정자동'}],
+      [{area: '경기도'}, {area: '경기도 성남시'}],
+      [{area: '경기도'}, {area: '경기도'}],
+      [{area: '경기도', extra: 1}],
+      Array.from({length: 17}, (_, i) => ({area: `서울특별시 구${i}`})),
+      [],
+      '경기도',
+      null,
+    ]) {
       expect(codeOf(() => parse(region(bad)))).toBe('E1005');
     }
   });
 
   test('unknown input keys are refused', () => {
-    expect(codeOf(() => parse(base({inputs: {scope: 's', ageThreshold: 19, targetRegion: '경기도'}})))).toBe('E1005');
+    expect(codeOf(() => parse(base({inputs: {scope: 's', ageThreshold: 19, regions: [{area: '경기도'}]}})))).toBe('E1005');
     expect(
       codeOf(() => parse(base({circuitId: 'mdl_kr_ownership', inputs: {scope: 's', ageThreshold: 19}}))),
     ).toBe('E1005');
