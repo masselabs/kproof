@@ -46,7 +46,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_region: {
     dir: 'mdl/kr-region',
-    vkSha256: 'cc1aa0dba26618852c460618f219fc818f52f21e65c522d8fa09a6f7d0cccefe',
+    vkSha256: '8a7a08e4d643d4b73b1794a856a97957b2ee73349618a8a3db8de5dce6f65e6f',
     publicInputs: 96,
     scope: 0,
     nullifier: 32,
@@ -91,7 +91,7 @@ export const NETWORKS = {
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
       mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
-      mdl_kr_region: '0x21d00ccdea20427ccd0b696d023da3cb426dfeff',
+      mdl_kr_region: '0x90d89a56433a91cfd81b888e38976320d2a4e39e',
     },
   },
   production: {
@@ -102,7 +102,7 @@ export const NETWORKS = {
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
       mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
-      mdl_kr_region: '0x21d00ccdea20427ccd0b696d023da3cb426dfeff',
+      mdl_kr_region: '0x90d89a56433a91cfd81b888e38976320d2a4e39e',
     },
   },
 } as const satisfies Record<string, Network>;
