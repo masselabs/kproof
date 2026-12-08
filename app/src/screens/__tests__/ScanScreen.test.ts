@@ -6,6 +6,7 @@
  */
 import React from 'react';
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
+import {currentEnv} from '../../config/buildEnv';
 
 type Scanner = {onCodeScanned: (codes: Array<{value?: string}>) => void};
 const mockScanners: Scanner[] = [];
@@ -49,7 +50,6 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('../../app/deepLinks', () => ({handleIncomingUrl: (url: string) => mockHandle(url)}));
 
-import {getEnv} from '../../config/env';
 import {encodeBase64Url, utf8Encode} from '../../domain/bytes';
 import {parseProofRequestUrl} from '../../domain/request';
 import i18n from '../../i18n';
@@ -62,7 +62,8 @@ const LINK = `kproof://proof-request?data=${encodeBase64Url(
       requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
       circuitId: 'mdl_kr_ownership',
       inputs: {scope: 'demo.koreanproof.com'},
-      callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
+      // The relay of whichever environment this build is set to (config/buildEnv.ts).
+      callbackUrl: `https://${currentEnv().relays[0]!.host}/api/v1/proof/callback`,
       createdAt: '2026-10-27T12:00:00.000Z',
     }),
   ),
@@ -131,7 +132,7 @@ describe('one code is one request', () => {
 
     // The request reaches the session; the scanner hands its place to it once.
     await act(async () => {
-      session.setPendingRequest(parseProofRequestUrl(LINK, getEnv('staging')));
+      session.setPendingRequest(parseProofRequestUrl(LINK, currentEnv()));
     });
     act(() => {
       for (let i = 0; i < 10; i++) scanner().onCodeScanned([{value: LINK}]);

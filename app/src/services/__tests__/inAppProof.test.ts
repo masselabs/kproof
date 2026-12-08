@@ -58,7 +58,7 @@ describe('createInAppRequest', () => {
   });
 
   test('an environment the SDK has no network for throws, naming it', async () => {
-    for (const env of ['development', 'production', '__proto__', '']) {
+    for (const env of ['development', 'prod', '__proto__', '']) {
       const {fetchImpl, calls} = fakeFetch(creating());
       await expect(createInAppRequest({environment: env, fetchImpl}, {circuitId: 'mdl_kr_ownership'})).rejects.toThrow(`'${env}'`);
       expect(calls).toHaveLength(0);

@@ -68,8 +68,10 @@ export function lookupCircuit(id: unknown): { id: CircuitId; layout: CircuitLayo
  * fixture proofs in `fixtures/` verify against them (circuits
  * `scripts/verify-onchain.sh`).
  *
- * There is no production row yet: asking for it throws instead of reusing the
- * staging contracts.
+ * Production uses its own relay and, for the open beta, the same GIWA Sepolia
+ * verifiers as staging (decided 2026-12-08: the mainnet chain is chosen at the
+ * full release, and this row changes then). An environment not listed here
+ * throws.
  */
 export interface Network {
   chainId: number;
@@ -86,6 +88,17 @@ export const NETWORKS = {
     name: 'GIWA Sepolia',
     rpcUrl: 'https://sepolia-rpc.giwa.io',
     relayUrl: 'https://stg-api.koreanproof.com',
+    verifiers: {
+      mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
+      mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
+      mdl_kr_region: '0x21d00ccdea20427ccd0b696d023da3cb426dfeff',
+    },
+  },
+  production: {
+    chainId: 91342,
+    name: 'GIWA Sepolia',
+    rpcUrl: 'https://sepolia-rpc.giwa.io',
+    relayUrl: 'https://api.koreanproof.com',
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
       mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',

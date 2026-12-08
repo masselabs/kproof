@@ -172,8 +172,20 @@ describe('verifyAnswer: refusals name the reason', () => {
 });
 
 describe('verifyAnswer: unknown keys throw by name', () => {
-  it.each(['production', 'prod', '', 'toString', '__proto__'])('environment %j', async (environment) => {
-    await expect(verifyAnswer(ageRequest, ageAnswer(), { environment: environment as never, fetchImpl: rpc(TRUE) })).rejects.toThrow(/Unknown KProof environment .* Known: staging\./);
+  it.each(['prod', 'Production', '', 'toString', '__proto__'])('environment %j', async (environment) => {
+    await expect(verifyAnswer(ageRequest, ageAnswer(), { environment: environment as never, fetchImpl: rpc(TRUE) })).rejects.toThrow(/Unknown KProof environment .* Known: staging, production\./);
+  });
+
+  it('production has its own relay and, for the open beta, the staging chain and verifiers', async () => {
+    expect(NETWORKS.production.relayUrl).toBe('https://api.koreanproof.com');
+    expect(NETWORKS.production.relayUrl).not.toBe(NETWORKS.staging.relayUrl);
+    expect({ ...NETWORKS.production, relayUrl: '' }).toEqual({ ...NETWORKS.staging, relayUrl: '' });
+    const fetchImpl = rpc(TRUE);
+    const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'production', now: NOW, fetchImpl });
+    expect(out.valid).toBe(true);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(NETWORKS.production.rpcUrl);
+    expect(JSON.parse(init.body).params[0].to).toBe(NETWORKS.production.verifiers.mdl_kr_age);
   });
 
   it.each(['coinbase_attestation', 'mdl_kr', 'toString', '__proto__'])('circuit %j', async (circuitId) => {
@@ -257,7 +269,7 @@ describe('checkAnswer: every check but the proof, with no network', () => {
   });
 
   it('throws on an unknown environment or circuit, by name', () => {
-    expect(() => checkAnswer(ageRequest, ageAnswer(), { environment: 'production' as never })).toThrow(/Unknown KProof environment 'production'/);
+    expect(() => checkAnswer(ageRequest, ageAnswer(), { environment: 'prod' as never })).toThrow(/Unknown KProof environment 'prod'/);
     expect(() => checkAnswer({ circuitId: 'coinbase_attestation' as never, inputs: {} }, ageAnswer(), { environment: 'staging' })).toThrow(/coinbase_attestation/);
   });
 });
