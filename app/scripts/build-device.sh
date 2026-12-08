@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build a Release KProof app for a physical iPhone and install it.
 #
-#   scripts/build-device.sh <device-udid> <staging>
+#   scripts/build-device.sh <device-udid> <staging|production>
 #
 # Prerequisites:
 #   - app/mopro_bindings built (../scripts/mopro_build.sh) and `npm install`,
@@ -23,12 +23,12 @@ set -euo pipefail
 UDID="${1:-}"
 APP_ENV_NAME="${2:-}"
 if [ -z "$UDID" ] || [ -z "$APP_ENV_NAME" ]; then
-  echo "Usage: $0 <device-udid> <staging>" >&2
+  echo "Usage: $0 <device-udid> <staging|production>" >&2
   exit 2
 fi
 case "$APP_ENV_NAME" in
-  staging) ;;
-  *) echo "Unknown environment '$APP_ENV_NAME'. Known: staging." >&2; exit 2 ;;
+  staging|production) ;;
+  *) echo "Unknown environment '$APP_ENV_NAME'. Known: staging, production." >&2; exit 2 ;;
 esac
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -72,7 +72,7 @@ case "$SIGNATURE" in
   *) echo "$APP is not signed by team $TEAM_ID:" >&2; echo "$SIGNATURE" >&2; exit 1 ;;
 esac
 [ -f "$APP/main.jsbundle" ] || { echo "$APP has no embedded main.jsbundle" >&2; exit 1; }
-(cd "$APP_DIR" && node scripts/stage-circuit-files.js verify "$APP/circuits") || { echo "$APP does not carry the pinned circuit files" >&2; exit 1; }
+(cd "$APP_DIR" && env -u NODE_OPTIONS node scripts/stage-circuit-files.js verify "$APP/circuits") || { echo "$APP does not carry the pinned circuit files" >&2; exit 1; }
 echo "Built $APP ($(du -sh "$APP" | cut -f1)), signed by $TEAM_ID"
 
 xcrun devicectl device install app --device "$UDID" "$APP" > "$LOG_DIR/install.log" 2>&1 || { cat "$LOG_DIR/install.log" >&2; exit 1; }

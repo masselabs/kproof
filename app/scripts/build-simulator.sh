@@ -69,7 +69,7 @@ APP="$DERIVED/Build/Products/Release-iphonesimulator/KProof.app"
 # Never trust the "BUILD SUCCEEDED" line alone: check the artifact.
 [ -x "$APP/KProof" ] || { echo "No app binary at $APP" >&2; exit 1; }
 [ -f "$APP/main.jsbundle" ] || { echo "$APP has no embedded main.jsbundle" >&2; exit 1; }
-(cd "$APP_DIR" && node scripts/stage-circuit-files.js verify "$APP/circuits") || { echo "$APP does not carry the pinned circuit files" >&2; exit 1; }
+(cd "$APP_DIR" && env -u NODE_OPTIONS node scripts/stage-circuit-files.js verify "$APP/circuits") || { echo "$APP does not carry the pinned circuit files" >&2; exit 1; }
 # A simulator build carries its entitlements in the binary's __TEXT,__entitlements
 # section, not in the (ad hoc) signature, so read them from there.
 ENTITLEMENTS="$(segedit "$APP/KProof" -extract __TEXT __entitlements /dev/stdout 2>&1 || true)"
