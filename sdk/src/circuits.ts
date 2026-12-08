@@ -38,7 +38,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_age: {
     dir: 'mdl/kr-age',
-    vkSha256: 'fdfef3d8adc6d03b509e397085f1cb7c9c76618da19395f635bfab8d7d8dd8a2',
+    vkSha256: '838056c396509a3232748ca5c51053f7f1a39553d768d8604e8a666d5e7805c1',
     publicInputs: 66,
     scope: 0,
     nullifier: 32,
@@ -90,7 +90,7 @@ export const NETWORKS = {
     relayUrl: 'https://stg-api.koreanproof.com',
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
-      mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
+      mdl_kr_age: '0x8e8f481d98149f13fb756cab69376814fa854180',
       mdl_kr_region: '0x90d89a56433a91cfd81b888e38976320d2a4e39e',
     },
   },
@@ -101,7 +101,7 @@ export const NETWORKS = {
     relayUrl: 'https://api.koreanproof.com',
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
-      mdl_kr_age: '0x23cb4e2a90cc09f483d2b370bdcf662238846472',
+      mdl_kr_age: '0x8e8f481d98149f13fb756cab69376814fa854180',
       mdl_kr_region: '0x90d89a56433a91cfd81b888e38976320d2a4e39e',
     },
   },

@@ -20,7 +20,7 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   ],
   nullifier: '0x' + '12'.repeat(32),
   issuerVerified: false,
-  network: { chainId: 91342, verifier: '0x23cb4e2a90cc09f483d2b370bdcf662238846472' },
+  network: { chainId: 91342, verifier: '0x8e8f481d98149f13fb756cab69376814fa854180' },
 });
 const CONTRACT = verifierContract('staging', 'mdl_kr_age');
 const checking = { state: 'checking' } as const;
