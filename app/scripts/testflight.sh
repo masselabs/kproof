@@ -1,7 +1,7 @@
 #!/bin/bash
 # Archive a Release KProof build and upload it to TestFlight.
 #
-#   scripts/testflight.sh <staging>
+#   scripts/testflight.sh <staging|production>
 #
 # Prerequisites:
 #   - the same as scripts/build-device.sh (mopro_bindings built, npm install in
@@ -22,12 +22,12 @@ set -euo pipefail
 
 APP_ENV_NAME="${1:-}"
 if [ -z "$APP_ENV_NAME" ]; then
-  echo "Usage: $0 <staging>" >&2
+  echo "Usage: $0 <staging|production>" >&2
   exit 2
 fi
 case "$APP_ENV_NAME" in
-  staging) ;;
-  *) echo "Unknown environment '$APP_ENV_NAME'. Known: staging." >&2; exit 2 ;;
+  staging|production) ;;
+  *) echo "Unknown environment '$APP_ENV_NAME'. Known: staging, production." >&2; exit 2 ;;
 esac
 for v in ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY; do
   [ -n "${!v:-}" ] || { echo "$v is not set" >&2; exit 1; }
