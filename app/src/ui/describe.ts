@@ -22,12 +22,12 @@ export function regionName(region: string): string {
 /**
  * The areas a region request lists, as one phrase: a lone si/do by its
  * display name, deeper areas by their Korean names (proper names, with the
- * dong after them), several as "one of ...".
+ * dong, complex and building after them), several as "one of ...".
  */
 export function regionsPhrase(regions: readonly RegionArea[]): string {
   const one = (r: RegionArea) => {
     const area = isSiDo(r.area) ? regionName(r.area) : r.area;
-    return r.dong === undefined ? area : `${area} ${r.dong}`;
+    return [area, r.dong, r.complex, r.building].filter((x): x is string => x !== undefined).join(' ');
   };
   if (regions.length === 0) throw new Error('a region request lists at least one area');
   if (regions.length === 1) return one(regions[0]);
@@ -82,6 +82,10 @@ export function cannotText(why: Infeasible, inputs: RequestInputs): string {
       return t('cannot.birthOutside', {range: birthRangePhrase(inputs, new Date())});
     case 'noDong':
       return t('cannot.noDong');
+    case 'noComplex':
+      return t('cannot.noComplex');
+    case 'noBuilding':
+      return t('cannot.noBuilding');
     case 'regionDiffers':
       if (inputs.circuitId !== 'mdl_kr_region') throw new Error(`'${why}' does not apply to ${inputs.circuitId}`);
       return t('cannot.regionDiffers', {region: regionsPhrase(inputs.regions)});

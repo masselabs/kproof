@@ -1,10 +1,12 @@
 #!/bin/bash
-# mdl_kr_region — acceptance tests (v5).
+# mdl_kr_region — acceptance tests (v6).
 #
 # Predicate under test: the address's first `level` words (1-4), with the
-# legal dong from its trailing "(dong, complex)" reference when the service
-# asks for one, hash to an entry of the service's list (up to 16), which the
-# public region_set commits. Always anonymous.
+# legal dong (first item of the trailing "(dong, complex)" reference), the
+# complex (its last item, spaces removed) and the building (first word of the
+# detail address) when the service asks for them, hash to an entry of the
+# service's list (up to 16), which the public region_set commits. Always
+# anonymous.
 #
 # The holder is gen.mjs DEMO_RESPONSE (made up), whose address is
 #   경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)
@@ -15,6 +17,7 @@
 #       inside the detail address, references that move or are missing.
 #   C — address normalisation and limits (spaces, tabs, 64-byte prefix).
 #   D — tamper paths: the prover's claims, the committed set, nullifier, scope.
+#   F — apartment complex and building.
 #   E — nullifier determinism regression guards.
 #
 # Fixtures + per-case logs are written to test-vectors/ (gitignored).
@@ -78,7 +81,7 @@ run_case() {
 TAB=$(printf '\t')
 
 echo ""
-echo "mdl_kr_region — acceptance tests (v5)"
+echo "mdl_kr_region — acceptance tests (v6)"
 echo ""
 
 ADDR="경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)"
@@ -151,6 +154,45 @@ run_case "D_corrupt_nullifier"   FAIL --regions "경기도" --corrupt-nullifier
 run_case "D_corrupt_address_deep_noop" PASS --regions "경기도" --corrupt-address
 run_case "D_corrupt_address_word" FAIL --regions "경기도" --corrupt-address-token
 run_case "D_corrupt_scope"       FAIL --regions "경기도" --corrupt-scope
+
+# ─────────────────────────────────────────────────────────────────────────
+# Group F — apartment complex and building.
+# ─────────────────────────────────────────────────────────────────────────
+EUP="경기도 가상군 가상읍 가상로 5, 101동 1001호 (가상아파트)"
+echo "  Group F — complex and building"
+run_case "F_complex_match"         PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트"
+# The address register may space a complex name the ID writes without spaces.
+run_case "F_complex_request_spaced" PASS --regions "경기도 성남시 분당구:가상동:가상마을 아파트"
+run_case "F_complex_address_spaced" PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을 아파트)"
+run_case "F_complex_wrong"         FAIL --regions "경기도 성남시 분당구:가상동:다른마을아파트"
+run_case "F_complex_wrong_dong"    FAIL --regions "경기도 성남시 분당구:역삼동:가상마을아파트"
+# In a dong area a complex needs its dong (a building outside any complex has "(dong)" alone).
+run_case "F_complex_without_dong_refused" FAIL --regions "경기도 성남시 분당구::가상마을아파트"
+run_case "F_complex_named_like_dong" FAIL --regions "경기도 성남시 분당구::가상동" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동)"
+run_case "F_complex_eupmyeon"      PASS --regions "경기도 가상군 가상읍::가상아파트" --address-override "$EUP"
+run_case "F_complex_eupmyeon_building" PASS --regions "경기도 가상군 가상읍::가상아파트:101동" --address-override "$EUP"
+run_case "F_complex_level1_refused" FAIL --regions "경기도::가상마을아파트"
+# A building that is not a complex has only the dong in its reference.
+run_case "F_complex_dong_only_ref" FAIL --regions "경기도 성남시 분당구:가상동:가상동" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동)"
+run_case "F_complex_no_reference"  FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호"
+run_case "F_complex_eupmyeon_no_reference" FAIL --regions "경기도 가상군 가상읍::가상아파트" --address-override "경기도 가상군 가상읍 가상로 5, 101동 1001호"
+run_case "F_complex_myeon"         PASS --regions "경기도 가상군 가상면::가상아파트" --address-override "경기도 가상군 가상면 가상로 5, 101동 1001호 (가상아파트)"
+run_case "F_complex_with_parens"   PASS --regions "경기도 성남시 분당구:가상동:가상마을(2단지)" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을(2단지))"
+# 22 Hangul = 66 bytes: the complex never gets truncated into a match.
+run_case "F_complex_65_refused"    FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가나다라마바사아자차카타파하가나다라마바사아)"
+run_case "F_building_match"        PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동"
+run_case "F_building_wrong"        FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:102동"
+run_case "F_building_unit_not_it"  FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:1001호"
+run_case "F_building_prefix_word"  FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:101"
+run_case "F_building_other_complex" FAIL --regions "경기도 성남시 분당구:가상동:다른마을아파트:101동"
+run_case "F_building_tabs"         PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동" --address-override "경기도 성남시 분당구 가상로 100,${TAB}101동${TAB}1001호 (가상동, 가상마을아파트)"
+# "101동1001호" with no space is one word: it fails closed rather than guess.
+run_case "F_building_glued_unit"   FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동" --address-override "경기도 성남시 분당구 가상로 100, 101동1001호 (가상동, 가상마을아파트)"
+run_case "F_building_no_detail"    FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동" --address-override "경기도 성남시 분당구 가상로 100 (가상동, 가상마을아파트)"
+run_case "F_building_without_complex_refused" FAIL --regions "경기도 성남시 분당구:가상동::101동"
+run_case "F_list_complex_one_of_two" PASS --regions "경기도 성남시 분당구:가상동:다른마을아파트:101동;경기도 성남시 분당구:가상동:가상마을아파트:101동"
+run_case "F_complex_flag_lie"      FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트" --with-complex 0
+run_case "F_building_flag_lie"     FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동" --with-building 0
 
 # ─────────────────────────────────────────────────────────────────────────
 # Group E — nullifier determinism regression guards (v4 addition).

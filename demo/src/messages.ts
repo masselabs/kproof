@@ -21,7 +21,7 @@ const FIELD: Record<InputField, FieldWords> = {
 
 const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string> = {
   empty: (f) => `${f.object} 입력하세요.`,
-  too_long: (f, field) => (field === 'regions' ? '지역 이름과 동 이름은 각각 64바이트(한글 21자) 이하여야 합니다.' : `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`),
+  too_long: (f, field) => (field === 'regions' ? '지역·동·단지 이름은 각각 64바이트(한글 21자), 아파트 동은 32바이트 이하여야 합니다.' : `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`),
   control_characters: (f) => `${f.at} 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.`,
   not_an_integer: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
   out_of_range: (_f, field) => (field === 'regions'
@@ -32,9 +32,9 @@ const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string
   unknown_region: () => '지역은 현재 시·도 이름(예: 경기도, 서울특별시, 전북특별자치도)으로 시작해야 합니다.',
   malformed: (_f, field) => (field === 'birthRange'
     ? '출생일은 1900년 이후의 실제 날짜를 YYYYMMDD로 적으세요(예: 19850301).'
-    : '지역 이름에 괄호나 쉼표를 넣을 수 없고, 동은 시·군·구까지 적은 줄에만 붙일 수 있습니다.'),
+    : '지역·동 이름에 괄호나 쉼표를 넣을 수 없습니다. 동과 단지는 시·군·구까지 적은 줄에만, 아파트 동은 단지를 적은 줄에만 붙일 수 있습니다.'),
   duplicate: () => '같은 지역이 두 번 적혀 있습니다.',
-  mixed: () => '모든 줄의 단어 수가 같아야 하고, 동은 모든 줄에 적거나 모두 빼야 합니다.',
+  mixed: () => '모든 줄의 단어 수가 같아야 하고, 동·단지·아파트 동은 모든 줄에 적거나 모두 빼야 합니다.',
 };
 
 const RELAY: Record<RelayErrorKind, (e: RelayError) => string> = {

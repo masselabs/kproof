@@ -42,8 +42,19 @@
         <label class="field" id="field-regions" hidden>
           <span>지역 (한 줄에 한 곳, 최대 16곳)</span>
           <textarea name="regions" rows="4" autocomplete="off" spellcheck="false">경기도</textarea>
-          <small>시·도부터 적습니다: 경기도 · 경기도 성남시 · 경기도 성남시 분당구. 동까지 보려면 / 뒤에 법정동: 경기도 성남시 / 정자동. 모든 줄의 단어 수가 같아야 합니다.</small>
+          <small>한 줄에 <code>지역 / 법정동 / 아파트 단지 / 아파트 동</code>, 뒤쪽은 생략할 수 있습니다. 예: 경기도 · 경기도 성남시 / 정자동 · 경기도 성남시 분당구 / 정자동 / 가상마을 아파트 / 101동 · 읍·면 단지는 동을 비웁니다: 경기도 가상군 가상읍 / / 가상아파트. 호수는 확인하지 않습니다. 모든 줄이 같은 항목을 적어야 합니다.</small>
         </label>
+
+        <div class="field region-search" id="region-search" hidden>
+          <span>주소로 찾아 추가</span>
+          <div class="depths" id="region-depths" role="radiogroup" aria-label="확인 범위"></div>
+          <div class="search-row">
+            <input id="region-q" type="search" placeholder="아파트 이름이나 도로명주소" autocomplete="off" maxlength="60" />
+            <button type="button" id="region-search-go">검색</button>
+          </div>
+          <p class="search-error" id="region-search-error" hidden></p>
+          <ul class="search-results" id="region-results"></ul>
+        </div>
 
         <label class="field">
           <span>서비스 범위(scope)</span>

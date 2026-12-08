@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InputError, MAX_REGIONS, MAX_TEXT_LENGTH, SI_DO, birthRangeForAge, birthRangeForYear, birthRangeForYearAge, buildInputs, checkBirthRange, checkRegions, checkText, koreanDate } from '../requests';
+import { InputError, MAX_REGIONS, compactComplex, regionLabel, MAX_TEXT_LENGTH, SI_DO, birthRangeForAge, birthRangeForYear, birthRangeForYearAge, buildInputs, checkBirthRange, checkRegions, checkText, koreanDate } from '../requests';
 import { lookupCircuit } from '../circuits';
 
 const problem = (fn: () => unknown) => {
@@ -141,12 +141,38 @@ describe('checkRegions', () => {
     ['a dong with a space', [{ area: '경기도 성남시', dong: '정자 동' }], 'regions:malformed'],
     ['a dong with a parenthesis', [{ area: '경기도 성남시', dong: '정자동)' }], 'regions:malformed'],
     ['a dong over 64 bytes', [{ area: '경기도 성남시', dong: '가'.repeat(22) }], 'regions:too_long'],
+    ['a complex on a one-word area', [{ area: '경기도', complex: '가상아파트' }], 'regions:malformed'],
+    ['a complex without its dong in a dong area', [{ area: '경기도 가상시', complex: '가상아파트' }], 'regions:malformed'],
+    ['a blank complex', [{ area: '경기도 가상시', dong: '가상동', complex: '  ' }], 'regions:empty'],
+    ['a complex with a comma', [{ area: '경기도 가상시', dong: '가상동', complex: '가상, 아파트' }], 'regions:malformed'],
+    ['a complex with an open parenthesis', [{ area: '경기도 가상시', dong: '가상동', complex: '가상마을(2단지' }], 'regions:malformed'],
+    ['a complex with a stray close parenthesis', [{ area: '경기도 가상시', dong: '가상동', complex: '가상)마을(' }], 'regions:malformed'],
+    ['a complex over 64 bytes without spaces', [{ area: '경기도 가상시', dong: '가상동', complex: '가 '.repeat(22) }], 'regions:too_long'],
+    ['a complex with a line break', [{ area: '경기도 가상시', dong: '가상동', complex: '가상\n아파트' }], 'regions:control_characters'],
+    ['a building without a complex', [{ area: '경기도 가상시', dong: '가상동', building: '101동' }], 'regions:malformed'],
+    ['a building with a space', [{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '910 동' }], 'regions:malformed'],
+    ['a building with a comma', [{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '101동,' }], 'regions:malformed'],
+    ['a building over 32 bytes', [{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '가'.repeat(11) }], 'regions:too_long'],
+    ['a blank building', [{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '' }], 'regions:empty'],
+    ['complex in only some', [{ area: '경기도 가상시', dong: '가상동', complex: '가상' }, { area: '경기도 성남시' }], 'regions:mixed'],
+    ['building in only some', [{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '1동' }, { area: '경기도 성남시', dong: '가상동', complex: '가상' }], 'regions:mixed'],
+    ['the same complex spaced differently', [{ area: '경기도 가상시', dong: '가상동', complex: '가상마을아파트' }, { area: '경기도 가상시', dong: '가상동', complex: '가상마을 아파트' }], 'regions:duplicate'],
     ['mixed word counts', [{ area: '경기도' }, { area: '서울특별시 강남구' }], 'regions:mixed'],
     ['dong in only some', [{ area: '경기도 성남시', dong: '정자동' }, { area: '서울특별시 강남구' }], 'regions:mixed'],
     ['a duplicate', [{ area: '경기도 성남시' }, { area: ' 경기도  성남시' }], 'regions:duplicate'],
     ['a duplicate in another normal form', [{ area: '경기도' }, { area: '경기도'.normalize('NFD') }], 'regions:duplicate'],
   ])('refuses %s', (_label, raw, expected) => {
     expect(problem(() => checkRegions(raw))).toBe(expected);
+  });
+
+  it('accepts a complex (with or without a dong) and a building in it', () => {
+    expect(checkRegions([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을  아파트', building: '101동' }]))
+      .toEqual([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을 아파트', building: '101동' }]);
+    expect(checkRegions([{ area: '경기도 가상군 가상읍', complex: '가상아파트' }])).toEqual([{ area: '경기도 가상군 가상읍', complex: '가상아파트' }]);
+    expect(checkRegions([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을(2단지)' }])).toEqual([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을(2단지)' }]);
+    // 64 bytes once spaces go: 21 Hangul + 1 ASCII.
+    expect(checkRegions([{ area: '경기도 가상시', dong: '가상동', complex: `${'가 '.repeat(21)}A` }])[0]!.complex).toBeDefined();
+    expect(checkRegions([{ area: '경기도 가상시', dong: '가상동', complex: '가상', building: '가'.repeat(10) + 'AB' }])[0]!.building).toHaveLength(12);
   });
 
   it('keeps wildcard and markup characters as plain text: they are names that match nothing', () => {
@@ -166,5 +192,16 @@ describe('buildInputs', () => {
   it.each(['coinbase_attestation', 'toString', '__proto__', ''])('refuses circuit %j by name', (id) => {
     expect(() => buildInputs(id as never, { scope: 's' })).toThrow(/Unknown circuit .* Known: mdl_kr_ownership, mdl_kr_age, mdl_kr_region\./);
     expect(() => lookupCircuit(id)).toThrow(/Unknown circuit/);
+  });
+});
+
+describe('compactComplex and regionLabel', () => {
+  it('drops every space and tab and normalises to NFC', () => {
+    expect(compactComplex(' 가상마을 \t아파트 ')).toBe('가상마을아파트');
+    expect(compactComplex('가상마을아파트'.normalize('NFD'))).toBe('가상마을아파트');
+  });
+  it('reads parts in address order', () => {
+    expect(regionLabel({ area: '경기도 가상시', dong: '가상동', complex: '가상마을아파트', building: '101동' })).toBe('경기도 가상시 가상동 가상마을아파트 101동');
+    expect(regionLabel({ area: '경기도' })).toBe('경기도');
   });
 });

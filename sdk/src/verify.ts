@@ -13,7 +13,7 @@
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { lookupCircuit, lookupNetwork, type CircuitId, type CircuitLayout, type Environment } from './circuits.js';
-import { MAX_REGIONS, OPEN_BIRTH_FROM, OPEN_BIRTH_TO, checkBirthRange, checkRegions, checkText, type RegionArea } from './requests.js';
+import { MAX_BUILDING_BYTES, MAX_REGIONS, OPEN_BIRTH_FROM, OPEN_BIRTH_TO, checkBirthRange, checkRegions, checkText, compactComplex, regionLabel, type RegionArea } from './requests.js';
 
 export interface VerifyRequest {
   circuitId: CircuitId;
@@ -56,6 +56,8 @@ const HEX_RE = /^0x(?:[0-9a-fA-F]{2})*$/;
 /** keccak256("verify(bytes,bytes32[])")[:4] — the same selector circuits/scripts/verify-onchain.sh uses. */
 const VERIFY_SELECTOR = 'ea50d0e4';
 const REGION_BYTES = 64;
+const BUILDING_BYTES = MAX_BUILDING_BYTES;
+const padRegion = (text: string) => padTo(text, REGION_BYTES);
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -65,23 +67,25 @@ export function scopeHash(scope: string): Uint8Array {
   return keccak_256(utf8(scope));
 }
 
-function padRegion(text: string): Uint8Array {
+function padTo(text: string, size: number): Uint8Array {
   const bytes = utf8(text);
-  if (bytes.length > REGION_BYTES) throw new Error(`'${text}' is ${bytes.length} bytes, more than ${REGION_BYTES}`);
-  const padded = new Uint8Array(REGION_BYTES);
+  if (bytes.length > size) throw new Error(`'${text}' is ${bytes.length} bytes, more than ${size}`);
+  const padded = new Uint8Array(size);
   padded.set(bytes);
   return padded;
 }
 
 /**
  * One area's entry, as the circuit computes it from the address:
- * keccak256(area zero-padded to 64 bytes || dong zero-padded to 64 bytes),
- * the dong half all zero when the area names none.
+ * keccak256(area64 || dong64 || complex64 || building32), each zero-padded,
+ * a part the area does not name all zero, the complex with its spaces removed.
  */
 export function regionEntryHash(region: RegionArea): Uint8Array {
-  const pre = new Uint8Array(REGION_BYTES * 2);
+  const pre = new Uint8Array(REGION_BYTES * 3 + BUILDING_BYTES);
   pre.set(padRegion(region.area), 0);
   if (region.dong !== undefined) pre.set(padRegion(region.dong), REGION_BYTES);
+  if (region.complex !== undefined) pre.set(padRegion(compactComplex(region.complex)), REGION_BYTES * 2);
+  if (region.building !== undefined) pre.set(padTo(region.building, BUILDING_BYTES), REGION_BYTES * 3);
   return keccak_256(pre);
 }
 
@@ -213,7 +217,7 @@ function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, wo
     check(checks, 'region', () => {
       const regions = checkRegions(inputs.regions);
       if (!sameBytes(readBytes(words, field.offset, field.words), regionSetHash(regions))) throw new Error('the proof is not for the requested areas');
-      return regions.map((r) => (r.dong === undefined ? r.area : `${r.area} ${r.dong}`)).join(' | ');
+      return regions.map(regionLabel).join(' | ');
     });
   }
 }

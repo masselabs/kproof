@@ -4,7 +4,7 @@ import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
 import {canProve, requestFeasibility, slotForRequestCheck} from '../predicates';
 import {identitySlot} from '../ciSlot';
-import {addressPrefix, referenceFirstItem} from '../regions';
+import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from '../regions';
 import {regionSetBytes, regionSetHash} from '@kproof/sdk';
 
 const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
@@ -30,8 +30,8 @@ describe('circuit inputs', () => {
     expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]})).toHaveLength(
       FLAT_LENGTH.mdl_kr_region,
     );
-    // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, regions 16 x 32
-    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 954});
+    // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, with_complex 1, with_building 1, regions 16 x 32
+    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 956});
   });
 
   test('nullifier = keccak(keccak(ci slot, 88 bytes) || keccak(scope))', () => {
@@ -67,13 +67,23 @@ describe('circuit inputs', () => {
     expect(region.slice(184, 440).length).toBe(256);
     expect(region[440]).toBe('1'); // level: one word
     expect(region[441]).toBe('0'); // no dong
-    expect(toBytes(region.slice(442))).toEqual(regionSetBytes(one));
+    expect(region[442]).toBe('0'); // no complex
+    expect(region[443]).toBe('0'); // no building
+    expect(toBytes(region.slice(444))).toEqual(regionSetBytes(one));
 
     const dongs = [{area: '서울특별시 강남구', dong: '역삼동'}, {area: '전북특별자치도 전주시', dong: '효자동'}];
     const withDong = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: dongs});
     expect(withDong[440]).toBe('2');
     expect(withDong[441]).toBe('1');
+    expect(withDong[442]).toBe('0');
     expect(toBytes(withDong.slice(64, 96))).toEqual(regionSetHash(dongs));
+
+    const units = [{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을 아파트', building: '101동'}];
+    const withUnit = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: units});
+    expect(withUnit.slice(440, 444)).toEqual(['3', '1', '1', '1']);
+    expect(toBytes(withUnit.slice(444))).toEqual(regionSetBytes(units));
+    const eup = [{area: '경기도 가상군 가상읍', complex: '가상아파트'}];
+    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: eup}).slice(440, 444)).toEqual(['3', '0', '1', '0']);
   });
 
   test('oversized fields and a missing address are refused', () => {
@@ -140,7 +150,7 @@ describe('feasibility before proving', () => {
   });
 
   test('region: the leading words of the address, and the legal dong, against the listed areas', () => {
-    const region = (regions: {area: string; dong?: string}[]) => ({circuitId: 'mdl_kr_region' as const, scope: 's', regions});
+    const region = (regions: {area: string; dong?: string; complex?: string; building?: string}[]) => ({circuitId: 'mdl_kr_region' as const, scope: 's', regions});
     const real = {...card, address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)'};
     expect(canProve(card, region([{area: '전북특별자치도'}])).ok).toBe(true);
     expect(canProve(card, region([{area: '경기도'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
@@ -150,6 +160,28 @@ describe('feasibility before proving', () => {
     expect(canProve(real, region([{area: '경기도 성남시', dong: '가상동'}])).ok).toBe(true);
     expect(canProve(real, region([{area: '경기도 성남시', dong: '101동'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
     expect(canProve(card, region([{area: '전북특별자치도 전주시', dong: '효자동'}]))).toMatchObject({ok: false, why: 'noDong'});
+    // Complex (compared without spaces) and building.
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을 아파트'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '다른마을아파트'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트', building: '101동'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트', building: '102동'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트', building: '1001호'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([
+      {area: '경기도 성남시 분당구', dong: '가상동', complex: '다른마을아파트', building: '101동'},
+      {area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트', building: '101동'},
+    ])).ok).toBe(true);
+    const noRef = {...card, address: '경기도 성남시 분당구 가상로 100, 101동 1001호'};
+    expect(canProve(noRef, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트'}]))).toMatchObject({ok: false, why: 'noDong'});
+    // Outside any complex the reference is the dong alone: it never stands in for a complex.
+    const dongOnly = {...card, address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동)'};
+    expect(canProve(dongOnly, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상동'}]))).toMatchObject({ok: false, why: 'noComplex'});
+    const eupNoRef = {...card, address: '경기도 가상군 가상읍 가상로 5, 101동 1001호'};
+    expect(canProve(eupNoRef, region([{area: '경기도 가상군 가상읍', complex: '가상아파트'}]))).toMatchObject({ok: false, why: 'noComplex'});
+    const noDetail = {...card, address: '경기도 성남시 분당구 가상로 100 (가상동, 가상마을아파트)'};
+    expect(canProve(noDetail, region([{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을아파트', building: '101동'}]))).toMatchObject({ok: false, why: 'noBuilding'});
+    const eupCard = {...card, address: '경기도 가상군 가상읍 가상로 5, 101동 1001호 (가상아파트)'};
+    expect(canProve(eupCard, region([{area: '경기도 가상군 가상읍', complex: '가상아파트', building: '101동'}])).ok).toBe(true);
     expect(canProve({...card, address: '전라북도 전주시'}, region([{area: '전북특별자치도'}])).ok).toBe(false);
     expect(canProve({...card, address: '경기도'}, region([{area: '경기도 성남시'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
     const noAddress = {...card, address: undefined};
@@ -183,6 +215,25 @@ describe('feasibility before proving', () => {
     expect(referenceFirstItem('경기도 성남시 분당구 가상로 100 (, 가상마을아파트)')).toBeNull();
     expect(referenceFirstItem('')).toBeNull();
     expect(referenceFirstItem(`경기도 성남시 (${'가'.repeat(22)})`)).toBeNull();
+
+    // Complex and building, the same cases as post-build.sh group F.
+    expect(referenceLastItemCompact(addr, false)).toBe('가상마을아파트');
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을 아파트)', false)).toBe('가상마을아파트');
+    expect(referenceLastItemCompact('경기도 가상군 가상읍 가상로 5, 101동 1001호 (가상아파트)', false)).toBe('가상아파트');
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100 (가상동, 가상마을(2단지))', false)).toBe('가상마을(2단지)');
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100 (가상동)', false)).toBe('가상동');
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100 (가상동)', true)).toBeNull();
+    expect(referenceLastItemCompact(addr, true)).toBe('가상마을아파트');
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100, 101동 1001호', false)).toBeNull();
+    expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100 (가상동, )', false)).toBeNull();
+    expect(referenceLastItemCompact(`경기도 성남시 (가상동, ${'가'.repeat(22)})`, false)).toBeNull();
+    expect(detailFirstWord(addr)).toBe('101동');
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100,\t101동\t1001호 (가상동, 가상마을아파트)')).toBe('101동');
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100, 101동1001호 (가상동, 가상마을아파트)')).toBe('101동1001호');
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100 (가상동, 가상마을아파트)')).toBeNull();
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100, 101동 1001호')).toBeNull();
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100,  (가상동, 가상마을아파트)')).toBeNull();
+    expect(detailFirstWord(`경기도 성남시 가상로 1, ${'가'.repeat(11)} (가상동, 가상마을아파트)`)).toBeNull();
   });
 
   test('ownership needs nothing more', () => {

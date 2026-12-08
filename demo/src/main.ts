@@ -2,7 +2,8 @@ import QRCode from 'qrcode';
 import './tokens.css';
 import './style.css';
 import { RelayClient, birthRangeForAge, birthRangeForYear, buildInputs, verifyAnswer, type BirthRange, type CircuitId } from '@kproof/sdk';
-import { parseRegionLines } from './regionLines';
+import { parseRegionLines, regionLine } from './regionLines';
+import { DEPTHS, DEPTH_LABELS, lookupDepth, regionAtDepth, searchAddresses, searchAvailable, type Depth, type SearchItem } from './addressSearch';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
 import { ENVIRONMENTS, loadConfig } from './config';
@@ -86,12 +87,106 @@ for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHO
   choices.append(label);
 }
 
+// Address search: offered when this page's server has it. A picked result
+// becomes a line of the region field at the chosen depth.
+let searchEnabled = false;
+let depth: Depth = 'complex';
+const regionsBox = form.elements.namedItem('regions') as HTMLTextAreaElement;
+const searchBox = el<HTMLDivElement>('region-search');
+const searchInput = el<HTMLInputElement>('region-q');
+const searchError = el<HTMLParagraphElement>('region-search-error');
+const searchResults = el<HTMLUListElement>('region-results');
+const depthBox = el<HTMLDivElement>('region-depths');
+for (const d of DEPTHS) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'radio';
+  input.name = 'depth';
+  input.value = d;
+  input.checked = d === depth;
+  label.append(input, document.createTextNode(` ${DEPTH_LABELS[d]}`));
+  depthBox.append(label);
+}
+depthBox.addEventListener('change', (e) => {
+  depth = lookupDepth((e.target as HTMLInputElement).value);
+  for (const item of Array.from(searchResults.querySelectorAll<HTMLSelectElement>('select'))) item.hidden = depth !== 'building';
+});
+
+function addRegionLine(item: SearchItem, building: string | undefined): void {
+  searchError.hidden = true;
+  try {
+    const line = regionLine(regionAtDepth(item, depth, building));
+    const current = regionsBox.value.trim();
+    regionsBox.value = current === '' || current === '경기도' ? line : `${regionsBox.value.replace(/\s+$/, '')}\n${line}`;
+  } catch (err) {
+    searchError.textContent = describeError(err);
+    searchError.hidden = false;
+  }
+}
+
+function renderResults(items: SearchItem[]): void {
+  searchResults.replaceChildren();
+  if (items.length === 0) {
+    const li = document.createElement('li');
+    li.textContent = '검색 결과가 없습니다.';
+    searchResults.append(li);
+    return;
+  }
+  for (const item of items) {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = item.roadAddress;
+    const select = document.createElement('select');
+    select.hidden = depth !== 'building';
+    for (const b of item.buildingList.split(',').map((s) => s.trim()).filter((s) => s.length > 0 && !/[\s(),/]/.test(s))) {
+      const option = document.createElement('option');
+      option.value = b;
+      option.textContent = b;
+      select.append(option);
+    }
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '추가';
+    add.addEventListener('click', () => addRegionLine(item, select.value || undefined));
+    li.append(text, select, add);
+    searchResults.append(li);
+  }
+}
+
+async function runSearch(): Promise<void> {
+  searchError.hidden = true;
+  const q = searchInput.value.trim();
+  if (q.length < 2) {
+    searchError.textContent = '두 글자 이상 입력하세요.';
+    searchError.hidden = false;
+    return;
+  }
+  try {
+    renderResults(await searchAddresses(config.apiUrl, q, (url) => fetch(url)));
+  } catch {
+    searchError.textContent = '주소를 검색하지 못했습니다. 잠시 뒤 다시 시도하세요.';
+    searchError.hidden = false;
+  }
+}
+el('region-search-go').addEventListener('click', () => void runSearch());
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void runSearch();
+  }
+});
+
 function showFields(): void {
   const spec = lookupChoice(selected);
   for (const field of ['birthRange', 'regions'] as const) {
     el(`field-${field}`).hidden = !spec.fields.includes(field);
   }
+  searchBox.hidden = !spec.fields.includes('regions') || !searchEnabled;
 }
+void searchAvailable(config.apiUrl, (url) => fetch(url)).then((on) => {
+  searchEnabled = on;
+  showFields();
+});
 choices.addEventListener('change', (e) => {
   const target = e.target as HTMLInputElement;
   if (target.name === 'circuit') {

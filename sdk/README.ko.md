@@ -32,6 +32,7 @@ relay.watch(requestId, async (status) => {
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
 | birth_range | 요청과 다른 생년월일 범위로 만든 증명 |
 | region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
+| on_chain | GIWA Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
 
 ### 나이 요청
 
@@ -59,13 +60,21 @@ checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' });  // 임의의 �
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도' }] });                       // 시·도
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '서울특별시 강남구' }, { area: '경기도 성남시' }] });
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 성남시 분당구', dong: '정자동' }] });
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 성남시 분당구', dong: '정자동', complex: '정자마을 아파트', building: '101동' }] });
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 양평군 양평읍', complex: '양평마을아파트' }] }); // 읍·면: 동 없음
 ```
 
 지역은 도로명주소 순서대로 주소 앞부분의 단어입니다(시·도, 시·군·구, 행정구, 읍·면). 1~4단어이고
 첫 단어는 현재 시·도 이름입니다. `dong`은 주소 끝 `(동, 단지)` 참고항목에서 읽는 법정동이고,
-`area`에 시·군·구까지 있어야 합니다. 한 목록의 지역은 단어 수가 같고, 모두 동을 적거나 모두
-빼야 합니다. 이름은 NFC 정규화 뒤 바이트로 비교하며, 어긋나면 `regions` 필드의 `InputError`입니다.
-| on_chain | GIWA Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
+`area`에 시·군·구까지 있어야 합니다. `complex`는 그 참고항목의 마지막 항목(공동주택 이름)이고
+공백을 지운 뒤 비교합니다. 동이 함께 있어야 하며, 읍·면으로 끝나는 지역만 동 없이 적습니다(읍·면
+주소의 괄호에는 단지 이름만 있습니다). `building`은 주소 상세의 첫 단어("101동")이고 단지가 함께
+있어야 합니다. 호수는 비교하지 않습니다. 한 목록의 지역은 단어 수가 같고 같은 항목을 적어야
+합니다. 이름은 NFC 정규화 뒤 바이트로 비교하며, 어긋나면 `regions` 필드의 `InputError`입니다.
+
+`complexFromAddress(found)`는 도로명주소 검색 결과 한 건(시·도, 시·군·구, 읍·면·동, 괄호 속
+참고항목, 동 목록)을 그 단지의 지역 항목과 고를 수 있는 동 목록으로 바꿉니다. 이름을 손으로
+적지 않고 주소 자료에서 가져오게 하는 용도입니다.
 
 모르는 회로 id와 환경 이름은 이름을 밝혀 오류를 냅니다.
 

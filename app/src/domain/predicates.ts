@@ -4,7 +4,8 @@
  * explained to the person instead of failing inside the prover.
  */
 import type {RequestInputs} from './request';
-import {addressPrefix, referenceFirstItem} from './regions';
+import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from './regions';
+import {compactComplex} from '@kproof/sdk';
 import type {CardSecrets} from './mdlInputs';
 import {identitySlot} from './ciSlot';
 import type {IdentityGate} from './identityStatement';
@@ -14,7 +15,7 @@ import {importedHere, type StoredCard} from '../services/importCard';
  * `why` is what the screen explains (in the person's language); `reason` is
  * the developer detail logged and sent to the relay, without personal data.
  */
-export type Infeasible = 'noNullifierSource' | 'importAgain' | 'birthOutside' | 'noAddress' | 'noDong' | 'regionDiffers';
+export type Infeasible = 'noNullifierSource' | 'importAgain' | 'birthOutside' | 'noAddress' | 'noDong' | 'noComplex' | 'noBuilding' | 'regionDiffers';
 export type Feasibility = {ok: true} | {ok: false; why: Infeasible; reason: string};
 
 
@@ -60,8 +61,9 @@ export function canProve(card: CardForCheck, request: RequestInputs): Feasibilit
         return {ok: false, why: 'noAddress', reason: 'card has no address'};
       }
       // Exactly what the circuit compares: the address's leading words (as
-      // many as the listed areas have) and, when the areas name a dong, the
-      // first item of the address's trailing reference.
+      // many as the listed areas have) and, when the areas name them, the
+      // trailing reference's first item (dong) and last item without spaces
+      // (complex), and the detail's first word (building).
       const head = request.regions[0];
       const level = head.area.split(' ').length;
       const prefix = addressPrefix(card.address, level);
@@ -71,7 +73,21 @@ export function canProve(card: CardForCheck, request: RequestInputs): Feasibilit
         if (item === null) return {ok: false, why: 'noDong', reason: 'card address has no legal dong reference'};
         dong = item;
       }
-      const inList = prefix !== null && request.regions.some((r) => r.area === prefix && r.dong === dong);
+      let complex: string | undefined;
+      if (head.complex !== undefined) {
+        const item = referenceLastItemCompact(card.address, head.dong !== undefined);
+        if (item === null) return {ok: false, why: 'noComplex', reason: 'card address has no complex in its reference'};
+        complex = item;
+      }
+      let building: string | undefined;
+      if (head.building !== undefined) {
+        const word = detailFirstWord(card.address);
+        if (word === null) return {ok: false, why: 'noBuilding', reason: 'card address has no detail before its reference'};
+        building = word;
+      }
+      const inList = prefix !== null && request.regions.some((r) =>
+        r.area === prefix && r.dong === dong && r.building === building
+        && (r.complex === undefined ? complex === undefined : compactComplex(r.complex) === complex));
       if (!inList) return {ok: false, why: 'regionDiffers', reason: 'card address is not in any requested area'};
       return {ok: true};
     }

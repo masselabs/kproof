@@ -4,7 +4,7 @@
  *
  *   mdl_kr_ownership(scope, nullifier_value, disclose_flags, owner_commit, ci, name, birth_date, telno, sex)
  *   mdl_kr_age      (scope, nullifier_value, birth_from, birth_to, ci, birth_date)
- *   mdl_kr_region   (scope, nullifier_value, region_set, ci, address, level, with_dong, regions[16][32])
+ *   mdl_kr_region   (scope, nullifier_value, region_set, ci, address, level, with_dong, with_complex, with_building, regions[16][32])
  *
  * Ported from proofport-app src/utils/mdlKr.ts (v4 layout), with ethers
  * replaced by @noble/hashes. Byte layouts and padding must match
@@ -107,6 +107,8 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs): s
         ...dec(address),
         String(head.area.split(' ').length),
         head.dong === undefined ? '0' : '1',
+        head.complex === undefined ? '0' : '1',
+        head.building === undefined ? '0' : '1',
         ...dec(regionSetBytes(request.regions)),
       ];
     }
@@ -117,5 +119,5 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs): s
 export const FLAT_LENGTH = {
   mdl_kr_ownership: 32 + 32 + 1 + 32 + CI_LEN + NAME_MAX + BIRTH_LEN + TELNO_MAX + 1,
   mdl_kr_age: 32 + 32 + 1 + 1 + CI_LEN + BIRTH_LEN,
-  mdl_kr_region: 32 + 32 + 32 + CI_LEN + ADDRESS_MAX + 1 + 1 + REGION_SET_MAX * 32,
+  mdl_kr_region: 32 + 32 + 32 + CI_LEN + ADDRESS_MAX + 1 + 1 + 1 + 1 + REGION_SET_MAX * 32,
 } as const;

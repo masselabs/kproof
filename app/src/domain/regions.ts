@@ -57,6 +57,22 @@ export function addressPrefix(address: string, level: number): string | null {
   return utf8Length(prefix) > MAX_BYTES ? null : prefix;
 }
 
+/** Indexes of the trailing reference's "(" and ")", as the circuit's `reference_group` finds them; null when there is none. */
+function referenceGroup(chars: string[]): {open: number; last: number} | null {
+  let last = chars.length - 1;
+  while (last >= 0 && isSpace(chars[last])) last--;
+  if (last < 0 || chars[last] !== ')') return null;
+  let depth = 0;
+  for (let i = last; i >= 0; i--) {
+    if (chars[i] === ')') depth++;
+    else if (chars[i] === '(' && depth > 0) {
+      depth--;
+      if (depth === 0) return {open: i, last};
+    }
+  }
+  return null;
+}
+
 /**
  * The first item of the parenthesised group that ends the address -- the
  * legal dong in "(dong)" or "(dong, complex)" -- as the circuit's
@@ -67,25 +83,11 @@ export function addressPrefix(address: string, level: number): string | null {
  */
 export function referenceFirstItem(address: string): string | null {
   const chars = Array.from(readable(address));
-  let last = chars.length - 1;
-  while (last >= 0 && isSpace(chars[last])) last--;
-  if (last < 0 || chars[last] !== ')') return null;
-  let depth = 0;
-  let open = -1;
-  for (let i = last; i >= 0; i--) {
-    if (chars[i] === ')') depth++;
-    else if (chars[i] === '(' && depth > 0) {
-      depth--;
-      if (depth === 0) {
-        open = i;
-        break;
-      }
-    }
-  }
-  if (open < 0) return null;
+  const group = referenceGroup(chars);
+  if (group === null) return null;
   let inner = 0;
   let item = '';
-  for (let i = open + 1; i < last; i++) {
+  for (let i = group.open + 1; i < group.last; i++) {
     const ch = chars[i];
     if (ch === ',' && inner === 0) break;
     if (ch === '(') inner++;
@@ -95,4 +97,58 @@ export function referenceFirstItem(address: string): string | null {
   const trimmed = item.replace(/^[ \t]+|[ \t]+$/g, '');
   if (trimmed.length === 0 || utf8Length(trimmed) > MAX_BYTES) return null;
   return trimmed;
+}
+
+/**
+ * The apartment complex -- the trailing reference's last item, after its last
+ * "," at the group's own depth (or the whole group) -- with every space and
+ * tab removed, as the circuit's `reference_last_item_compact` reads it. With
+ * `afterComma` (an entry that also names the dong) the reference must hold
+ * more than one item. Null when there is no reference, the item is empty or
+ * exceeds 64 bytes, or `afterComma` is set and there is no comma.
+ */
+export function referenceLastItemCompact(address: string, afterComma: boolean): string | null {
+  const chars = Array.from(readable(address));
+  const group = referenceGroup(chars);
+  if (group === null) return null;
+  let start = group.open + 1;
+  let hasComma = false;
+  let inner = 0;
+  for (let i = group.open + 1; i < group.last; i++) {
+    const ch = chars[i];
+    if (ch === '(') inner++;
+    else if (ch === ')' && inner > 0) inner--;
+    else if (ch === ',' && inner === 0) {
+      start = i + 1;
+      hasComma = true;
+    }
+  }
+  if (afterComma && !hasComma) return null;
+  const item = chars.slice(start, group.last).filter((ch) => !isSpace(ch)).join('');
+  if (item.length === 0 || utf8Length(item) > MAX_BYTES) return null;
+  return item;
+}
+
+/**
+ * The building -- the first word of the detail address, after the first ","
+ * before the trailing reference ("101동" in "..., 101동 1001호 (...)") -- as
+ * the circuit's `detail_first_word` reads it. Null when there is no reference
+ * or no detail, or the word exceeds 32 bytes.
+ */
+export function detailFirstWord(address: string): string | null {
+  const chars = Array.from(readable(address));
+  const group = referenceGroup(chars);
+  if (group === null) return null;
+  const comma = chars.slice(0, group.open).indexOf(',');
+  if (comma < 0) return null;
+  let word = '';
+  for (let i = comma + 1; i < group.open; i++) {
+    if (isSpace(chars[i])) {
+      if (word.length > 0) break;
+    } else {
+      word += chars[i];
+    }
+  }
+  if (word.length === 0 || utf8Length(word) > 32) return null;
+  return word;
 }

@@ -17,16 +17,22 @@
 //   --flags 0x0F                  ownership: disclose_flags
 //   --birth-from YYYYMMDD         age: earliest birth date (default 19850101; 0 = open)
 //   --birth-to YYYYMMDD           age: latest birth date (default 19851231; 99999999 = open)
-//   --regions "<area>[:<dong>];..."  region: the service's list, e.g.
-//                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동"
-//                                 or "경기도;서울특별시" (default "경기도")
+//   --regions "<area>[:<dong>[:<complex>[:<building>]]];..."  region: the
+//                                 service's list, e.g.
+//                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동",
+//                                 "경기도;서울특별시" (default "경기도"),
+//                                 "경기도 성남시 분당구:가상동:가상마을 아파트:101동",
+//                                 or "경기도 가상군 가상읍::가상아파트" (no dong).
+//                                 An empty part is a part the entry does not name.
 //   --region "경기도"             region: one area (same as --regions with one entry)
-//   --level N / --with-dong 0|1   region: override what the prover claims
+//   --level N / --with-dong 0|1 / --with-complex 0|1 / --with-building 0|1
+//                                 region: override what the prover claims
 //                                 (default: derived from the list) — negative tests
 //   --prover-regions "..."        region: a different list in the private input than
 //                                 the one committed publicly — negative tests
 //   --corrupt-set                 region: randomize the public region_set
 //   --address-override <STR>      replace demo address (test leading space / empty)
+//   --out-dir <DIR>               write Prover.toml there (default: the circuit's directory)
 //
 // Negative-test overrides (produce intentionally invalid Prover.toml):
 //   --corrupt-nullifier           randomize nullifier_value
@@ -93,6 +99,8 @@ const REGIONS_ARG = typeof args['regions'] === 'string' ? args['regions']
 const PROVER_REGIONS_ARG = typeof args['prover-regions'] === 'string' ? args['prover-regions'] : null;
 const LEVEL_OVERRIDE = typeof args['level'] === 'string' ? parseInt(args['level'], 10) : null;
 const WITH_DONG_OVERRIDE = typeof args['with-dong'] === 'string' ? args['with-dong'] === '1' : null;
+const WITH_COMPLEX_OVERRIDE = typeof args['with-complex'] === 'string' ? args['with-complex'] === '1' : null;
+const WITH_BUILDING_OVERRIDE = typeof args['with-building'] === 'string' ? args['with-building'] === '1' : null;
 const CORRUPT_SET = args['corrupt-set'] === true;
 const BIRTH_FROM  = parseInt(typeof args['birth-from'] === 'string' ? args['birth-from'] : '19850101', 10);
 const BIRTH_TO    = parseInt(typeof args['birth-to']   === 'string' ? args['birth-to']   : '19851231', 10);
@@ -181,13 +189,20 @@ const birth   = padZero(answer.birth, 8,  'utf8');
 const address = padZero(answer.address || '', 256, 'utf8');
 
 // Region entries, exactly as the SDK builds them:
-//   entry = keccak256(pad64(area) || pad64(dong or nothing)), sorted ascending,
-//   padded with zero entries to 16; region_set = keccak256 of the 16.
+//   entry = keccak256(pad64(area) || pad64(dong) || pad64(complex, spaces
+//   removed) || pad32(building)), a part not named all zero, sorted
+//   ascending, padded with zero entries to 16; region_set = keccak256 of the 16.
+const part = (v) => (v === undefined || v === '' ? null : v.normalize('NFC'));
 const parseRegions = (s) => s.split(';').filter((e) => e.length > 0).map((e) => {
-  const [area, dong] = e.split(':');
-  return { area: area.normalize('NFC'), dong: dong === undefined ? null : dong.normalize('NFC') };
+  const [area, dong, complex, building] = e.split(':');
+  return { area: area.normalize('NFC'), dong: part(dong), complex: part(complex), building: part(building) };
 });
-const entryHash = (r) => k256(Buffer.concat([padZero(r.area, 64), r.dong === null ? Buffer.alloc(64) : padZero(r.dong, 64)]));
+const entryHash = (r) => k256(Buffer.concat([
+  padZero(r.area, 64),
+  r.dong === null ? Buffer.alloc(64) : padZero(r.dong, 64),
+  r.complex === null ? Buffer.alloc(64) : padZero(r.complex.replace(/[ \t]/g, ''), 64),
+  r.building === null ? Buffer.alloc(32) : padZero(r.building, 32),
+]));
 const regionList = (list) => {
   if (list.length < 1 || list.length > 16) throw new Error(`1 to 16 regions, got ${list.length}`);
   const hashes = list.map(entryHash).sort(Buffer.compare);
@@ -199,6 +214,8 @@ const regionEntries = regionList(publicRegions);
 const proverEntries = PROVER_REGIONS_ARG === null ? regionEntries : regionList(parseRegions(PROVER_REGIONS_ARG));
 const regionLevel = LEVEL_OVERRIDE ?? publicRegions[0].area.split(' ').length;
 const regionWithDong = WITH_DONG_OVERRIDE ?? (publicRegions[0].dong !== null);
+const regionWithComplex = WITH_COMPLEX_OVERRIDE ?? (publicRegions[0].complex !== null);
+const regionWithBuilding = WITH_BUILDING_OVERRIDE ?? (publicRegions[0].building !== null);
 
 // "Expected" overrides only affect the off-circuit owner_commit hash.
 const expectedNameStr  = EXPECTED_NAME_OVERRIDE  ?? answer.name;
@@ -360,12 +377,16 @@ if (CIRCUIT === 'ownership') {
   lines.push(`address     = ${tomlArray(outAddress)}`);
   lines.push(`level       = ${regionLevel}`);
   lines.push(`with_dong   = ${regionWithDong}`);
+  lines.push(`with_complex = ${regionWithComplex}`);
+  lines.push(`with_building = ${regionWithBuilding}`);
   lines.push(`regions     = [${proverEntries.map(tomlArray).join(', ')}]`);
 }
 
 lines.push('');
 
-const outDir = join(MDL_DIR, `kr-${CIRCUIT}`);
+// --out-dir writes Prover.toml elsewhere: computing a value must never touch
+// the circuit's own Prover.toml while an acceptance run is using it.
+const outDir = typeof args['out-dir'] === 'string' ? args['out-dir'] : join(MDL_DIR, `kr-${CIRCUIT}`);
 if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 const outPath = join(outDir, 'Prover.toml');
 writeFileSync(outPath, lines.join('\n'));
@@ -386,5 +407,6 @@ if (CIRCUIT === 'ownership') {
   console.log('  birth range      =', BIRTH_FROM, '..', BIRTH_TO);
 } else if (CIRCUIT === 'region') {
   console.log('  region_set       = 0x' + region_set.toString('hex'));
-  console.log('  level            =', regionLevel, ' with_dong =', regionWithDong);
+  console.log('  level            =', regionLevel, ' with_dong =', regionWithDong,
+    ' with_complex =', regionWithComplex, ' with_building =', regionWithBuilding);
 }

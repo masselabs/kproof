@@ -224,10 +224,14 @@ describe('encoding helpers', () => {
   });
 
   it('region hashes match the circuit generator (circuits/mdl/scripts/gen.mjs, js-sha3)', () => {
-    // gen.mjs --regions "경기도" and the two-area list, 2026-12-08.
+    // gen.mjs --regions ... --out-dir <scratch>, 2026-12-08 (v6).
     const hex = (b: Uint8Array) => '0x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-    expect(hex(regionSetHash([{ area: '경기도' }]))).toBe('0x8f2c753a15538260adb65f80944cb5260afcc8a93f2f86ca9374f09d11ba8cd0');
-    expect(hex(regionSetHash([{ area: '서울특별시 강남구', dong: '역삼동' }, { area: '경기도 성남시 분당구', dong: '가상동' }]))).toBe('0x74262bcf14c8ce5730cb5226e93c701867fa8d0c8f4ecdcd14619b40faa03ef3');
+    // v6 entries: area64 || dong64 || complex64 (spaces removed) || building32.
+    expect(hex(regionSetHash([{ area: '경기도' }]))).toBe('0xce59d519fd9fa2e62e9bf815b9187486dfefea1d4d3b563b6bed27496c9f0c37');
+    expect(hex(regionSetHash([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을 아파트', building: '101동' }]))).toBe('0x08267afb4db2856214ba788bb4058321f8489325a6b01a89ec54e8ce517aad45');
+    expect(hex(regionSetHash([{ area: '경기도 가상시', dong: '가상동', complex: '가상마을아파트', building: '101동' }]))).toBe('0x08267afb4db2856214ba788bb4058321f8489325a6b01a89ec54e8ce517aad45');
+    expect(hex(regionSetHash([{ area: '경기도 가상군 다른읍', complex: '가상아파트' }, { area: '경기도 가상군 가상읍', complex: '가상아파트2' }]))).toBe('0xaf87eb250317c35e8fedd43c6898f11ad2b1e06ec21e2cef86563cb1753d9813');
+    expect(hex(regionSetHash([{ area: '경기도 성남시 분당구', complex: '가상마을아파트' }]))).toBe('0x11eaf31bed383a132f128b6c449904ab9f25e484451121de6fa3f6ecfc010928');
   });
 
   it('the set is sorted entries padded with zeros to 16; 0 or 17 areas and names over 64 bytes are refused', () => {

@@ -139,9 +139,11 @@ pub fn assert_birth_in_range(birth: [u8; 8], birth_from: u32, birth_to: u32) {
 // order (Enforcement Decree of the Road Name Address Act, Article 6 (1)):
 // si/do, si/gun/gu, administrative gu / eup / myeon, road name, building
 // number, detail, then an optional reference in parentheses at the end:
-// "(legal dong)" or "(legal dong, apartment complex)". The administrative
-// levels are therefore the address's leading words, and the legal dong is
-// the first item of the trailing parenthesised group.
+// "(legal dong)", "(legal dong, apartment complex)" or, in an eup/myeon,
+// "(apartment complex)". The administrative levels are therefore the
+// address's leading words, the legal dong is the first item of the trailing
+// parenthesised group, the complex its last item, and the building the first
+// word of the detail.
 // ---------------------------------------------------------------------------
 
 global REGION_LEVEL_MAX: u32 = 4;
@@ -194,15 +196,12 @@ pub fn address_prefix(address: [u8; 256], level: u32) -> [u8; 64] {
     out
 }
 
-// The first item of the parenthesised group that ends the address -- the
-// legal dong in "(legal dong)" or "(legal dong, complex)" -- trimmed of
-// surrounding spaces, zero-padded to 64 bytes. The group is the one whose ")"
-// is the last character that is not a space; its "(" is found by matching
-// depth, so a complex name holding parentheses does not move it. The item
-// ends at the first "," at the group's own depth or at its ")". Fails when the
-// address does not end with ")", the parentheses do not balance, the item is
-// empty, or it exceeds 64 bytes.
-pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
+// The trailing parenthesised reference: the group whose ")" is the last
+// character that is not a space, and whose "(" is found by matching depth, so
+// a complex name holding parentheses does not move it. Returns the indexes of
+// that "(" and ")". Fails when the address does not end with ")" or the
+// parentheses do not balance.
+fn reference_group(address: [u8; 256]) -> (u32, u32) {
     let mut len: u32 = 256;
     let mut seen_zero: bool = false;
     for i in 0..256 {
@@ -241,7 +240,15 @@ pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
         }
     }
     assert(found, "the trailing parentheses do not balance");
+    (open, last)
+}
 
+// The first item of the trailing reference -- the legal dong in
+// "(legal dong)" or "(legal dong, complex)" -- trimmed of surrounding spaces,
+// zero-padded to 64 bytes. The item ends at the first "," at the group's own
+// depth or at its ")". Fails when the item is empty or exceeds 64 bytes.
+pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
+    let (open, last) = reference_group(address);
     let mut out: [u8; 64] = [0u8; 64];
     let mut out_len: u32 = 0;
     let mut kept: u32 = 0;
@@ -280,15 +287,123 @@ pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
     out
 }
 
-// keccak256(prefix64 || dong64): one region entry. `dong` is all zero when
-// the entry names no dong.
-pub fn region_entry(prefix: [u8; 64], dong: [u8; 64]) -> [u8; 32] {
-    let mut pre: [u8; 128] = [0u8; 128];
+// The apartment complex: the last item of the trailing reference -- after its
+// last "," at the group's own depth, or the whole group when it has none, as
+// in an eup/myeon address "(complex)" -- with every space and tab removed,
+// zero-padded to 64 bytes. Spaces are dropped because the same complex is
+// written "가상마을아파트" on an ID and "가상마을 아파트" in the address
+// register. With `after_comma` the reference must hold more than one item --
+// "(dong, complex)" -- so a building outside any complex, whose reference is
+// the dong alone, never offers its dong as a complex. Fails when the item is
+// empty or exceeds 64 bytes, or `after_comma` is set and there is no comma.
+pub fn reference_last_item_compact(address: [u8; 256], after_comma: bool) -> [u8; 64] {
+    let (open, last) = reference_group(address);
+    let mut start: u32 = open + 1;
+    let mut has_comma: bool = false;
+    let mut inner: u32 = 0;
+    for i in 0..256 {
+        if (i > open) & (i < last) {
+            let ch = address[i];
+            if ch == 0x28 {
+                inner = inner + 1;
+            } else if (ch == 0x29) & (inner > 0) {
+                inner = inner - 1;
+            } else if (ch == 0x2c) & (inner == 0) {
+                start = i + 1;
+                has_comma = true;
+            }
+        }
+    }
+    assert(has_comma | !after_comma, "the reference names no complex beside its dong");
+    let mut out: [u8; 64] = [0u8; 64];
+    let mut out_len: u32 = 0;
+    for i in 0..256 {
+        if (i >= start) & (i < last) {
+            let ch = address[i];
+            if !is_space(ch) {
+                assert(out_len < 64, "complex name is longer than 64 bytes");
+                out[out_len] = ch;
+                out_len = out_len + 1;
+            }
+        }
+    }
+    assert(out_len > 0, "the complex name is empty");
+    out
+}
+
+// Whether the prefix's last word ends in "읍" (EC 9D 8D) or "면" (EB A9 B4):
+// an eup/myeon area, where the reference holds the complex alone.
+pub fn ends_with_eup_myeon(prefix: [u8; 64]) -> bool {
+    let mut len: u32 = 0;
+    for i in 0..64 {
+        if prefix[i] != 0 {
+            len = i + 1;
+        }
+    }
+    let mut eup = false;
+    let mut myeon = false;
+    if len >= 3 {
+        let a = prefix[len - 3];
+        let b = prefix[len - 2];
+        let c = prefix[len - 1];
+        eup = (a == 0xEC) & (b == 0x9D) & (c == 0x8D);
+        myeon = (a == 0xEB) & (b == 0xA9) & (c == 0xB4);
+    }
+    eup | myeon
+}
+
+// The building: the first word of the detail address, which follows the first
+// "," before the trailing reference -- "910동" in
+// "경기도 가상시 가상로 100, 101동 1001호 (가상동, 가상마을아파트)" -- ending at a
+// space, a tab or the reference's "(", zero-padded to 32 bytes. Fails when the
+// address has no detail before its reference, or the word exceeds 32 bytes.
+pub fn detail_first_word(address: [u8; 256]) -> [u8; 32] {
+    let (open, _last) = reference_group(address);
+    let mut comma: u32 = 0;
+    let mut has_comma: bool = false;
+    for i in 0..256 {
+        if (i < open) & !has_comma & (address[i] == 0x2c) {
+            comma = i;
+            has_comma = true;
+        }
+    }
+    assert(has_comma, "the address has no detail before its reference");
+    let mut out: [u8; 32] = [0u8; 32];
+    let mut out_len: u32 = 0;
+    let mut started: bool = false;
+    let mut done: bool = false;
+    for i in 0..256 {
+        if (i > comma) & (i < open) & !done {
+            let ch = address[i];
+            if is_space(ch) {
+                if started {
+                    done = true;
+                }
+            } else {
+                started = true;
+                assert(out_len < 32, "building is longer than 32 bytes");
+                out[out_len] = ch;
+                out_len = out_len + 1;
+            }
+        }
+    }
+    assert(out_len > 0, "the detail address is empty");
+    out
+}
+
+// keccak256(prefix64 || dong64 || complex64 || building32): one region entry.
+// A part the entry does not name is all zero.
+pub fn region_entry(prefix: [u8; 64], dong: [u8; 64], complex: [u8; 64], building: [u8; 32]) -> [u8; 32] {
+    let mut pre: [u8; 224] = [0u8; 224];
     for i in 0..64 {
         pre[i] = prefix[i];
         pre[64 + i] = dong[i];
+        pre[128 + i] = complex[i];
     }
-    keccak256(pre, 128)
+    for i in 0..32 {
+        pre[192 + i] = building[i];
+    }
+    keccak256(pre, 224)
 }
 
 // keccak256 of the 16 entries, in the order given (the SDK sorts them),

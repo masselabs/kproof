@@ -120,6 +120,8 @@
     "birthOutside": "The date of birth on this ID does not meet the requested condition ({{range}}).",
     "noAddress": "This ID has no address, so it can't prove where you live.",
     "noDong": "This ID's address has no legal dong, so it can't prove the dong.",
+    "noComplex": "This ID's address names no apartment complex, so it can't prove the complex.",
+    "noBuilding": "This ID's address has no building and unit, so it can't prove the building.",
     "regionDiffers": "The address on this ID is not in {{region}}.",
     "noNullifierSource": "Bring this ID in again to prove with it.",
     "importAgain": "Remove this ID and bring it in again to prove with it."

@@ -170,13 +170,39 @@ export function birthRangeForYearAge(ages: { minAge?: number; maxAge?: number },
 export interface RegionArea {
   area: string;
   dong?: string;
+  /**
+   * An apartment complex: the last item of the address's trailing reference
+   * ("가상마을아파트" in "(가상동, 가상마을아파트)"), compared with spaces
+   * removed, because the address register and the ID space the same name
+   * differently. Needs the si/gun/gu in `area`, and `dong` unless the area
+   * ends with an eup or myeon (whose reference holds the complex alone).
+   */
+  complex?: string;
+  /** A building of that complex ("101동"): the first word of the address's detail. Needs `complex`. */
+  building?: string;
 }
 
 /** Up to this many areas; the proof shows the address is in one of them, not which. */
 export const MAX_REGIONS = 16;
 export const MAX_REGION_WORDS = 4;
-/** Each area and dong, in UTF-8 bytes: the circuit's fixed buffers. */
+/** Each area, dong and complex (spaces removed), in UTF-8 bytes: the circuit's fixed buffers. */
 export const MAX_REGION_BYTES = 64;
+/** A building name, in UTF-8 bytes. */
+export const MAX_BUILDING_BYTES = 32;
+
+/** A complex name as the circuit compares it: NFC, every space and tab removed. */
+export function compactComplex(name: string): string {
+  return name.normalize('NFC').replace(/[ \t]/g, '');
+}
+
+function balancedParens(s: string): boolean {
+  let depth = 0;
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) return false;
+  }
+  return depth === 0;
+}
 
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 // A word may not hold what the circuit reads as structure: spaces separate
@@ -200,7 +226,7 @@ function regionWords(raw: unknown, at: string): string[] {
 
 /**
  * The areas a region request lists: 1 to 16, all with the same number of
- * words, all with a dong or none, no two the same. Names are NFC-normalised
+ * words, all naming the same parts (dong, complex, building), no two the same. Names are NFC-normalised
  * and words joined by one space, the form the circuit compares.
  */
 export function checkRegions(raw: unknown): RegionArea[] {
@@ -211,28 +237,62 @@ export function checkRegions(raw: unknown): RegionArea[] {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new InputError('regions', 'malformed', `${at} must be an object`);
     const keys = Object.keys(item);
     for (const k of keys) {
-      if (k !== 'area' && k !== 'dong') throw new InputError('regions', 'malformed', `${at} has an unknown key '${k}'`);
+      if (k !== 'area' && k !== 'dong' && k !== 'complex' && k !== 'building') throw new InputError('regions', 'malformed', `${at} has an unknown key '${k}'`);
     }
-    const words = regionWords((item as Record<string, unknown>).area, at);
-    if (!Object.prototype.hasOwnProperty.call(item, 'dong')) return { area: words.join(' ') };
-    const dong = checkText('regions', (item as Record<string, unknown>).dong).normalize('NFC');
-    if (BAD_WORD.test(dong)) throw new InputError('regions', 'malformed', `${at}: the dong holds a space, a parenthesis or a comma`);
-    if (utf8Length(dong) > MAX_REGION_BYTES) throw new InputError('regions', 'too_long', `${at}: the dong is longer than ${MAX_REGION_BYTES} bytes`);
-    if (words.length < 2) throw new InputError('regions', 'malformed', `${at}: a dong needs its si/gun/gu in the area`);
-    return { area: words.join(' '), dong };
+    const rec = item as Record<string, unknown>;
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(item, k);
+    const words = regionWords(rec.area, at);
+    const out: RegionArea = { area: words.join(' ') };
+    if (has('dong')) {
+      const dong = checkText('regions', rec.dong).normalize('NFC');
+      if (BAD_WORD.test(dong)) throw new InputError('regions', 'malformed', `${at}: the dong holds a space, a parenthesis or a comma`);
+      if (utf8Length(dong) > MAX_REGION_BYTES) throw new InputError('regions', 'too_long', `${at}: the dong is longer than ${MAX_REGION_BYTES} bytes`);
+      if (words.length < 2) throw new InputError('regions', 'malformed', `${at}: a dong needs its si/gun/gu in the area`);
+      out.dong = dong;
+    }
+    if (has('complex')) {
+      const complex = checkText('regions', rec.complex).normalize('NFC').replace(/[ \t]+/g, ' ');
+      // The circuit reads the complex as the reference's last comma-separated item.
+      if (/,/.test(complex) || !balancedParens(complex)) throw new InputError('regions', 'malformed', `${at}: the complex holds a comma or unbalanced parentheses`);
+      if (utf8Length(compactComplex(complex)) > MAX_REGION_BYTES) throw new InputError('regions', 'too_long', `${at}: the complex is longer than ${MAX_REGION_BYTES} bytes without spaces`);
+      if (words.length < 2) throw new InputError('regions', 'malformed', `${at}: a complex needs its si/gun/gu in the area`);
+      // In a dong area a building outside any complex has "(dong)" alone; without
+      // the dong, that dong could stand in for a complex of the same name.
+      if (out.dong === undefined && !/[읍면]$/.test(words[words.length - 1]!)) {
+        throw new InputError('regions', 'malformed', `${at}: a complex needs its dong, unless the area ends with an eup or myeon`);
+      }
+      out.complex = complex;
+    }
+    if (has('building')) {
+      const building = checkText('regions', rec.building).normalize('NFC');
+      if (BAD_WORD.test(building)) throw new InputError('regions', 'malformed', `${at}: the building holds a space, a parenthesis or a comma`);
+      if (utf8Length(building) > MAX_BUILDING_BYTES) throw new InputError('regions', 'too_long', `${at}: the building is longer than ${MAX_BUILDING_BYTES} bytes`);
+      if (out.complex === undefined) throw new InputError('regions', 'malformed', `${at}: a building needs its complex`);
+      out.building = building;
+    }
+    return out;
   });
   const head = out[0]!;
   const level = head.area.split(' ').length;
   const withDong = head.dong !== undefined;
+  const withComplex = head.complex !== undefined;
+  const withBuilding = head.building !== undefined;
   const seen = new Set<string>();
   out.forEach((r, i) => {
     if (r.area.split(' ').length !== level) throw new InputError('regions', 'mixed', `regions[${i}] has a different number of words than regions[0]`);
     if ((r.dong !== undefined) !== withDong) throw new InputError('regions', 'mixed', `regions[${i}]: every area names a dong, or none does`);
-    const key = `${r.area}\u0000${r.dong ?? ''}`;
+    if ((r.complex !== undefined) !== withComplex) throw new InputError('regions', 'mixed', `regions[${i}]: every area names a complex, or none does`);
+    if ((r.building !== undefined) !== withBuilding) throw new InputError('regions', 'mixed', `regions[${i}]: every area names a building, or none does`);
+    const key = [r.area, r.dong ?? '', r.complex === undefined ? '' : compactComplex(r.complex), r.building ?? ''].join('\u0000');
     if (seen.has(key)) throw new InputError('regions', 'duplicate', `regions[${i}] repeats an earlier area`);
     seen.add(key);
   });
   return out;
+}
+
+/** One area as a person reads it: its parts in address order, "경기도 가상시 가상동 가상마을아파트 101동". */
+export function regionLabel(r: RegionArea): string {
+  return [r.area, r.dong, r.complex, r.building].filter((x): x is string => x !== undefined).join(' ');
 }
 
 export interface RequestValues {

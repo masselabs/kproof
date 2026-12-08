@@ -32,6 +32,7 @@ Every check is returned, passed or not; `valid` is true only when all pass.
 | scope | a proof made for another scope (keccak256 of the UTF-8 scope) |
 | birth_range | a proof for another birth-date range than requested |
 | region | a proof for another list of areas (`regionSetHash`: the areas' entries sorted, padded to 16, keccak256) |
+| on_chain | anything but an explicit `true` from the circuit's verifier on GIWA Sepolia |
 
 ### Age requests
 
@@ -61,16 +62,26 @@ proof shows the holder's address is in one of them, not which.
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도' }] });                       // a si/do
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '서울특별시 강남구' }, { area: '경기도 성남시' }] });
 buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 성남시 분당구', dong: '정자동' }] });
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 성남시 분당구', dong: '정자동', complex: '정자마을 아파트', building: '101동' }] });
+buildInputs('mdl_kr_region', { scope, regions: [{ area: '경기도 양평군 양평읍', complex: '양평마을아파트' }] }); // eup/myeon: no dong
 ```
 
 An area is the address's leading words in road-name address order (si/do,
 si/gun/gu, administrative gu, eup/myeon): 1 to 4 words, the first a current
 si/do name. `dong` is a legal dong (법정동), read from the address's trailing
-`(dong, complex)` reference, and needs the si/gun/gu in `area`. Every area in a
-list has the same number of words, and all name a dong or none. Names are
+`(dong, complex)` reference, and needs the si/gun/gu in `area`. `complex` is
+that reference's last item, compared with spaces removed; it needs the dong,
+unless the area ends with an eup or myeon (there the reference holds the
+complex alone). `building` is the first word of the address's detail
+("101동") and needs the complex. The unit number is never compared. Every area
+in a list has the same number of words and names the same parts. Names are
 compared byte for byte after NFC normalisation; anything else is an
 `InputError` with field `regions`.
-| on_chain | anything but an explicit `true` from the circuit's verifier on GIWA Sepolia |
+
+`complexFromAddress(found)` turns one road-name address search result
+(si/do, si/gun/gu, eup/myeon/dong, the reference in parentheses, the building
+list) into the area for that complex and the buildings a service may narrow
+to, so names come from the address register rather than from typing.
 
 Unknown circuit ids and environments throw by name.
 
