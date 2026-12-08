@@ -2,7 +2,7 @@
   "files": {
     "mdl_kr_ownership.json": {
       "source": "mdl/kr-ownership/target/mdl_kr_ownership.json",
-      "sha256": "683fa81db032d4f90bfb50435e2625bf81a2ec639fd67183c7870393d83e3909"
+      "sha256": "97caae416417ae7e147e560f4af1451bd4ff046a2b539f742f12d1a78740ade5"
     },
     "mdl_kr_ownership.vk": {
       "source": "mdl/kr-ownership/target/vk/vk",
@@ -10,7 +10,7 @@
     },
     "mdl_kr_age.json": {
       "source": "mdl/kr-age/target/mdl_kr_age.json",
-      "sha256": "ff85d5c58bd8cef7c6003c995de4f0c2806aa9eac0c823395d8d095359a3a714"
+      "sha256": "b091678cf246de81e06a23309788d105326c5cd75cb3bdadd097ffe9dc5bcd50"
     },
     "mdl_kr_age.vk": {
       "source": "mdl/kr-age/target/vk/vk",
@@ -23,11 +23,11 @@
     },
     "mdl_kr_region.json": {
       "source": "mdl/kr-region/target/mdl_kr_region.json",
-      "sha256": "2bcc546692585d6fdeab0b95ff17af81d84cf1b2c53fd43fc8f4ef17f58a92f6"
+      "sha256": "dc0a60a60db6f77956591b54bfa92f58337b7bf4e7dca84ab13105e31391a13f"
     },
     "mdl_kr_region.vk": {
       "source": "mdl/kr-region/target/vk/vk",
-      "sha256": "8a7a08e4d643d4b73b1794a856a97957b2ee73349618a8a3db8de5dce6f65e6f"
+      "sha256": "db66161f8b41fa013421b95756220745341f5a395c68d74e5bb20ed01dd70b84"
     },
     "mdl_kr_region.srs": {
       "source": "mdl/kr-region/target/mdl_kr_region.srs",

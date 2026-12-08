@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CIRCUITS, NETWORKS, type CircuitId } from '../src/circuits';
-import { readBytes, verifyAnswer, verifyOnChain } from '../src/verify';
+import { readBytes, regionSetHash, verifyAnswer, verifyOnChain } from '../src/verify';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES: Record<CircuitId, string> = {
@@ -60,6 +60,13 @@ describe('real proofs on the deployed verifiers', () => {
     expect(BigInt(words[birthFrom!.offset]!)).toBe(19850101n);
     expect(BigInt(words[birthTo!.offset]!)).toBe(19851231n);
     expect(Array.from(readBytes(words, 0, 4))).toEqual([95, 31, 242, 61]); // Prover.toml scope[0..4]
+  });
+
+  it('the region fixture proves a building in a complex, the areas the SDK hashes', () => {
+    const { words } = load('mdl_kr_region');
+    const { regionSet } = CIRCUITS.mdl_kr_region.extra;
+    const area = { area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을 아파트', building: '101동' };
+    expect(Array.from(readBytes(words, regionSet!.offset, regionSet!.words))).toEqual(Array.from(regionSetHash([area])));
   });
 
   it('verifyAnswer runs the whole path on a real proof; only the scope it cannot know fails', async () => {
