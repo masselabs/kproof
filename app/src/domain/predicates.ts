@@ -6,6 +6,8 @@
 import type {RequestInputs} from './request';
 import {firstAddressToken} from './regions';
 import type {CardSecrets} from './mdlInputs';
+import {identitySlot} from './ciSlot';
+import type {IdentityGate} from './identityStatement';
 
 /**
  * `why` is what the screen explains (in the person's language); `reason` is
@@ -20,8 +22,28 @@ export function birthYear(birth: string): number {
   return Number(birth.slice(0, 4));
 }
 
-/** What the feasibility check reads. `ciSlot` is absent when the card cannot fill the slot (domain/ciSlot.ts). */
-export type CardForCheck = Omit<CardSecrets, 'ciSlot'> & {ciSlot?: Uint8Array};
+/**
+ * What the feasibility check reads. `ciSlot` is absent when nothing can fill
+ * the slot (domain/ciSlot.ts); `'identity'` means the phone identity
+ * verification will fill it, which the prove button runs (or refuses, E7005)
+ * before any proof.
+ */
+export type CardForCheck = Omit<CardSecrets, 'ciSlot'> & {ciSlot?: Uint8Array | 'identity'};
+
+/**
+ * The ci slot a request is checked with. Proving always passes the identity
+ * gate first (services/answerFlow.ts), and the slot is then the verification's
+ * material, never the card's own fields. So the check uses that material when
+ * a valid verification of this card's holder exists, and otherwise defers to
+ * the verification the button starts. Checking the card's own fields here
+ * disabled the button for every real card (no registration number, no CI) in
+ * production, where name + birth is not accepted, before the verification
+ * could be reached (found on the production test, 2026-12-08).
+ */
+export function slotForRequestCheck(gate: IdentityGate): Uint8Array | 'identity' {
+  if (gate.kind === 'ok') return identitySlot(gate.material);
+  return 'identity';
+}
 
 export function canProve(card: CardForCheck, request: RequestInputs, currentYear: number): Feasibility {
   // Every circuit derives its one-per-person value from the ci slot; a card without one cannot answer any request.

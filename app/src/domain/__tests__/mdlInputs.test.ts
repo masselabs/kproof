@@ -2,7 +2,8 @@ import type {RequestInputs} from '../request';
 import {keccak_256} from '@noble/hashes/sha3';
 import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
-import {canProve, birthYear} from '../predicates';
+import {canProve, birthYear, slotForRequestCheck} from '../predicates';
+import {identitySlot} from '../ciSlot';
 import {firstAddressToken} from '../regions';
 
 const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
@@ -71,6 +72,33 @@ describe('circuit inputs', () => {
 });
 
 describe('feasibility before proving', () => {
+  // A real card in production: no registration number, no CI, and name + birth is not accepted.
+  const realCard = {name: '홍길동', birth: '20070315', address: '경기도 성남시'};
+  const ownership = {circuitId: 'mdl_kr_ownership' as const, scope: 's'};
+
+  test('without a valid identity verification the check defers to it, so the button reaches the verification', () => {
+    for (const gate of [{kind: 'needed', status: 'none'}, {kind: 'needed', status: 'expired'}, {kind: 'mismatch'}] as const) {
+      expect(slotForRequestCheck(gate)).toBe('identity');
+      expect(canProve({...realCard, ciSlot: slotForRequestCheck(gate)}, ownership, 2026).ok).toBe(true);
+    }
+  });
+
+  test('with a valid verification the check uses its material', () => {
+    const material = 'ab'.repeat(32);
+    expect(slotForRequestCheck({kind: 'ok', material, expiresAtMs: 1})).toEqual(identitySlot(material));
+  });
+
+  test('deferring to the verification still checks what the card itself decides (age)', () => {
+    const age = (n: number) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ageThreshold: n});
+    const card2 = {...realCard, ciSlot: 'identity' as const};
+    expect(canProve(card2, age(19), 2026).ok).toBe(true);
+    expect(canProve(card2, age(20), 2026)).toMatchObject({ok: false, why: 'ageBelow'});
+  });
+
+  test('nothing to fill the slot is still refused', () => {
+    expect(canProve(realCard, ownership, 2026)).toMatchObject({ok: false, why: 'noNullifierSource'});
+  });
+
   test('age uses the birth year, as assert_age does', () => {
     expect(birthYear('20070315')).toBe(2007);
     const age = (n: number) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ageThreshold: n});

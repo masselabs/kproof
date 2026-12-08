@@ -6,8 +6,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {answerFlowDeps, kv} from '../app/deps';
-import {canProve} from '../domain/predicates';
-import {ciSlotForCheck, identitySlot} from '../domain/ciSlot';
+import {canProve, slotForRequestCheck} from '../domain/predicates';
 import {identityGate} from '../domain/identityStatement';
 import {decline} from '../services/answerFlow';
 import {outcomeErrorCode} from '../services/relayAnswer';
@@ -59,11 +58,11 @@ export function RequestScreen() {
   const remainingMs = Date.parse(request.createdAt) + RELAY_DEADLINE_MS - now;
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
-  // With a valid phone identity verification of this card's holder, its material fills the ci slot (domain/ciSlot.ts ciSlotForProof).
+  // The proof's ci slot is always the identity verification's material (domain/predicates.ts slotForRequestCheck).
   const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now);
   const feasibility = stored === undefined ? null : canProve(
     {
-      ciSlot: gate?.kind === 'ok' ? identitySlot(gate.material) : ciSlotForCheck(answerFlowDeps.ciSlotPrecedence, stored.fields),
+      ciSlot: slotForRequestCheck(gate!),
       name: stored.fields.name,
       birth: stored.fields.birth,
       address: stored.fields.address,
