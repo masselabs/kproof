@@ -6,11 +6,11 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import {BUILD_ENV} from '../config/buildEnv';
 import {CIRCUIT_SET_FINGERPRINT} from '../config/circuits';
-import {kv} from '../app/deps';
+import {answerFlowDeps, kv} from '../app/deps';
 import {toAppError} from '../errors';
 import {clearHistory} from '../services/history';
 import {keychain} from '../services/keychainAdapter';
-import {EMPTY_VAULT, writeVault} from '../services/vault';
+import {EMPTY_VAULT, withoutIdentity, writeVault} from '../services/vault';
 import {session, useSession} from '../state/session';
 import type {RootStackParamList} from '../navigation/types';
 import {ConfirmSheet, Icon, Txt} from '../ui/components';
@@ -89,8 +89,9 @@ export function SettingsScreen() {
   const nav = useNavigation<Nav>();
   const security = useSession((s) => s.security);
   const identity = useSession((s) => s.vault?.identity);
-  const status = identityStatus(identity, Date.now());
+  const status = identityStatus(identity, Date.now(), answerFlowDeps.identityOrigin);
   const [confirm, setConfirm] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
   const kind =
     security?.kind === 'passcode' ? t('settings.passcode') : biometryLabel(security?.kind === 'biometry' ? security.biometry : '');
 
@@ -109,6 +110,26 @@ export function SettingsScreen() {
       session.showError(e.code, e.detail);
     } finally {
       wiping.current = false;
+    }
+  };
+
+  // Removes the phone identity verification and keeps every card. The vault
+  // written is the one the person unlocked, so no card is lost to a stale copy.
+  const forgetting = useRef(false);
+  const forgetIdentity = async () => {
+    setConfirmForget(false);
+    if (forgetting.current) return;
+    forgetting.current = true;
+    try {
+      const current = await session.whenUnlocked();
+      const next = withoutIdentity(current);
+      await writeVault(keychain, next);
+      session.setVault(next);
+    } catch (err) {
+      const e = toAppError(err, 'E5001');
+      session.showError(e.code, e.detail);
+    } finally {
+      forgetting.current = false;
     }
   };
 
@@ -146,8 +167,11 @@ export function SettingsScreen() {
             chevron
             onPress={() => nav.navigate('IdentityVerification')}
             testID="settings-identity"
-            last
+            last={identity === undefined}
           />
+          {identity !== undefined ? (
+            <Row title={t('settings.identityForget')} danger onPress={() => setConfirmForget(true)} testID="settings-identity-forget" last />
+          ) : null}
         </View>
 
         <Txt weight="bold" size={13} color={colors.muted}>
@@ -180,6 +204,16 @@ export function SettingsScreen() {
         onConfirm={wipe}
         onCancel={() => setConfirm(false)}
         testID="delete-all-sheet"
+      />
+      <ConfirmSheet
+        visible={confirmForget}
+        title={t('settings.identityForgetTitle')}
+        body={t('settings.identityForgetBody')}
+        confirmLabel={t('settings.identityForgetConfirm')}
+        cancelLabel={t('settings.deleteCancel')}
+        onConfirm={forgetIdentity}
+        onCancel={() => setConfirmForget(false)}
+        testID="identity-forget-sheet"
       />
     </SafeAreaView>
   );

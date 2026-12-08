@@ -6,7 +6,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {answerFlowDeps, kv} from '../app/deps';
-import {canProve, slotForRequestCheck} from '../domain/predicates';
+import {requestFeasibility} from '../domain/predicates';
 import {identityGate} from '../domain/identityStatement';
 import {decline} from '../services/answerFlow';
 import {outcomeErrorCode} from '../services/relayAnswer';
@@ -58,18 +58,8 @@ export function RequestScreen() {
   const remainingMs = Date.parse(request.createdAt) + RELAY_DEADLINE_MS - now;
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
-  // The proof's ci slot is always the identity verification's material (domain/predicates.ts slotForRequestCheck).
-  const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now);
-  const feasibility = stored === undefined ? null : canProve(
-    {
-      ciSlot: slotForRequestCheck(gate!),
-      name: stored.fields.name,
-      birth: stored.fields.birth,
-      address: stored.fields.address,
-    },
-    request.inputs,
-    new Date().getFullYear(),
-  );
+  const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now, answerFlowDeps.identityOrigin);
+  const feasibility = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs, new Date().getFullYear());
 
   const onDecline = async (reason: string) => {
     setBusy(true);
@@ -210,7 +200,7 @@ export function RequestScreen() {
               approving.current = true;
               // Phone identity verification first: none or expired -> verify, then prove; another person's -> refused.
               // approveAndProve checks the same again on the vault it re-reads.
-              const current = gate === null ? null : identityGate(vault?.identity, stored!.fields, Date.now());
+              const current = gate === null ? null : identityGate(vault?.identity, stored!.fields, Date.now(), answerFlowDeps.identityOrigin);
               if (current?.kind === 'mismatch') {
                 approving.current = false;
                 session.showError('E7005', 'the phone identity verification names another person than this card');

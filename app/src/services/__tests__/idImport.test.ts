@@ -99,6 +99,8 @@ describe('a successful import', () => {
     });
     expect(card.fields.ci).toBeUndefined();
     expect(card.importedAt).toBe('2026-11-06T04:30:00.000Z');
+    // The server it came through: a build for another environment refuses the card (answerFlow).
+    expect(card.importedFrom).toBe(ROW.serverOrigin);
 
     expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks']);
     expect(Object.keys(srv.calls[0].body).sort()).toEqual(['publicKey', 'svcCode']);

@@ -40,11 +40,20 @@ export interface IdentityStatement {
   expiresAt: string | number;
 }
 
-/** What the app keeps: the statement as signed, and the signature (base64url r || s). */
+/**
+ * What the app keeps: the statement as signed, the signature (base64url r ||
+ * s), and `origin`, the KProof server whose key verified it (config/env.ts
+ * identity.serverOrigin). A record from another environment's server, or one
+ * stored before origins were kept (no `origin`), is no verification here.
+ */
 export interface IdentityRecord {
   statement: IdentityStatement;
   signature: string;
+  origin?: string;
 }
+
+/** A bare https origin, as config/env.ts writes them. */
+export const ORIGIN_RE = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/;
 
 export type IdentityStatus = {kind: 'none'} | {kind: 'valid'; expiresAtMs: number} | {kind: 'expired'; expiresAtMs: number};
 
@@ -165,17 +174,25 @@ export function parseSignature(value: unknown): string {
 /** A stored record (from the vault). Its signature was checked before it was stored. */
 export function parseIdentityRecord(value: unknown): IdentityRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new IdentityStatementError('the record is not an object');
-  const extra = Object.keys(value).filter((k) => k !== 'statement' && k !== 'signature');
+  const extra = Object.keys(value).filter((k) => k !== 'statement' && k !== 'signature' && k !== 'origin');
   if (extra.length > 0) throw new IdentityStatementError('the record has unknown keys');
-  return {statement: parseStatement(own(value, 'statement')), signature: parseSignature(own(value, 'signature'))};
+  const record: IdentityRecord = {statement: parseStatement(own(value, 'statement')), signature: parseSignature(own(value, 'signature'))};
+  if (!Object.prototype.hasOwnProperty.call(value, 'origin')) return record;
+  const origin = own(value, 'origin');
+  if (typeof origin !== 'string' || !ORIGIN_RE.test(origin)) throw new IdentityStatementError('the record\'s origin is not an https origin');
+  return {...record, origin};
 }
 
 export function expiresAtMs(statement: IdentityStatement): number {
   return timeOf('expiresAt', statement.expiresAt).ms;
 }
 
-export function identityStatus(record: IdentityRecord | undefined, nowMs: number): IdentityStatus {
-  if (record === undefined) return {kind: 'none'};
+/**
+ * `origin` is this build's identity server (config/env.ts). A record verified
+ * by another server, or with no origin, counts as none: it has to be done again.
+ */
+export function identityStatus(record: IdentityRecord | undefined, nowMs: number, origin: string): IdentityStatus {
+  if (record === undefined || record.origin !== origin) return {kind: 'none'};
   const expires = expiresAtMs(record.statement);
   return nowMs < expires ? {kind: 'valid', expiresAtMs: expires} : {kind: 'expired', expiresAtMs: expires};
 }
@@ -194,8 +211,8 @@ export type IdentityGate =
  * Whether a card may prove now: a valid verification of the card's holder.
  * None or expired: verify first. Another person's: refused.
  */
-export function identityGate(record: IdentityRecord | undefined, cardFields: Readonly<Record<string, string>>, nowMs: number): IdentityGate {
-  const status = identityStatus(record, nowMs);
+export function identityGate(record: IdentityRecord | undefined, cardFields: Readonly<Record<string, string>>, nowMs: number, origin: string): IdentityGate {
+  const status = identityStatus(record, nowMs, origin);
   if (status.kind !== 'valid') return {kind: 'needed', status: status.kind};
   const statement = record!.statement;
   const name = own(cardFields, 'name');

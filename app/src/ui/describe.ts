@@ -23,6 +23,8 @@ export function cannotText(why: Infeasible, inputs: RequestInputs): string {
   switch (why) {
     case 'noNullifierSource':
       return t('cannot.noNullifierSource');
+    case 'importAgain':
+      return t('cannot.importAgain');
     case 'noAddress':
       return t('cannot.noAddress');
     case 'ageBelow':

@@ -191,7 +191,7 @@ export async function fetchVerifiedStatement(deps: IdentityDeps, session: Identi
   if (prefill !== null && !samePerson(record.statement, prefill)) {
     throw new AppError('E7005', 'statement: the verified person differs from the prefilled ID holder');
   }
-  return record;
+  return {...record, origin: deps.row.serverOrigin};
 }
 
 /**

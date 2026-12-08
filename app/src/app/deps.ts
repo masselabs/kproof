@@ -66,6 +66,8 @@ export const answerFlowDeps: AnswerFlowDeps = {
     }),
   log,
   ciSlotPrecedence: currentEnv().idImport.ciSlotPrecedence,
+  importOrigin: currentEnv().idImport.serverOrigin,
+  identityOrigin: identityRow(currentEnv()).serverOrigin,
 };
 
 /**

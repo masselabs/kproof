@@ -154,10 +154,11 @@ describe('reading, checking and storing the statement', () => {
     expect(verify).toHaveBeenCalledTimes(1);
     expect(verify.mock.results[0].value).toBe(true);
     expect(kc.setGenericPassword).toHaveBeenCalledTimes(1);
-    expect(record).toEqual(body);
-    // What was written is exactly what was received, and reads back.
-    expect(parseVault(items.get(VAULT_SERVICE)!)).toEqual({...EMPTY_VAULT, identity: body});
-    expect(stored().identity).toEqual(body);
+    // What was received, plus the server whose key verified it; that is what is written, and it reads back.
+    const kept = {...body, origin: SERVER_ORIGIN};
+    expect(record).toEqual(kept);
+    expect(parseVault(items.get(VAULT_SERVICE)!)).toEqual({...EMPTY_VAULT, identity: kept});
+    expect(stored().identity).toEqual(kept);
   });
 
   test('a statement sent as its canonical text verifies the same', async () => {
@@ -263,7 +264,7 @@ describe('reading, checking and storing the statement', () => {
     const card = {type: 'comrc_v1_5' as const, importedAt: 'x', fields: {name: '홍길동', birth: '19900101'}};
     const {deps, stored} = setup({'GET /identity/v1/keys': keysReply(), [`GET ${STATEMENT_PATH}`]: {status: 200, body: good}}, {v: 1, cards: [card]});
     await identityCompletion(deps, SESSION, null)();
-    expect(stored()).toEqual({v: 1, cards: [card], identity: good});
+    expect(stored()).toEqual({v: 1, cards: [card], identity: {...good, origin: SERVER_ORIGIN}});
   });
 
   test('no log line and no error detail carries a personal value', async () => {

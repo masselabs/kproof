@@ -2,7 +2,7 @@ import type {RequestInputs} from '../request';
 import {keccak_256} from '@noble/hashes/sha3';
 import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
-import {canProve, birthYear, slotForRequestCheck} from '../predicates';
+import {canProve, birthYear, requestFeasibility, slotForRequestCheck} from '../predicates';
 import {identitySlot} from '../ciSlot';
 import {firstAddressToken} from '../regions';
 
@@ -93,6 +93,20 @@ describe('feasibility before proving', () => {
     const card2 = {...realCard, ciSlot: 'identity' as const};
     expect(canProve(card2, age(19), 2026).ok).toBe(true);
     expect(canProve(card2, age(20), 2026)).toMatchObject({ok: false, why: 'ageBelow'});
+  });
+
+  test('the request screen: a card from another server must be imported again, before anything else', () => {
+    const here = 'https://api.example.test';
+    const stored = {type: 'comdl_v1_5' as const, importedAt: 'x', importedFrom: here, fields: {name: '홍길동', birth: '20070315', address: '경기도 성남시'}};
+    const needed = {kind: 'needed', status: 'none'} as const;
+    expect(requestFeasibility(stored, needed, here, ownership, 2026).ok).toBe(true);
+    for (const from of ['https://stg-api.example.test', `${here}/`, 'http://api.example.test']) {
+      expect(requestFeasibility({...stored, importedFrom: from}, needed, here, ownership, 2026)).toMatchObject({ok: false, why: 'importAgain'});
+    }
+    const {importedFrom: _drop, ...legacy} = stored;
+    expect(requestFeasibility(legacy, needed, here, ownership, 2026)).toMatchObject({ok: false, why: 'importAgain'});
+    // A card from here still answers to what the card itself decides.
+    expect(requestFeasibility(stored, needed, here, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 20}, 2026)).toMatchObject({ok: false, why: 'ageBelow'});
   });
 
   test('nothing to fill the slot is still refused', () => {

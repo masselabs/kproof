@@ -13,7 +13,7 @@
 import {AppError} from '../errors';
 import {isCardTypeKey} from '../config/cardTypes';
 import type {StoredCard} from './importCard';
-import {IdentityStatementError, parseIdentityRecord, type IdentityRecord} from '../domain/identityStatement';
+import {IdentityStatementError, ORIGIN_RE, parseIdentityRecord, type IdentityRecord} from '../domain/identityStatement';
 
 export const VAULT_SERVICE = 'com.masselabs.kproof.vault';
 const VAULT_USER = 'kproof';
@@ -102,7 +102,12 @@ export function parseVault(text: string): Vault {
         throw new AppError('E4003', `card ${i} is missing ${k}`);
       }
     }
-    return {type: card.type, importedAt: card.importedAt, fields: fields as Record<string, string>};
+    const parsed: StoredCard = {type: card.type, importedAt: card.importedAt, fields: fields as Record<string, string>};
+    if (!Object.prototype.hasOwnProperty.call(card, 'importedFrom')) return parsed;
+    if (typeof card.importedFrom !== 'string' || !ORIGIN_RE.test(card.importedFrom)) {
+      throw new AppError('E4003', `card ${i} has a malformed import origin`);
+    }
+    return {...parsed, importedFrom: card.importedFrom};
   });
   if (!Object.prototype.hasOwnProperty.call(obj, 'identity')) return {v: 1, cards};
   let identity: IdentityRecord;
@@ -174,6 +179,11 @@ export function withCard(vault: Vault, card: StoredCard): Vault {
 
 export function withoutCard(vault: Vault, type: string): Vault {
   return withCards(vault, vault.cards.filter((c) => c.type !== type));
+}
+
+/** The vault without its identity verification, keeping every card. */
+export function withoutIdentity(vault: Vault): Vault {
+  return {v: 1, cards: vault.cards};
 }
 
 /** The vault with this identity verification in place of any earlier one. */

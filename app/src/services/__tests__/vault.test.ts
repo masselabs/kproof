@@ -1,5 +1,5 @@
 import {AppError} from '../../errors';
-import {EMPTY_VAULT, VAULT_SERVICE, openVault, parseVault, withCard, withIdentity, withoutCard, writeVault, type KeychainPort} from '../vault';
+import {EMPTY_VAULT, VAULT_SERVICE, openVault, parseVault, withCard, withIdentity, withoutCard, withoutIdentity, writeVault, type KeychainPort} from '../vault';
 import type {StoredCard} from '../importCard';
 
 const PROMPT = {title: 't', cancel: 'c'};
@@ -125,6 +125,31 @@ describe('vault', () => {
   });
 });
 
+describe('the server a card was imported through', () => {
+  test('kept on the card and read back; a card without one reads as before', async () => {
+    const {kc} = fakeKeychain();
+    const here: StoredCard = {...card, importedFrom: 'https://api.example.test'};
+    await writeVault(kc, withCard(EMPTY_VAULT, here));
+    expect((await openVault(kc, PROMPT)).cards).toEqual([here]);
+    expect('importedFrom' in parseVault(JSON.stringify({v: 1, cards: [card]})).cards[0]).toBe(false);
+  });
+
+  test.each([
+    ['empty', ''],
+    ['blank', ' '],
+    ['plain http', 'http://api.example.test'],
+    ['with a path', 'https://api.example.test/x'],
+    ['with a trailing slash', 'https://api.example.test/'],
+    ['upper case', 'https://API.example.test'],
+    ['not an origin', 'api.example.test'],
+    ['markup', '<script>alert(1)</script>'],
+    ['a number', 1],
+    ['null', null],
+  ])('a malformed one (%s) is E4003', (_label, importedFrom) => {
+    expect(() => parseVault(JSON.stringify({v: 1, cards: [{...card, importedFrom}]}))).toThrow(expect.objectContaining({code: 'E4003'}));
+  });
+});
+
 describe('the phone identity verification in the vault item', () => {
   const identity = {
     statement: {
@@ -156,6 +181,23 @@ describe('the phone identity verification in the vault item', () => {
     const newer = {...identity, statement: {...identity.statement, expiresAt: '2026-12-09T00:00:00.000Z'}};
     expect(withIdentity(v, newer).identity).toEqual(newer);
     expect(EMPTY_VAULT.identity).toBeUndefined();
+  });
+
+  test('deleting it keeps every card; deleting from a vault without one is a no-op', () => {
+    const license: StoredCard = {...card, type: 'comdl_v1_5'};
+    const v = withIdentity(withCard(withCard(EMPTY_VAULT, card), license), identity);
+    const after = withoutIdentity(v);
+    expect(after).toEqual({v: 1, cards: v.cards});
+    expect('identity' in after).toBe(false);
+    expect(withoutIdentity(EMPTY_VAULT)).toEqual(EMPTY_VAULT);
+    expect(parseVault(JSON.stringify(after))).toEqual(after);
+  });
+
+  test('the server it was verified by round-trips', async () => {
+    const {kc} = fakeKeychain();
+    const withOrigin = {...identity, origin: 'https://api.example.test'};
+    await writeVault(kc, withIdentity(EMPTY_VAULT, withOrigin));
+    expect((await openVault(kc, PROMPT)).identity).toEqual(withOrigin);
   });
 
   test('a vault without one reads as before', () => {

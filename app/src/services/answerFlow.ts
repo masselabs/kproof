@@ -16,6 +16,7 @@ import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerO
 import {addHistory, type HistoryResult} from './history';
 import type {KeyValueStore} from './answeredStore';
 import type {Vault} from './vault';
+import {importedHere} from './importCard';
 
 export type ProvingStep = 'files' | 'inputs' | 'prove' | 'verify' | 'send';
 
@@ -33,6 +34,10 @@ export interface AnswerFlowDeps {
   log(message: string): void;
   /** The environment's accepted ci-slot materials (config/env.ts). */
   ciSlotPrecedence: readonly CiSlotSource[];
+  /** This build's import server (config/env.ts idImport.serverOrigin): a card imported through another is refused. */
+  importOrigin: string;
+  /** This build's identity server (config/env.ts identity.serverOrigin): a verification from another counts as none. */
+  identityOrigin: string;
 }
 
 export type FlowResult =
@@ -146,10 +151,15 @@ async function approveOnce(
   if (!stored) {
     return {ok: false, answered: false, code: 'E2001', detail: `no ${cardType} card on this phone`};
   }
+  // A card imported in another environment had its status checked on that
+  // environment's chain; this build has never checked it.
+  if (!importedHere(stored, deps.importOrigin)) {
+    return {ok: false, answered: false, code: 'E2005', detail: `the ${cardType} card was imported through ${stored.importedFrom ?? 'an unrecorded server'}, not ${deps.importOrigin}`};
+  }
   // Phone identity verification, read from the vault just re-read through the
   // prompt and checked against this phone's clock: a valid one of this card's
   // holder, or nothing is proved.
-  const gate = identityGate(vault.identity, stored.fields, deps.now().getTime());
+  const gate = identityGate(vault.identity, stored.fields, deps.now().getTime(), deps.identityOrigin);
   if (gate.kind === 'needed') {
     return {ok: false, answered: false, code: 'E7006', detail: `phone identity verification is ${gate.status === 'none' ? 'missing' : 'expired'}`};
   }

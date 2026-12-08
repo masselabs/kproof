@@ -120,7 +120,8 @@
     "ageBelow": "By the birth year on this ID, you are not {{age}} or older.",
     "noAddress": "This ID has no address, so it can't prove where you live.",
     "regionDiffers": "The address on this ID is not in {{region}}.",
-    "noNullifierSource": "Bring this ID in again to prove with it."
+    "noNullifierSource": "Bring this ID in again to prove with it.",
+    "importAgain": "Remove this ID and bring it in again to prove with it."
   },
   "proving": {
     "title": "Creating your proof",
@@ -238,6 +239,10 @@
     "identityValid": "Until {{date}}",
     "identityExpired": "Expired",
     "identityAction": "Verify",
+    "identityForget": "Delete identity check",
+    "identityForgetTitle": "Delete the identity check?",
+    "identityForgetBody": "Only the identity check saved on this phone is deleted. Your IDs stay, and you verify again before the next proof.",
+    "identityForgetConfirm": "Delete",
     "deleteConfirmTitle": "Remove all IDs?",
     "deleteConfirmBody": "The ID details and the phone verification saved on this phone will be erased. To use them again, bring them in again from the mobile ID app.",
     "deleteConfirm": "Remove all",

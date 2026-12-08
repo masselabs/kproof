@@ -273,7 +273,7 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
 
     deps.log(`mobile ID import 4/4: status of ${vcIds.length} credential(s)`);
     await checkCredentials(deps, session.trxcode, vcIds, signal);
-    return card;
+    return {...card, importedFrom: deps.row.serverOrigin};
   } finally {
     try {
       await deps.sessionKey.discard(key.handle);

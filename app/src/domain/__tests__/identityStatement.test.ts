@@ -162,30 +162,43 @@ describe('ES256 against Node\'s own signatures', () => {
   });
 });
 
+const ORIGIN = 'https://api.example.test';
+
 describe('status against the device clock', () => {
-  const record = (expiresAt: string) => ({statement: statement({issuedAt: '2026-12-01T00:00:00.000Z', expiresAt}), signature: 'A'.repeat(86)});
+  const record = (expiresAt: string) => ({statement: statement({issuedAt: '2026-12-01T00:00:00.000Z', expiresAt}), signature: 'A'.repeat(86), origin: ORIGIN});
 
   test('none / valid / expired, with expiresAt exactly now expired', () => {
-    expect(identityStatus(undefined, NOW)).toEqual({kind: 'none'});
-    expect(identityStatus(record(new Date(NOW + 1000).toISOString()), NOW)).toEqual({kind: 'valid', expiresAtMs: NOW + 1000});
-    expect(identityStatus(record(new Date(NOW).toISOString()), NOW).kind).toBe('expired');
-    expect(identityStatus(record(new Date(NOW - 1000).toISOString()), NOW).kind).toBe('expired');
-    expect(identityStatus(record(new Date(NOW + 1).toISOString()), NOW).kind).toBe('valid');
+    expect(identityStatus(undefined, NOW, ORIGIN)).toEqual({kind: 'none'});
+    expect(identityStatus(record(new Date(NOW + 1000).toISOString()), NOW, ORIGIN)).toEqual({kind: 'valid', expiresAtMs: NOW + 1000});
+    expect(identityStatus(record(new Date(NOW).toISOString()), NOW, ORIGIN).kind).toBe('expired');
+    expect(identityStatus(record(new Date(NOW - 1000).toISOString()), NOW, ORIGIN).kind).toBe('expired');
+    expect(identityStatus(record(new Date(NOW + 1).toISOString()), NOW, ORIGIN).kind).toBe('valid');
   });
 
   test('Unix seconds read the same as the ISO time', () => {
-    const secs = {statement: statement({issuedAt: NOW / 1000 - 60, expiresAt: NOW / 1000 + 1}), signature: 'A'.repeat(86)};
-    expect(identityStatus(secs, NOW)).toEqual({kind: 'valid', expiresAtMs: NOW + 1000});
+    const secs = {statement: statement({issuedAt: NOW / 1000 - 60, expiresAt: NOW / 1000 + 1}), signature: 'A'.repeat(86), origin: ORIGIN};
+    expect(identityStatus(secs, NOW, ORIGIN)).toEqual({kind: 'valid', expiresAtMs: NOW + 1000});
   });
 
   test('the gate: none, expired, another person, the holder', () => {
     const card = {name: '홍길동', birth: '19900101'};
     const valid = record(new Date(NOW + 60_000).toISOString());
-    expect(identityGate(undefined, card, NOW)).toEqual({kind: 'needed', status: 'none'});
-    expect(identityGate(record(new Date(NOW).toISOString()), card, NOW)).toEqual({kind: 'needed', status: 'expired'});
-    expect(identityGate(valid, {...card, birth: '19900102'}, NOW)).toEqual({kind: 'mismatch'});
-    expect(identityGate(valid, {birth: '19900101'}, NOW)).toEqual({kind: 'mismatch'});
-    expect(identityGate(valid, card, NOW)).toEqual({kind: 'ok', material: MATERIAL, expiresAtMs: NOW + 60_000});
+    expect(identityGate(undefined, card, NOW, ORIGIN)).toEqual({kind: 'needed', status: 'none'});
+    expect(identityGate(record(new Date(NOW).toISOString()), card, NOW, ORIGIN)).toEqual({kind: 'needed', status: 'expired'});
+    expect(identityGate(valid, {...card, birth: '19900102'}, NOW, ORIGIN)).toEqual({kind: 'mismatch'});
+    expect(identityGate(valid, {birth: '19900101'}, NOW, ORIGIN)).toEqual({kind: 'mismatch'});
+    expect(identityGate(valid, card, NOW, ORIGIN)).toEqual({kind: 'ok', material: MATERIAL, expiresAtMs: NOW + 60_000});
+  });
+
+  test('a record verified by another server, or with no server recorded, is none here', () => {
+    const valid = record(new Date(NOW + 60_000).toISOString());
+    const {origin: _drop, ...noOrigin} = valid;
+    for (const other of ['https://stg-api.example.test', 'http://api.example.test', `${ORIGIN}/`, ORIGIN.toUpperCase()]) {
+      expect(identityStatus({...valid, origin: other}, NOW, ORIGIN)).toEqual({kind: 'none'});
+      expect(identityGate({...valid, origin: other}, {name: '홍길동', birth: '19900101'}, NOW, ORIGIN)).toEqual({kind: 'needed', status: 'none'});
+    }
+    expect(identityStatus(noOrigin, NOW, ORIGIN)).toEqual({kind: 'none'});
+    expect(identityStatus(valid, NOW, ORIGIN).kind).toBe('valid');
   });
 });
 
@@ -195,6 +208,14 @@ describe('stored record', () => {
     expect(parseIdentityRecord(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
     for (const bad of [null, {statement: statement()}, {...rec, signature: 'A'}, {...rec, extra: 1}, {...rec, statement: {...statement(), v: 2}}]) {
       refusal(() => parseIdentityRecord(bad));
+    }
+  });
+
+  test('the server it was verified by is kept; a malformed one refuses the record', () => {
+    const rec = {statement: statement(), signature: 'A'.repeat(86), origin: ORIGIN};
+    expect(parseIdentityRecord(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
+    for (const origin of ['', ' ', 'http://api.example.test', `${ORIGIN}/`, `${ORIGIN}/path`, 'https://API.example.test', 'api.example.test', '<script>', 1, null]) {
+      refusal(() => parseIdentityRecord({...rec, origin}));
     }
   });
 });

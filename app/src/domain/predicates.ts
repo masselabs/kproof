@@ -8,12 +8,13 @@ import {firstAddressToken} from './regions';
 import type {CardSecrets} from './mdlInputs';
 import {identitySlot} from './ciSlot';
 import type {IdentityGate} from './identityStatement';
+import {importedHere, type StoredCard} from '../services/importCard';
 
 /**
  * `why` is what the screen explains (in the person's language); `reason` is
  * the developer detail logged and sent to the relay, without personal data.
  */
-export type Infeasible = 'noNullifierSource' | 'ageBelow' | 'noAddress' | 'regionDiffers';
+export type Infeasible = 'noNullifierSource' | 'importAgain' | 'ageBelow' | 'noAddress' | 'regionDiffers';
 export type Feasibility = {ok: true} | {ok: false; why: Infeasible; reason: string};
 
 /** Birth year from "YYYYMMDD", as `assert_age` reads the first four bytes. */
@@ -68,4 +69,21 @@ export function canProve(card: CardForCheck, request: RequestInputs, currentYear
       return {ok: true};
     }
   }
+}
+
+/**
+ * What the request screen shows before the prove button: a card imported
+ * through another environment's server must be imported again (the proof
+ * path refuses it too, services/answerFlow.ts); otherwise the card is checked
+ * with the ci slot the identity verification will fill (slotForRequestCheck).
+ */
+export function requestFeasibility(card: StoredCard, gate: IdentityGate, importOrigin: string, request: RequestInputs, currentYear: number): Feasibility {
+  if (!importedHere(card, importOrigin)) {
+    return {ok: false, why: 'importAgain', reason: 'card imported through another server; it must be imported again'};
+  }
+  return canProve(
+    {ciSlot: slotForRequestCheck(gate), name: card.fields.name, birth: card.fields.birth, address: card.fields.address},
+    request,
+    currentYear,
+  );
 }

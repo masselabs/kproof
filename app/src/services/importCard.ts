@@ -22,6 +22,13 @@ export interface StoredCard {
   /** ISO time the card was imported. */
   importedAt: string;
   /**
+   * The KProof server the card was imported through (config/env.ts
+   * idImport.serverOrigin); its credential status was checked against that
+   * environment's chain. A build for another environment, or a card stored
+   * before this was kept (absent), must import it again (E2005).
+   */
+  importedFrom?: string;
+  /**
    * What the phone keeps, as strings: name, birth (YYYYMMDD), and when the ID
    * carries them address, rrn (resident registration number), photo (base64),
    * holderDid, issuerDid, credentialType, issuanceDate, expirationDate;
@@ -34,6 +41,11 @@ export interface StoredCard {
    * ciSource.
    */
   fields: Record<string, string>;
+}
+
+/** Whether a card was imported through this build's import server (exact origin match; absent is no). */
+export function importedHere(card: StoredCard, importOrigin: string): boolean {
+  return card.importedFrom === importOrigin;
 }
 
 export function isRealDate(yyyymmdd: string): boolean {

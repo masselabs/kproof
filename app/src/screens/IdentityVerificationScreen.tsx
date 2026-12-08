@@ -6,7 +6,7 @@ import type {ShouldStartLoadRequest, WebViewErrorEvent, WebViewHttpErrorEvent} f
 import {useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
-import {identityDeps} from '../app/deps';
+import {answerFlowDeps, identityDeps} from '../app/deps';
 import {identityGate, identityStatus, prefillFor} from '../domain/identityStatement';
 import {AppError, toAppError} from '../errors';
 import {navigationDecision, parsePageMessage, type NavigationDecision} from '../services/identityPage';
@@ -60,7 +60,7 @@ export function IdentityVerificationScreen() {
   const started = useRef(false);
   const finished = useRef(false);
   // What the person had when the screen opened, for the line at the top.
-  const [entryStatus] = useState(() => identityStatus(vault?.identity, Date.now()).kind);
+  const [entryStatus] = useState(() => identityStatus(vault?.identity, Date.now(), answerFlowDeps.identityOrigin).kind);
 
   const leave = () => {
     finished.current = true;
@@ -99,7 +99,7 @@ export function IdentityVerificationScreen() {
       leave();
       return;
     }
-    const gate = identityGate(current.identity, card.fields, Date.now());
+    const gate = identityGate(current.identity, card.fields, Date.now(), answerFlowDeps.identityOrigin);
     if (gate.kind !== 'ok') {
       session.showError(gate.kind === 'mismatch' ? 'E7005' : 'E7006', `after verification: ${gate.kind}`);
       leave();
@@ -120,7 +120,7 @@ export function IdentityVerificationScreen() {
           await continueToProof(params);
           return;
         }
-        const status = identityStatus(session.get().vault?.identity, Date.now());
+        const status = identityStatus(session.get().vault?.identity, Date.now(), answerFlowDeps.identityOrigin);
         if (status.kind !== 'valid') {
           fail(new Error(`stored verification reads as ${status.kind}`), 'E7002');
           return;
