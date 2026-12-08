@@ -201,7 +201,7 @@ pub fn address_prefix(address: [u8; 256], level: u32) -> [u8; 64] {
 // a complex name holding parentheses does not move it. Returns the indexes of
 // that "(" and ")". Fails when the address does not end with ")" or the
 // parentheses do not balance.
-fn reference_group(address: [u8; 256]) -> (u32, u32) {
+pub fn reference_group(address: [u8; 256]) -> (u32, u32) {
     let mut len: u32 = 256;
     let mut seen_zero: bool = false;
     for i in 0..256 {
@@ -243,21 +243,38 @@ fn reference_group(address: [u8; 256]) -> (u32, u32) {
     (open, last)
 }
 
-// The first item of the trailing reference -- the legal dong in
-// "(legal dong)" or "(legal dong, complex)" -- trimmed of surrounding spaces,
-// zero-padded to 64 bytes. The item ends at the first "," at the group's own
-// depth or at its ")". Fails when the item is empty or exceeds 64 bytes.
-pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
-    let (open, last) = reference_group(address);
+// The longest reference item read, spaces included: 64 bytes of name plus room
+// for spacing. An item that runs past it fails rather than being cut short.
+global ITEM_WINDOW: u32 = 96;
+
+// The byte at `i`, or 0 past the end of the buffer.
+fn byte_at(address: [u8; 256], i: u32) -> u8 {
+    let mut ch: u8 = 0;
+    if i < 256 {
+        ch = address[i];
+    }
+    ch
+}
+
+// The first item of the trailing reference (between `open` and `last`) --
+// the legal dong in "(legal dong)" or "(legal dong, complex)" -- trimmed of
+// surrounding spaces, zero-padded to 64 bytes. The item ends at the first ","
+// at the group's own depth or at its ")". Fails when the item is empty,
+// exceeds 64 bytes, or does not end within the read window.
+pub fn reference_first_item(address: [u8; 256], open: u32, last: u32) -> [u8; 64] {
     let mut out: [u8; 64] = [0u8; 64];
     let mut out_len: u32 = 0;
     let mut kept: u32 = 0;
     let mut inner: u32 = 0;
     let mut started: bool = false;
     let mut done: bool = false;
-    for i in 0..256 {
-        if (i > open) & (i < last) & !done {
-            let ch = address[i];
+    for k in 0..ITEM_WINDOW {
+        let i = open + 1 + k;
+        if i >= last {
+            done = true;
+        }
+        if !done {
+            let ch = byte_at(address, i);
             if (ch == 0x2c) & (inner == 0) {
                 done = true;
             } else {
@@ -278,6 +295,7 @@ pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
             }
         }
     }
+    assert(done, "reference item is longer than the read window");
     assert(kept > 0, "the reference item is empty");
     for j in 0..64 {
         if j >= kept {
@@ -295,9 +313,9 @@ pub fn reference_first_item(address: [u8; 256]) -> [u8; 64] {
 // register. With `after_comma` the reference must hold more than one item --
 // "(dong, complex)" -- so a building outside any complex, whose reference is
 // the dong alone, never offers its dong as a complex. Fails when the item is
-// empty or exceeds 64 bytes, or `after_comma` is set and there is no comma.
-pub fn reference_last_item_compact(address: [u8; 256], after_comma: bool) -> [u8; 64] {
-    let (open, last) = reference_group(address);
+// empty, exceeds 64 bytes or the read window, or `after_comma` is set and
+// there is no comma.
+pub fn reference_last_item_compact(address: [u8; 256], open: u32, last: u32, after_comma: bool) -> [u8; 64] {
     let mut start: u32 = open + 1;
     let mut has_comma: bool = false;
     let mut inner: u32 = 0;
@@ -315,11 +333,13 @@ pub fn reference_last_item_compact(address: [u8; 256], after_comma: bool) -> [u8
         }
     }
     assert(has_comma | !after_comma, "the reference names no complex beside its dong");
+    assert(last - start <= ITEM_WINDOW, "complex name is longer than the read window");
     let mut out: [u8; 64] = [0u8; 64];
     let mut out_len: u32 = 0;
-    for i in 0..256 {
-        if (i >= start) & (i < last) {
-            let ch = address[i];
+    for k in 0..ITEM_WINDOW {
+        let i = start + k;
+        if i < last {
+            let ch = byte_at(address, i);
             if !is_space(ch) {
                 assert(out_len < 64, "complex name is longer than 64 bytes");
                 out[out_len] = ch;
@@ -353,12 +373,11 @@ pub fn ends_with_eup_myeon(prefix: [u8; 64]) -> bool {
 }
 
 // The building: the first word of the detail address, which follows the first
-// "," before the trailing reference -- "910동" in
+// "," before the trailing reference (whose "(" is at `open`) -- "101동" in
 // "경기도 가상시 가상로 100, 101동 1001호 (가상동, 가상마을아파트)" -- ending at a
-// space, a tab or the reference's "(", zero-padded to 32 bytes. Fails when the
+// space, a tab or the reference, zero-padded to 32 bytes. Fails when the
 // address has no detail before its reference, or the word exceeds 32 bytes.
-pub fn detail_first_word(address: [u8; 256]) -> [u8; 32] {
-    let (open, _last) = reference_group(address);
+pub fn detail_first_word(address: [u8; 256], open: u32) -> [u8; 32] {
     let mut comma: u32 = 0;
     let mut has_comma: bool = false;
     for i in 0..256 {
@@ -368,26 +387,34 @@ pub fn detail_first_word(address: [u8; 256]) -> [u8; 32] {
         }
     }
     assert(has_comma, "the address has no detail before its reference");
-    let mut out: [u8; 32] = [0u8; 32];
-    let mut out_len: u32 = 0;
-    let mut started: bool = false;
-    let mut done: bool = false;
+    // The word starts at the first byte after the comma that is not a space.
+    let mut begin: u32 = open;
+    let mut found: bool = false;
     for i in 0..256 {
-        if (i > comma) & (i < open) & !done {
-            let ch = address[i];
+        if (i > comma) & (i < open) & !found & !is_space(address[i]) {
+            begin = i;
+            found = true;
+        }
+    }
+    assert(found, "the detail address is empty");
+    let mut out: [u8; 32] = [0u8; 32];
+    let mut done: bool = false;
+    for k in 0..32 {
+        let i = begin + k;
+        if i >= open {
+            done = true;
+        }
+        if !done {
+            let ch = byte_at(address, i);
             if is_space(ch) {
-                if started {
-                    done = true;
-                }
+                done = true;
             } else {
-                started = true;
-                assert(out_len < 32, "building is longer than 32 bytes");
-                out[out_len] = ch;
-                out_len = out_len + 1;
+                out[k] = ch;
             }
         }
     }
-    assert(out_len > 0, "the detail address is empty");
+    let i = begin + 32;
+    assert(done | (i >= open) | is_space(byte_at(address, i)), "building is longer than 32 bytes");
     out
 }
 

@@ -227,6 +227,15 @@ describe('feasibility before proving', () => {
     expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100, 101동 1001호', false)).toBeNull();
     expect(referenceLastItemCompact('경기도 성남시 분당구 가상로 100 (가상동, )', false)).toBeNull();
     expect(referenceLastItemCompact(`경기도 성남시 (가상동, ${'가'.repeat(22)})`, false)).toBeNull();
+    // The circuit's read windows, the same boundaries as post-build.sh.
+    const sp = (n: number) => ' '.repeat(n);
+    expect(referenceFirstItem(`경기도 성남시 분당구 가상로 100 (${sp(86)}가상동, 가상마을아파트)`)).toBe('가상동');
+    expect(referenceFirstItem(`경기도 성남시 분당구 가상로 100 (${sp(87)}가상동, 가상마을아파트)`)).toBeNull();
+    expect(referenceLastItemCompact(`경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동,${sp(75)}가상마을아파트)`, true)).toBe('가상마을아파트');
+    expect(referenceLastItemCompact(`경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동,${sp(76)}가상마을아파트)`, true)).toBeNull();
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100, 가나다라마바사아자차AB 1001호 (가상동, 가상마을아파트)')).toBe('가나다라마바사아자차AB');
+    expect(detailFirstWord('경기도 성남시 분당구 가상로 100, 가나다라마바사아자차ABC 1001호 (가상동, 가상마을아파트)')).toBeNull();
+    expect(detailFirstWord(`경기도 성남시 분당구 가상로 100,${sp(40)}101동 1001호 (가상동, 가상마을아파트)`)).toBe('101동');
     expect(detailFirstWord(addr)).toBe('101동');
     expect(detailFirstWord('경기도 성남시 분당구 가상로 100,\t101동\t1001호 (가상동, 가상마을아파트)')).toBe('101동');
     expect(detailFirstWord('경기도 성남시 분당구 가상로 100, 101동1001호 (가상동, 가상마을아파트)')).toBe('101동1001호');

@@ -18,7 +18,8 @@
 // No issuer signature is checked (none of the mdl circuits does).
 
 use mdl_kr_common::{
-    address_prefix, detail_first_word, ends_with_eup_myeon, reference_first_item, reference_last_item_compact,
+    address_prefix, detail_first_word, ends_with_eup_myeon, reference_first_item, reference_group,
+    reference_last_item_compact,
     region_entry, region_set_hash, verify_nullifier,
 };
 
@@ -45,11 +46,20 @@ fn main(
     assert(region_set_hash(regions) == region_set, "region set mismatch");
 
     let prefix = address_prefix(address, level);
+    // The trailing reference, found once; an address without one fails only
+    // when a part that lives in or before it is asked for.
+    let mut open: u32 = 0;
+    let mut last: u32 = 0;
+    if with_dong | with_complex | with_building {
+        let (o, l) = reference_group(address);
+        open = o;
+        last = l;
+    }
     let mut dong: [u8; 64] = [0u8; 64];
     if with_dong {
         // A dong name repeats across si/gun/gu; it means something only with one.
         assert(level >= 2, "a dong is matched together with its si/gun/gu");
-        dong = reference_first_item(address);
+        dong = reference_first_item(address, open, last);
     }
     let mut complex: [u8; 64] = [0u8; 64];
     if with_complex {
@@ -60,13 +70,13 @@ fn main(
         // dong must never stand in for a complex of the same name.
         assert(with_dong | ends_with_eup_myeon(prefix), "a complex without a dong needs an eup/myeon area");
         // Beside a dong the complex is the reference's second item, never its only one.
-        complex = reference_last_item_compact(address, with_dong);
+        complex = reference_last_item_compact(address, open, last, with_dong);
     }
     let mut building: [u8; 32] = [0u8; 32];
     if with_building {
         // "101동" exists in almost every complex.
         assert(with_complex, "a building is matched together with its complex");
-        building = detail_first_word(address);
+        building = detail_first_word(address, open);
     }
     let entry = region_entry(prefix, dong, complex, building);
 

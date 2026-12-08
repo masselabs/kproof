@@ -36,6 +36,8 @@ export function isSiDo(value: unknown): value is SiDo {
 const MAX_BYTES = 64;
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 const isSpace = (ch: string) => ch === ' ' || ch === '\t';
+/** The circuit reads a reference item within this many bytes, spaces included (mdl/kr-common ITEM_WINDOW). */
+const ITEM_WINDOW = 96;
 
 /** The address up to its first NUL, as the circuit reads it (it stops at the first zero byte). */
 function readable(address: string): string {
@@ -79,7 +81,8 @@ function referenceGroup(chars: string[]): {open: number; last: number} | null {
  * `reference_first_item` reads it: the group whose ")" is the last character
  * that is not a space or tab, its "(" found by matching depth, the item ending
  * at the first "," at the group's own depth, spaces and tabs trimmed. Null
- * when there is no such group, the item is empty, or it exceeds 64 bytes.
+ * when there is no such group, the item is empty or exceeds 64 bytes, or its
+ * end lies 96 bytes or more into the group (the circuit's read window).
  */
 export function referenceFirstItem(address: string): string | null {
   const chars = Array.from(readable(address));
@@ -94,6 +97,8 @@ export function referenceFirstItem(address: string): string | null {
     else if (ch === ')' && inner > 0) inner--;
     item += ch;
   }
+  // The circuit must reach the item's end inside its window.
+  if (utf8Length(item) >= ITEM_WINDOW) return null;
   const trimmed = item.replace(/^[ \t]+|[ \t]+$/g, '');
   if (trimmed.length === 0 || utf8Length(trimmed) > MAX_BYTES) return null;
   return trimmed;
@@ -124,7 +129,9 @@ export function referenceLastItemCompact(address: string, afterComma: boolean): 
     }
   }
   if (afterComma && !hasComma) return null;
-  const item = chars.slice(start, group.last).filter((ch) => !isSpace(ch)).join('');
+  const raw = chars.slice(start, group.last);
+  if (utf8Length(raw.join('')) > ITEM_WINDOW) return null;
+  const item = raw.filter((ch) => !isSpace(ch)).join('');
   if (item.length === 0 || utf8Length(item) > MAX_BYTES) return null;
   return item;
 }

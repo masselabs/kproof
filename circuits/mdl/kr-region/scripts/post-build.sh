@@ -180,6 +180,16 @@ run_case "F_complex_myeon"         PASS --regions "경기도 가상군 가상면
 run_case "F_complex_with_parens"   PASS --regions "경기도 성남시 분당구:가상동:가상마을(2단지)" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을(2단지))"
 # 22 Hangul = 66 bytes: the complex never gets truncated into a match.
 run_case "F_complex_65_refused"    FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가나다라마바사아자차카타파하가나다라마바사아)"
+# The circuit reads a reference item within 96 bytes, spaces included: a dong
+# pushed past it by spaces fails rather than being read short.
+run_case "F_dong_window_95"        PASS --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 ($(printf '%86s' '')가상동, 가상마을아파트)"
+run_case "F_dong_window_96_refused" FAIL --regions "경기도 성남시 분당구:가상동" --address-override "경기도 성남시 분당구 가상로 100 ($(printf '%87s' '')가상동, 가상마을아파트)"
+run_case "F_complex_window_96"     PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동,$(printf '%75s' '')가상마을아파트)"
+run_case "F_complex_window_97_refused" FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트" --address-override "경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동,$(printf '%76s' '')가상마을아파트)"
+# 32 bytes is the most a building holds; a 33-byte word must not match its first 32.
+run_case "F_building_32_exact"     PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트:가나다라마바사아자차AB" --address-override "경기도 성남시 분당구 가상로 100, 가나다라마바사아자차AB 1001호 (가상동, 가상마을아파트)"
+run_case "F_building_33_refused"   FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:가나다라마바사아자차AB" --address-override "경기도 성남시 분당구 가상로 100, 가나다라마바사아자차ABC 1001호 (가상동, 가상마을아파트)"
+run_case "F_building_leading_spaces" PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동" --address-override "경기도 성남시 분당구 가상로 100,$(printf '%40s' '')101동 1001호 (가상동, 가상마을아파트)"
 run_case "F_building_match"        PASS --regions "경기도 성남시 분당구:가상동:가상마을아파트:101동"
 run_case "F_building_wrong"        FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:102동"
 run_case "F_building_unit_not_it"  FAIL --regions "경기도 성남시 분당구:가상동:가상마을아파트:1001호"
