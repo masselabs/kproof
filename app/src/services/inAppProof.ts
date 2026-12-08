@@ -19,7 +19,7 @@ export const IN_APP_DAPP_NAME = 'KProof 앱';
 
 export type InAppAsk =
   | {circuitId: 'mdl_kr_ownership'}
-  | {circuitId: 'mdl_kr_age'; ageThreshold: number}
+  | {circuitId: 'mdl_kr_age'; birthFrom?: string; birthTo?: string}
   | {circuitId: 'mdl_kr_region'; regions: RegionArea[]};
 
 export interface InAppRequest {
@@ -43,7 +43,7 @@ function relayFor(deps: InAppDeps): RelayClient {
 export async function createInAppRequest(deps: InAppDeps, ask: InAppAsk): Promise<InAppRequest> {
   const inputs = buildInputs(ask.circuitId, {
     scope: IN_APP_SCOPE,
-    ...(ask.circuitId === 'mdl_kr_age' && {ageThreshold: ask.ageThreshold}),
+    ...(ask.circuitId === 'mdl_kr_age' && {birthFrom: ask.birthFrom, birthTo: ask.birthTo}),
     ...(ask.circuitId === 'mdl_kr_region' && {regions: ask.regions}),
   });
   const created = await relayFor(deps).createRequest(ask.circuitId, inputs, IN_APP_DAPP_NAME);
@@ -51,7 +51,7 @@ export async function createInAppRequest(deps: InAppDeps, ask: InAppAsk): Promis
 }
 
 /** Reads the answer the phone sent from the relay and verifies it with the SDK. */
-export async function verifyInAppAnswer(deps: InAppDeps, request: InAppRequest, now: Date): Promise<VerifyOutcome> {
+export async function verifyInAppAnswer(deps: InAppDeps, request: InAppRequest): Promise<VerifyOutcome> {
   const status = await relayFor(deps).getStatus(request.requestId);
   return verifyAnswer(
     {circuitId: request.circuitId, inputs: request.inputs},
@@ -61,7 +61,7 @@ export async function verifyInAppAnswer(deps: InAppDeps, request: InAppRequest, 
       ...(status.proof !== undefined && {proof: status.proof}),
       ...(status.publicInputs !== undefined && {publicInputs: status.publicInputs}),
     },
-    {environment: sdkEnvironment(deps.environment), now, fetchImpl: deps.fetchImpl},
+    {environment: sdkEnvironment(deps.environment), fetchImpl: deps.fetchImpl},
   );
 }
 

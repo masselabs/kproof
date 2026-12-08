@@ -15,8 +15,8 @@
 //                                 Used by D1 re-login determinism test to prove
 //                                 that nullifier is independent of signal_hash.
 //   --flags 0x0F                  ownership: disclose_flags
-//   --age-threshold N             age: minimum age (default 19)
-//   --current-year N              age: reference year (default 2026)
+//   --birth-from YYYYMMDD         age: earliest birth date (default 19850101; 0 = open)
+//   --birth-to YYYYMMDD           age: latest birth date (default 19851231; 99999999 = open)
 //   --regions "<area>[:<dong>];..."  region: the service's list, e.g.
 //                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동"
 //                                 or "경기도;서울특별시" (default "경기도")
@@ -35,7 +35,7 @@
 //   --nonanon-with-zero           ownership flags!=0 + zero owner_commit
 //   --corrupt-birth               mutate output birth_date after derivation
 //   --corrupt-address             mutate output address after derivation
-//   --year-before-birth           age: current_year := birth_year - 1
+//   --birth-nondigit              age: put a non-digit in birth_date after derivation
 //   --corrupt-scope               randomize public scope (mismatch)
 //   --corrupt-ci                  mutate ci bytes (different user)
 //
@@ -94,8 +94,8 @@ const PROVER_REGIONS_ARG = typeof args['prover-regions'] === 'string' ? args['pr
 const LEVEL_OVERRIDE = typeof args['level'] === 'string' ? parseInt(args['level'], 10) : null;
 const WITH_DONG_OVERRIDE = typeof args['with-dong'] === 'string' ? args['with-dong'] === '1' : null;
 const CORRUPT_SET = args['corrupt-set'] === true;
-const CURR_YEAR   = parseInt(typeof args['current-year']  === 'string' ? args['current-year']  : '2026', 10);
-const AGE_THRESH  = parseInt(typeof args['age-threshold'] === 'string' ? args['age-threshold'] : '19',   10);
+const BIRTH_FROM  = parseInt(typeof args['birth-from'] === 'string' ? args['birth-from'] : '19850101', 10);
+const BIRTH_TO    = parseInt(typeof args['birth-to']   === 'string' ? args['birth-to']   : '19851231', 10);
 
 // INERT in v4 — accepted for CLI compatibility + D1 regression guard.
 // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
@@ -112,10 +112,10 @@ const CORRUPT_NULLIFIER     = args['corrupt-nullifier']     === true;
 const CORRUPT_OWNER_COMMIT  = args['corrupt-owner-commit']  === true;
 const ANON_WITH_NONZERO     = args['anon-with-nonzero']     === true;
 const NONANON_WITH_ZERO     = args['nonanon-with-zero']     === true;
-const YEAR_BEFORE_BIRTH     = args['year-before-birth']     === true;
+const BIRTH_NONDIGIT        = args['birth-nondigit']        === true;
 const CORRUPT_BIRTH         = args['corrupt-birth']         === true;
 // Corrupt the year digits (bytes 0-3) of birth_date so assert_age fails.
-// --corrupt-birth only mutates byte 7 (day digit) which assert_age ignores.
+// --corrupt-birth only mutates byte 7 (the last day digit).
 const CORRUPT_BIRTH_YEAR    = args['corrupt-birth-year']    === true;
 const CORRUPT_ADDRESS       = args['corrupt-address']       === true;
 // Corrupt bytes in the FIRST token of address (bytes 0-8) so address_prefix no longer matches.
@@ -269,9 +269,8 @@ if (NONANON_WITH_ZERO && disclose_flags !== 0) owner_commit = Buffer.alloc(32);
 let outBirth   = birth;
 let outAddress = address;
 if (CORRUPT_BIRTH) {
-  // Flips the day digit (byte 7). NOTE: assert_age only reads bytes 0-3
-  // (the year), so this does NOT cause a circuit failure in v4. This flag
-  // is kept for compatibility; use --corrupt-birth-year for a real FAIL.
+  // Flips the last day digit (byte 7): 19850615 -> 19850619, still inside a
+  // 1985 range, so it passes there; a range ending on the 15th refuses it.
   outBirth = Buffer.from(birth);
   outBirth[7] = outBirth[7] === 0x39 ? 0x30 : 0x39;
 }
@@ -297,10 +296,10 @@ if (CORRUPT_ADDRESS_TOKEN) {
   outAddress[0] = outAddress[0] ^ 0x01;
 }
 
-let outCurrYear = CURR_YEAR;
-if (YEAR_BEFORE_BIRTH) {
-  const birthYear = parseInt(answer.birth.slice(0, 4), 10);
-  outCurrYear = birthYear - 1;
+if (BIRTH_NONDIGIT) {
+  // ':' is 0x3a, one past '9': the circuit must refuse it rather than read 10.
+  outBirth = Buffer.from(outBirth);
+  outBirth[6] = 0x3a;
 }
 
 // ───────────────────────────────────────────────
@@ -327,8 +326,8 @@ if (CIRCUIT === 'ownership') {
   lines.push(`disclose_flags    = ${disclose_flags}`);
   lines.push(`owner_commit      = ${tomlArray(owner_commit)}`);
 } else if (CIRCUIT === 'age') {
-  lines.push(`age_threshold     = ${AGE_THRESH}`);
-  lines.push(`current_year      = ${outCurrYear}`);
+  lines.push(`birth_from        = ${BIRTH_FROM}`);
+  lines.push(`birth_to          = ${BIRTH_TO}`);
 } else if (CIRCUIT === 'region') {
   lines.push(`region_set        = ${tomlArray(region_set)}`);
 }
@@ -384,8 +383,7 @@ if (CIRCUIT === 'ownership') {
   console.log('  disclose_flags   = 0x' + disclose_flags.toString(16).padStart(2, '0'));
   console.log('  owner_commit     = 0x' + owner_commit.toString('hex'));
 } else if (CIRCUIT === 'age') {
-  console.log('  age_threshold    =', AGE_THRESH);
-  console.log('  current_year     =', outCurrYear);
+  console.log('  birth range      =', BIRTH_FROM, '..', BIRTH_TO);
 } else if (CIRCUIT === 'region') {
   console.log('  region_set       = 0x' + region_set.toString('hex'));
   console.log('  level            =', regionLevel, ' with_dong =', regionWithDong);

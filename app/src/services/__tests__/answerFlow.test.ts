@@ -50,7 +50,7 @@ function verified(cards: Vault['cards']): Vault {
 const request: ProofRequest = {
   requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
   circuitId: 'mdl_kr_age',
-  inputs: {circuitId: 'mdl_kr_age', scope: 'demo', ageThreshold: 19},
+  inputs: {circuitId: 'mdl_kr_age', scope: 'demo', birthTo: '20071027'},
   callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
   dappName: '데모',
   createdAt: '2026-10-27T00:00:00.000Z',
@@ -176,7 +176,7 @@ describe('approveAndProve', () => {
 
   test('a card that cannot satisfy the request sends nothing (E2002)', async () => {
     const {deps, posts} = setup();
-    const r = await approveAndProve(deps, {...request, inputs: {circuitId: 'mdl_kr_age', scope: 'd', ageThreshold: 40}}, 'comrc_v1_5', () => undefined);
+    const r = await approveAndProve(deps, {...request, inputs: {circuitId: 'mdl_kr_age', scope: 'd', birthTo: '19861027'}}, 'comrc_v1_5', () => undefined);
     expect(r).toMatchObject({answered: false, code: 'E2002'});
     expect(posts).toHaveLength(0);
   });
@@ -197,7 +197,7 @@ describe('approveAndProve', () => {
     for (const fields of cards) {
       for (const inputs of [
         {circuitId: 'mdl_kr_ownership' as const, scope: 'd'},
-        {circuitId: 'mdl_kr_age' as const, scope: 'd', ageThreshold: 19},
+        {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '20071208'},
         {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '경기도'}]},
       ]) {
         resetClaimsForTests();

@@ -68,7 +68,7 @@
   },
   "factDesc": {
     "mdl_kr_ownership": "유효한 모바일 신분증을 가진 사람이라는 것",
-    "mdl_kr_age": "서비스가 정한 나이 이상이라는 것(출생 연도 기준). 생년월일은 보내지 않음",
+    "mdl_kr_age": "서비스가 정한 나이 조건(만 나이, 나이대, 출생 연도, 출생일 범위)에 맞는다는 것. 생년월일은 보내지 않음",
     "mdl_kr_region": "특정 지역(시·도부터 동까지)에 산다는 것. 주소는 보내지 않음"
   },
   "proofs": {
@@ -80,7 +80,7 @@
     "noCard": "신분증 없음",
     "tryInApp": "앱에서 증명해 보기",
     "starting": "요청 만드는 중…",
-    "ageOption": "{{age}}세 이상",
+    "ageOption": "만 {{age}}세 이상",
     "inAppNote": "\"앱에서 증명해 보기\"는 데모 사이트처럼 실제 요청을 만들어 이 앱에서 증명하고, 그 증명을 체인에서 검증해 보여 줍니다."
   },
   "request": {
@@ -91,16 +91,16 @@
     "inAppName": "KProof 앱",
     "question": {
       "mdl_kr_ownership": "유효한 모바일 신분증을 가진\n사람인지 확인하려고 합니다",
-      "mdl_kr_age": "{{age}}세 이상인지\n확인하려고 합니다",
+      "mdl_kr_age": "{{range}}인지\n확인하려고 합니다",
       "mdl_kr_region": "{{region}}에 사는지\n확인하려고 합니다"
     },
-    "ageBasis": "나이는 출생 연도로 계산합니다(올해 − 출생 연도).",
+    "ageBasis": "나이는 생년월일과 오늘 날짜로 계산합니다(만 나이).",
     "useCard": "{{card, josa(p: 로)}} 증명",
     "change": "바꾸기",
     "sends": "상대에게 가는 것",
     "sendsFact": {
       "mdl_kr_ownership": "유효한 모바일 신분증을 가졌다는 사실 하나",
-      "mdl_kr_age": "{{age}}세 이상이라는 사실 하나",
+      "mdl_kr_age": "{{range}}에 해당한다는 사실 하나",
       "mdl_kr_region": "{{region}}에 산다는 사실 하나"
     },
     "sendsNullifier": "이 서비스에서만 쓰는 중복 확인 값",
@@ -117,7 +117,7 @@
     "goAdd": "신분증 가져오기"
   },
   "cannot": {
-    "ageBelow": "이 신분증의 출생 연도로는 {{age}}세 이상이 아닙니다.",
+    "birthOutside": "이 신분증의 생년월일은 요청한 조건({{range}})에 맞지 않습니다.",
     "noAddress": "이 신분증에는 주소가 없어 거주 시·도를 증명할 수 없습니다.",
     "noDong": "이 신분증 주소에는 법정동 표기가 없어 동까지 증명할 수 없습니다.",
     "regionDiffers": "이 신분증의 주소는 {{region, josa(p: 가)}} 아닙니다.",
@@ -163,8 +163,7 @@
       "public_input_count": "공개 입력 수",
       "public_input_format": "형식",
       "scope": "서비스 범위",
-      "age_threshold": "나이 조건",
-      "current_year": "기준 연도",
+      "birth_range": "출생일 범위",
       "region": "지역",
       "on_chain": "온체인 검증"
     }
@@ -218,7 +217,7 @@
     },
     "what": {
       "mdl_kr_ownership": "본인 확인",
-      "mdl_kr_age": "{{age}}세 이상",
+      "mdl_kr_age": "{{range}}",
       "mdl_kr_region": "{{region}} 거주"
     }
   },
@@ -268,6 +267,16 @@
     "coresidence_v1_5": {"name": "모바일 외국인등록증", "plain": "외국인등록증", "short": "외국인"}
   },
   "regionsAny": "{{list}} 중 한 곳",
+  "birthRange": {
+    "minAge": "만 {{age}}세 이상",
+    "maxAge": "만 {{age}}세 이하",
+    "age": "만 {{age}}세",
+    "ages": "만 {{min}}~{{max}}세",
+    "year": "{{year}}년생",
+    "before": "{{date}} 이전 출생",
+    "after": "{{date}} 이후 출생",
+    "between": "{{from}}~{{to}} 출생"
+  },
   "regions": {
     "서울특별시": "서울특별시",
     "부산광역시": "부산광역시",

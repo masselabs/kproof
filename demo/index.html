@@ -28,10 +28,16 @@
           <legend>무엇을 증명받을까요?</legend>
         </fieldset>
 
-        <label class="field" id="field-ageThreshold" hidden>
-          <span>최소 나이</span>
-          <input name="ageThreshold" inputmode="numeric" autocomplete="off" value="19" />
-        </label>
+        <div class="field" id="field-birthRange" hidden>
+          <span>출생일 범위 (YYYYMMDD, 한쪽은 비워도 됩니다)</span>
+          <div class="range-row">
+            <input name="birthFrom" inputmode="numeric" autocomplete="off" placeholder="시작일" aria-label="출생일 시작" />
+            <span>~</span>
+            <input name="birthTo" inputmode="numeric" autocomplete="off" placeholder="끝일" aria-label="출생일 끝" />
+          </div>
+          <div class="presets" id="birth-presets"></div>
+          <small id="birth-range-note"></small>
+        </div>
 
         <label class="field" id="field-regions" hidden>
           <span>지역 (한 줄에 한 곳, 최대 16곳)</span>

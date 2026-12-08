@@ -3,7 +3,7 @@
  * order of each circuit's `main()` at the pinned circuits commit:
  *
  *   mdl_kr_ownership(scope, nullifier_value, disclose_flags, owner_commit, ci, name, birth_date, telno, sex)
- *   mdl_kr_age      (scope, nullifier_value, age_threshold, current_year, ci, birth_date)
+ *   mdl_kr_age      (scope, nullifier_value, birth_from, birth_to, ci, birth_date)
  *   mdl_kr_region   (scope, nullifier_value, region_set, ci, address, level, with_dong, regions[16][32])
  *
  * Ported from proofport-app src/utils/mdlKr.ts (v4 layout), with ethers
@@ -19,7 +19,7 @@
  */
 import {keccak_256} from '@noble/hashes/sha3';
 import {concatBytes, utf8Encode} from './bytes';
-import {regionSetBytes, regionSetHash} from '@kproof/sdk';
+import {OPEN_BIRTH_FROM, OPEN_BIRTH_TO, regionSetBytes, regionSetHash} from '@kproof/sdk';
 import type {RequestInputs} from './request';
 
 export const CI_LEN = 88;
@@ -61,12 +61,8 @@ export function nullifierParts(ciSlot: Uint8Array, scope: string): {scope: Uint8
   return {scope: scopeHash, nullifier, ci: ciBytes};
 }
 
-/**
- * The flat input array for `generateNoirProof`. `currentYear` is passed in:
- * the age circuit compares it with the birth year, and it is a public input
- * the verifier sees.
- */
-export function buildCircuitInputs(card: CardSecrets, request: RequestInputs, currentYear: number): string[] {
+/** The flat input array for `generateNoirProof`. */
+export function buildCircuitInputs(card: CardSecrets, request: RequestInputs): string[] {
   const base = nullifierParts(card.ciSlot, request.scope);
   switch (request.circuitId) {
     case 'mdl_kr_ownership': {
@@ -92,8 +88,9 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs, cu
       return [
         ...dec(base.scope),
         ...dec(base.nullifier),
-        String(request.ageThreshold),
-        String(currentYear),
+        // Open ends as the circuit and the SDK write them.
+        String(request.birthFrom ?? OPEN_BIRTH_FROM),
+        String(request.birthTo ?? OPEN_BIRTH_TO),
         ...dec(base.ci),
         ...dec(birth),
       ];

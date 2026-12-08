@@ -14,14 +14,9 @@ import {importedHere, type StoredCard} from '../services/importCard';
  * `why` is what the screen explains (in the person's language); `reason` is
  * the developer detail logged and sent to the relay, without personal data.
  */
-export type Infeasible = 'noNullifierSource' | 'importAgain' | 'ageBelow' | 'noAddress' | 'noDong' | 'regionDiffers';
+export type Infeasible = 'noNullifierSource' | 'importAgain' | 'birthOutside' | 'noAddress' | 'noDong' | 'regionDiffers';
 export type Feasibility = {ok: true} | {ok: false; why: Infeasible; reason: string};
 
-/** Birth year from "YYYYMMDD", as `assert_age` reads the first four bytes. */
-export function birthYear(birth: string): number {
-  if (!/^\d{8}$/.test(birth)) throw new Error('birth must be eight digits (YYYYMMDD)');
-  return Number(birth.slice(0, 4));
-}
 
 /**
  * What the feasibility check reads. `ciSlot` is absent when nothing can fill
@@ -46,16 +41,17 @@ export function slotForRequestCheck(gate: IdentityGate): Uint8Array | 'identity'
   return 'identity';
 }
 
-export function canProve(card: CardForCheck, request: RequestInputs, currentYear: number): Feasibility {
+export function canProve(card: CardForCheck, request: RequestInputs): Feasibility {
   // Every circuit derives its one-per-person value from the ci slot; a card without one cannot answer any request.
   if (card.ciSlot === undefined) return {ok: false, why: 'noNullifierSource', reason: 'card has no ci slot material; it must be imported again'};
   switch (request.circuitId) {
     case 'mdl_kr_ownership':
       return {ok: true};
     case 'mdl_kr_age': {
-      const year = birthYear(card.birth);
-      if (currentYear < year || currentYear - year < request.ageThreshold) {
-        return {ok: false, why: 'ageBelow', reason: `card is under the requested age ${request.ageThreshold}`};
+      // The circuit compares YYYYMMDD numbers; eight digits compare the same as text.
+      if (!/^\d{8}$/.test(card.birth)) return {ok: false, why: 'birthOutside', reason: 'card birth date is not eight digits'};
+      if ((request.birthFrom !== undefined && card.birth < request.birthFrom) || (request.birthTo !== undefined && card.birth > request.birthTo)) {
+        return {ok: false, why: 'birthOutside', reason: 'card birth date is outside the requested range'};
       }
       return {ok: true};
     }
@@ -88,13 +84,12 @@ export function canProve(card: CardForCheck, request: RequestInputs, currentYear
  * path refuses it too, services/answerFlow.ts); otherwise the card is checked
  * with the ci slot the identity verification will fill (slotForRequestCheck).
  */
-export function requestFeasibility(card: StoredCard, gate: IdentityGate, importOrigin: string, request: RequestInputs, currentYear: number): Feasibility {
+export function requestFeasibility(card: StoredCard, gate: IdentityGate, importOrigin: string, request: RequestInputs): Feasibility {
   if (!importedHere(card, importOrigin)) {
     return {ok: false, why: 'importAgain', reason: 'card imported through another server; it must be imported again'};
   }
   return canProve(
     {ciSlot: slotForRequestCheck(gate), name: card.fields.name, birth: card.fields.birth, address: card.fields.address},
     request,
-    currentYear,
   );
 }

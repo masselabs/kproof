@@ -42,17 +42,17 @@ describe('createInAppRequest', () => {
 
   test('age and region carry exactly their own input', async () => {
     let f = fakeFetch(creating());
-    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', ageThreshold: 19});
-    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, ageThreshold: 19});
+    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', birthTo: '20071208'});
+    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, birthTo: '20071208'});
     f = fakeFetch(creating());
     await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_region', regions: [{area: '전북특별자치도'}]});
     expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, regions: [{area: '전북특별자치도'}]});
   });
 
-  test('an age the SDK refuses never reaches the relay', async () => {
-    for (const n of [0, 151, 19.5, Number.NaN]) {
+  test('a birth range the SDK refuses never reaches the relay', async () => {
+    for (const range of [{}, {birthTo: '20071232'}, {birthFrom: '20080101', birthTo: '20071231'}]) {
       const {fetchImpl, calls} = fakeFetch(creating());
-      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_age', ageThreshold: n})).rejects.toBeInstanceOf(InputError);
+      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_age', ...range})).rejects.toBeInstanceOf(InputError);
       expect(calls).toHaveLength(0);
     }
   });
@@ -76,7 +76,7 @@ describe('verifyInAppAnswer', () => {
 
   test('reads the answer back from the relay and lets the SDK judge it', async () => {
     const {fetchImpl, calls} = fakeFetch({[`${RELAY}/proof/${REQUEST_ID}`]: [{requestId: REQUEST_ID, status: 'cancelled'}]});
-    const outcome = await verifyInAppAnswer({environment: 'staging', fetchImpl}, request, new Date('2026-10-27T12:00:00Z'));
+    const outcome = await verifyInAppAnswer({environment: 'staging', fetchImpl}, request);
     expect(calls.map((c) => c.url)).toEqual([`${RELAY}/proof/${REQUEST_ID}`]);
     expect(outcome.valid).toBe(false);
     expect(outcome.checks.find((c) => c.name === 'status')).toMatchObject({ok: false});
@@ -89,7 +89,7 @@ describe('verifyInAppAnswer', () => {
       [`${RELAY}/proof/${REQUEST_ID}`]: [{requestId: REQUEST_ID, status: 'completed', circuit: 'mdl_kr_ownership', proof: '0xabcd', publicInputs: words}],
       'https://sepolia-rpc.giwa.io': [{jsonrpc: '2.0', id: 1, result: `0x${'00'.repeat(31)}01`}],
     });
-    const outcome = await verifyInAppAnswer({environment: 'staging', fetchImpl}, request, new Date('2026-10-27T12:00:00Z'));
+    const outcome = await verifyInAppAnswer({environment: 'staging', fetchImpl}, request);
     expect(outcome.valid).toBe(false);
     expect(outcome.checks.find((c) => c.name === 'scope')).toMatchObject({ok: false});
     expect(calls[0].url).toBe(`${RELAY}/proof/${REQUEST_ID}`);

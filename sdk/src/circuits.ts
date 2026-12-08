@@ -42,7 +42,7 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
     publicInputs: 66,
     scope: 0,
     nullifier: 32,
-    extra: { ageThreshold: { offset: 64, words: 1 }, currentYear: { offset: 65, words: 1 } },
+    extra: { birthFrom: { offset: 64, words: 1 }, birthTo: { offset: 65, words: 1 } },
   },
   mdl_kr_region: {
     dir: 'mdl/kr-region',

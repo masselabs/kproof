@@ -18,7 +18,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 type Verdict = {state: 'running'} | {state: 'done'; outcome: VerifyOutcome} | {state: 'failed'; detail: string};
 
-const CHECK_NAMES = ['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'age_threshold', 'current_year', 'region', 'on_chain'] as const;
+const CHECK_NAMES = ['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'birth_range', 'region', 'on_chain'] as const;
 type CheckName = (typeof CHECK_NAMES)[number];
 
 /** A verification check's label; a check this build has no label for shows its own name. */
@@ -46,7 +46,7 @@ function Verification({verifyMs, inApp}: {verifyMs: number; inApp: InAppRequest 
   useEffect(() => {
     if (inApp === null) return;
     let live = true;
-    verifyInAppAnswer({environment: BUILD_ENV, fetchImpl: fetch}, inApp, new Date()).then(
+    verifyInAppAnswer({environment: BUILD_ENV, fetchImpl: fetch}, inApp).then(
       (outcome) => {
         console.log(`[in-app] verify ${inApp.requestId}: valid=${outcome.valid} ${outcome.checks.map((c) => `${c.name}=${c.ok}`).join(' ')}`);
         if (live) setVerdict({state: 'done', outcome});

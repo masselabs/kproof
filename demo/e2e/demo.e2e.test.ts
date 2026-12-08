@@ -12,7 +12,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { RelayClient, buildInputs, checkAnswer, verifyAnswer, type CircuitId, type RequestStatus } from '@kproof/sdk';
+import { RelayClient, birthRangeForAge, buildInputs, checkAnswer, verifyAnswer, type CircuitId, type RequestStatus } from '@kproof/sdk';
 import { CU_SCOPE_PREFIX } from '../src/cu/useCuProof';
 import { translateCu } from '../src/cu/i18n';
 
@@ -25,7 +25,7 @@ function required(name: string): string {
 const API = required('KPROOF_E2E_API_URL');
 const DEMO = required('KPROOF_E2E_DEMO_URL');
 const client = new RelayClient({ apiUrl: API, pollIntervalMs: 1000 });
-const values = { scope: `kproof-demo-e2e:${Date.now()}`, ageThreshold: '19', regions: [{ area: '전북특별자치도' }] };
+const values = { scope: `kproof-demo-e2e:${Date.now()}`, birthTo: '20071208', regions: [{ area: '전북특별자치도' }] };
 const CIRCUIT_IDS: CircuitId[] = ['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region'];
 
 function decodeDeepLink(deepLink: string): Record<string, unknown> {
@@ -165,7 +165,8 @@ describe('request -> app answer -> page update, on the real relay', () => {
     const publicInputs: string[] = [];
     for (let i = 0; i < raw.length; i += 32) publicInputs.push('0x' + raw.subarray(i, i + 32).toString('hex'));
 
-    const inputs = buildInputs('mdl_kr_age', { scope: values.scope, ageThreshold: 41 });
+    // The SDK's age fixture proves the range 19850101..19851231.
+    const inputs = buildInputs('mdl_kr_age', { scope: values.scope, birthFrom: '19850101', birthTo: '19851231' });
     const created = await client.createRequest('mdl_kr_age', inputs, 'KProof 데모');
     expect((await appAnswers(created.requestId, { status: 'completed', circuit: 'mdl_kr_age', proof, publicInputs })).status).toBe(200);
     const answer = await client.getStatus(created.requestId);
@@ -177,17 +178,17 @@ describe('request -> app answer -> page update, on the real relay', () => {
     expect(outcome.checks.find((c) => c.name === 'on_chain')).toMatchObject({ ok: true });
 
     // The CU checkout refuses the same real answer before any verifier runs: it is not for its request.
-    const cu = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, ageThreshold: 19 });
+    const cu = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, ...birthRangeForAge({ minAge: 19 }, new Date()) });
     const refused = checkAnswer({ circuitId: 'mdl_kr_age', inputs: cu }, answer, { environment: 'staging' });
     expect(refused.valid).toBe(false);
-    expect(refused.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'age_threshold']);
+    expect(refused.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'birth_range']);
     expect(refused.checks.some((c) => c.name === 'on_chain')).toBe(false);
   });
 
   // The relay takes 10 requests a minute from one address; this file makes 9.
   it('CU checkout: the relay takes its request, and the deep link carries it exactly', async () => {
     // English, with '&': Korean names are already covered by the requests above.
-    const inputs = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, ageThreshold: 19 });
+    const inputs = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, ...birthRangeForAge({ minAge: 19 }, new Date()) });
     const dappName = translateCu('en', 'CU 성인인증 및 dKRW 결제');
     expect(dappName).toBe('CU age verification & dKRW payment');
     const created = await client.createRequest('mdl_kr_age', inputs, dappName);

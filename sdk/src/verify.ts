@@ -13,7 +13,7 @@
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { lookupCircuit, lookupNetwork, type CircuitId, type CircuitLayout, type Environment } from './circuits.js';
-import { MAX_REGIONS, checkAge, checkRegions, checkText, type RegionArea } from './requests.js';
+import { MAX_REGIONS, OPEN_BIRTH_FROM, OPEN_BIRTH_TO, checkBirthRange, checkRegions, checkText, type RegionArea } from './requests.js';
 
 export interface VerifyRequest {
   circuitId: CircuitId;
@@ -29,7 +29,7 @@ export interface VerifyAnswer {
 }
 
 export interface Check {
-  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'age_threshold' | 'current_year' | 'region' | 'on_chain';
+  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'birth_range' | 'region' | 'on_chain';
   ok: boolean;
   detail: string;
 }
@@ -45,8 +45,6 @@ export interface VerifyOutcome {
 
 export interface CheckOptions {
   environment: Environment;
-  /** Clock for the current-year check; defaults to the real clock. */
-  now?: Date;
 }
 
 export interface VerifyOptions extends CheckOptions {
@@ -190,30 +188,24 @@ function check(checks: Check[], name: Check['name'], fn: () => string): boolean 
   }
 }
 
-function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, words: string[], inputs: Record<string, unknown>, now: Date): void {
+function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, words: string[], inputs: Record<string, unknown>): void {
   check(checks, 'scope', () => {
     const expected = scopeHash(checkText('scope', inputs.scope));
     if (!sameBytes(readBytes(words, layout.scope, 32), expected)) throw new Error('the proof was made for a different scope');
     return 'matches the request';
   });
   if (id === 'mdl_kr_age') {
-    const ageField = layout.extra.ageThreshold!;
-    const yearField = layout.extra.currentYear!;
-    check(checks, 'age_threshold', () => {
-      const want = BigInt(checkAge(inputs.ageThreshold));
-      const got = readNumber(words, ageField.offset);
-      if (got !== want) throw new Error(`the proof is for age ${got}, the request asked ${want}`);
-      return `age ${want}`;
-    });
-    check(checks, 'current_year', () => {
-      // The app proves with its own clock. Accept this Korean year, and last
-      // year only within a day of New Year, so a proof made at 23:59 on
-      // 31 December still verifies a minute later.
-      const got = readNumber(words, yearField.offset);
-      const thisYear = BigInt(koreanYear(now));
-      const dayAgo = BigInt(koreanYear(new Date(now.getTime() - 86_400_000)));
-      if (got !== thisYear && got !== dayAgo) throw new Error(`the proof uses year ${got}, not ${thisYear}`);
-      return `year ${got}`;
+    const fromField = layout.extra.birthFrom!;
+    const toField = layout.extra.birthTo!;
+    check(checks, 'birth_range', () => {
+      // The request's range, its open ends as the circuit writes them.
+      const range = checkBirthRange({ birthFrom: inputs.birthFrom, birthTo: inputs.birthTo });
+      const wantFrom = BigInt(range.birthFrom ?? OPEN_BIRTH_FROM);
+      const wantTo = BigInt(range.birthTo ?? OPEN_BIRTH_TO);
+      const gotFrom = readNumber(words, fromField.offset);
+      const gotTo = readNumber(words, toField.offset);
+      if (gotFrom !== wantFrom || gotTo !== wantTo) throw new Error(`the proof is for births ${gotFrom}..${gotTo}, the request asked ${wantFrom}..${wantTo}`);
+      return `${range.birthFrom ?? 'any'} .. ${range.birthTo ?? 'any'}`;
     });
   }
   if (id === 'mdl_kr_region') {
@@ -278,7 +270,7 @@ function runChecks(request: VerifyRequest, answer: VerifyAnswer, options: CheckO
   } catch {
     nullifier = undefined;
   }
-  circuitChecks(checks, id, layout, words, request.inputs, options.now ?? new Date());
+  circuitChecks(checks, id, layout, words, request.inputs);
   return { checks, nullifier, network: net, proof: { hex: answer.proof!, words } };
 }
 

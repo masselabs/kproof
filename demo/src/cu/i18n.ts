@@ -103,8 +103,8 @@ export const CU_EN: Record<string, string> = {
   '검증용 공개 입력 {count}개': 'Public inputs for verification: {count}',
   '요청 메타데이터': 'Request metadata',
   '요청 ID · 회로 · 상태': 'Request ID · Circuit · Status',
-  '공개 입력에는 요청 범위 해시, nullifier, 나이 기준, 기준 연도가 포함됩니다.':
-    'Public inputs include the scope hash, nullifier, age threshold and reference year.',
+  '공개 입력에는 요청 범위 해시, nullifier, 생년월일 범위의 시작일과 끝일이 포함됩니다.':
+    'Public inputs include the scope hash, nullifier, and the first and last birth dates of the range.',
   '전달하지 않는 개인정보': 'Personal data not shared',
   이름: 'Name',
   생년월일: 'Date of birth',
@@ -139,8 +139,7 @@ export const CU_EN: Record<string, string> = {
   '공개 입력 개수': 'Public input count',
   '증명 형식': 'Proof format',
   '이번 구매 요청': 'Current purchase request',
-  '19세 조건': 'Age threshold: 19',
-  '기준 연도': 'Reference year',
+  '만 19세 조건': 'Age 19 or over (international age)',
   '지역 조건': 'Region requirement',
   '온체인 증명 검증': 'On-chain proof verification',
   '오프체인 증명 검증': 'Off-chain proof verification',

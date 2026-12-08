@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CIRCUITS, NETWORKS, type CircuitId } from '../circuits';
-import { checkAnswer, encodeVerifyCall, koreanYear, readBytes, regionEntryHash, regionSetBytes, regionSetHash, scopeHash, verifyAnswer, verifyOnChain } from '../verify';
+import { checkAnswer, encodeVerifyCall, readBytes, regionEntryHash, regionSetBytes, regionSetHash, scopeHash, verifyAnswer, verifyOnChain } from '../verify';
 import type { RegionArea } from '../requests';
 
-const NOW = new Date('2026-10-27T12:00:00Z');
 const word = (n: number | bigint) => `0x${BigInt(n).toString(16).padStart(64, '0')}`;
 const byteWords = (b: Uint8Array) => Array.from(b, (x) => word(x));
 const PROOF = '0x' + 'ab'.repeat(200);
@@ -15,10 +14,10 @@ function rpc(result: string | { error: string }) {
 const TRUE = '0x' + '0'.repeat(63) + '1';
 const FALSE = '0x' + '0'.repeat(64);
 
-function ageAnswer(over: { scope?: string; age?: number; year?: number } = {}) {
+function ageAnswer(over: { scope?: string; from?: number; to?: number } = {}) {
   return {
     status: 'completed', circuit: 'mdl_kr_age', proof: PROOF,
-    publicInputs: [...byteWords(scopeHash(over.scope ?? 's')), ...byteWords(NULLIFIER), word(over.age ?? 19), word(over.year ?? 2026)],
+    publicInputs: [...byteWords(scopeHash(over.scope ?? 's')), ...byteWords(NULLIFIER), word(over.from ?? 19850101), word(over.to ?? 19851231)],
   };
 }
 function regionAnswer(regions: RegionArea[]) {
@@ -33,15 +32,15 @@ function ownershipAnswer() {
     publicInputs: [...byteWords(scopeHash('s')), ...byteWords(NULLIFIER), word(0), ...byteWords(new Uint8Array(32))],
   };
 }
-const ageRequest = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: 's', ageThreshold: 19 } };
+const ageRequest = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: 's', birthFrom: '19850101', birthTo: '19851231' } };
 const failed = (o: { checks: { name: string; ok: boolean }[] }) => o.checks.filter((c) => !c.ok).map((c) => c.name);
 
 describe('verifyAnswer: a correct answer', () => {
   it('passes every check, reads the nullifier, and asks the pinned verifier with the exact call', async () => {
     const fetchImpl = rpc(TRUE);
-    const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'staging', now: NOW, fetchImpl });
+    const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'staging', fetchImpl });
     expect(out.valid).toBe(true);
-    expect(out.checks.map((c) => c.name)).toEqual(['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'age_threshold', 'current_year', 'on_chain']);
+    expect(out.checks.map((c) => c.name)).toEqual(['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'birth_range', 'on_chain']);
     expect(out.nullifier).toBe('0x' + Array.from(NULLIFIER, (x) => x.toString(16).padStart(2, '0')).join(''));
     expect(out.issuerVerified).toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -74,14 +73,14 @@ describe('verifyAnswer: a correct answer', () => {
 
   it('a Korean/emoji scope hashes as UTF-8', async () => {
     const scope = '서비스-😀';
-    const out = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs: { scope, ageThreshold: 19 } }, ageAnswer({ scope }), { environment: 'staging', now: NOW, fetchImpl: rpc(TRUE) });
+    const out = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs: { scope, birthFrom: '19850101', birthTo: '19851231' } }, ageAnswer({ scope }), { environment: 'staging', fetchImpl: rpc(TRUE) });
     expect(out.valid).toBe(true);
   });
 });
 
 describe('verifyAnswer: refusals name the reason', () => {
-  const run = (answer: object, req: { circuitId: CircuitId; inputs: Record<string, unknown> } = ageRequest, fetchImpl = rpc(TRUE), now = NOW) =>
-    verifyAnswer(req, answer as never, { environment: 'staging', now, fetchImpl });
+  const run = (answer: object, req: { circuitId: CircuitId; inputs: Record<string, unknown> } = ageRequest, fetchImpl = rpc(TRUE)) =>
+    verifyAnswer(req, answer as never, { environment: 'staging', fetchImpl });
 
   it('a different scope', async () => {
     const out = await run(ageAnswer({ scope: 'other' }));
@@ -89,21 +88,25 @@ describe('verifyAnswer: refusals name the reason', () => {
     expect(failed(out)).toEqual(['scope']);
   });
 
-  it.each([18, 20, 0, 151])('an age of %s when 19 was asked', async (age) => {
-    expect(failed(await run(ageAnswer({ age })))).toEqual(['age_threshold']);
+  it.each([
+    ['an earlier start', { from: 19800101 }],
+    ['a later end', { to: 19861231 }],
+    ['an open start', { from: 0 }],
+    ['an open end', { to: 99999999 }],
+  ])('a range with %s than the request asked', async (_label, over) => {
+    expect(failed(await run(ageAnswer(over)))).toEqual(['birth_range']);
   });
 
-  it.each([2025, 2027, 0])('the year %s in October 2026', async (year) => {
-    expect(failed(await run(ageAnswer({ year })))).toEqual(['current_year']);
+  it('open ends are 0 and 99999999 in the proof', async () => {
+    const onlyTo = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: 's', birthTo: '20071208' } };
+    expect((await run(ageAnswer({ from: 0, to: 20071208 }), onlyTo)).valid).toBe(true);
+    const onlyFrom = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: 's', birthFrom: '19761209' } };
+    expect((await run(ageAnswer({ from: 19761209, to: 99999999 }), onlyFrom)).valid).toBe(true);
   });
 
-  it('last year is accepted only within a day of the Korean New Year', async () => {
-    const newYear = new Date('2026-12-31T15:30:00Z'); // 00:30 on 1 January 2027 in Korea
-    expect(koreanYear(newYear)).toBe(2027);
-    expect((await run(ageAnswer({ year: 2026 }), ageRequest, rpc(TRUE), newYear)).valid).toBe(true);
-    expect((await run(ageAnswer({ year: 2027 }), ageRequest, rpc(TRUE), newYear)).valid).toBe(true);
-    const later = new Date('2027-01-03T00:00:00Z');
-    expect(failed(await run(ageAnswer({ year: 2026 }), ageRequest, rpc(TRUE), later))).toEqual(['current_year']);
+  it('a request with a malformed range fails the check', async () => {
+    const bad = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: 's', birthFrom: '19851232' } };
+    expect(failed(await run(ageAnswer(), bad))).toEqual(['birth_range']);
   });
 
   it('a different region, a different list, a list one area short, and the retired name 전라북도', async () => {
@@ -178,7 +181,7 @@ describe('verifyAnswer: refusals name the reason', () => {
   });
 
   it('a request whose own inputs are invalid fails that check, not silently passes', async () => {
-    const req = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: '', ageThreshold: 19 } };
+    const req = { circuitId: 'mdl_kr_age' as CircuitId, inputs: { scope: '', birthFrom: '19850101', birthTo: '19851231' } };
     expect(failed(await run(ageAnswer({ scope: '' }), req))).toEqual(['scope']);
   });
 });
@@ -193,7 +196,7 @@ describe('verifyAnswer: unknown keys throw by name', () => {
     expect(NETWORKS.production.relayUrl).not.toBe(NETWORKS.staging.relayUrl);
     expect({ ...NETWORKS.production, relayUrl: '' }).toEqual({ ...NETWORKS.staging, relayUrl: '' });
     const fetchImpl = rpc(TRUE);
-    const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'production', now: NOW, fetchImpl });
+    const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'production', fetchImpl });
     expect(out.valid).toBe(true);
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe(NETWORKS.production.rpcUrl);
@@ -264,9 +267,9 @@ describe('encoding helpers', () => {
 describe('checkAnswer: every check but the proof, with no network', () => {
   it('passes a matching answer with the same checks as verifyAnswer, minus on_chain', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const out = checkAnswer(ageRequest, ageAnswer(), { environment: 'staging', now: NOW });
+    const out = checkAnswer(ageRequest, ageAnswer(), { environment: 'staging' });
     expect(out.valid).toBe(true);
-    expect(out.checks.map((c) => c.name)).toEqual(['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'age_threshold', 'current_year']);
+    expect(out.checks.map((c) => c.name)).toEqual(['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'birth_range']);
     expect(out.network).toEqual({ chainId: NETWORKS.staging.chainId, verifier: NETWORKS.staging.verifiers.mdl_kr_age });
     expect(out.nullifier).toMatch(/^0x0102/);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -275,21 +278,20 @@ describe('checkAnswer: every check but the proof, with no network', () => {
 
   it.each([
     ['scope', ageAnswer({ scope: 'other' })],
-    ['age_threshold', ageAnswer({ age: 18 })],
-    ['current_year', ageAnswer({ year: 2024 })],
+    ['birth_range', ageAnswer({ to: 19860101 })],
     ['circuit', { ...ageAnswer(), circuit: 'mdl_kr_ownership' }],
   ] as const)('refuses an answer whose %s differs from the request', (name, answer) => {
-    const out = checkAnswer(ageRequest, answer, { environment: 'staging', now: NOW });
+    const out = checkAnswer(ageRequest, answer, { environment: 'staging' });
     expect(out.valid).toBe(false);
     expect(failed(out)).toEqual([name]);
   });
 
   it('stops at a malformed answer exactly where verifyAnswer does', async () => {
     const malformed = { ...ageAnswer(), publicInputs: ['0x01'] };
-    const out = checkAnswer(ageRequest, malformed, { environment: 'staging', now: NOW });
+    const out = checkAnswer(ageRequest, malformed, { environment: 'staging' });
     expect(out.valid).toBe(false);
     const fetchImpl = rpc(TRUE);
-    expect((await verifyAnswer(ageRequest, malformed, { environment: 'staging', now: NOW, fetchImpl })).checks).toEqual(out.checks);
+    expect((await verifyAnswer(ageRequest, malformed, { environment: 'staging', fetchImpl })).checks).toEqual(out.checks);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

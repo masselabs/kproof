@@ -1,17 +1,16 @@
 #!/bin/bash
-# mdl_kr_age — acceptance tests (v4).
+# mdl_kr_age — acceptance tests (v5, birth-date range).
 #
-# Predicate under test: current_year - birth_year >= age_threshold,
-# always anonymous. Demo subject birth_year = 1985, so in 2026 the
-# subject is 41.
+# Predicate under test: birth_from <= birth_date (YYYYMMDD) <= birth_to,
+# always anonymous. The holder (gen.mjs DEMO_RESPONSE, made up) was born
+# 1985-06-15.
 #
 # Groups:
-#   A — age threshold boundaries (current_year=2026).
-#   B — current_year boundaries.
-#   C — single-assertion tamper paths.
-#       NOTE: C_corrupt_integrity and C_corrupt_signal_hash are REMOVED in v4
-#       because cx_integrity_root and signal_hash are no longer circuit inputs.
-#   D — nullifier determinism regression guards (v4 addition).
+#   A — range boundaries: the birthday itself, a day either side, open ends,
+#       an empty range, and the ranges an age question turns into.
+#   B — birth digits: a non-digit, a flipped day or year digit.
+#   C — tamper paths: nullifier, scope (a different ci is a different holder: group D).
+#   D — nullifier determinism regression guards.
 #
 # Fixtures + per-case logs are written to test-vectors/ (gitignored).
 set -u
@@ -72,62 +71,66 @@ run_case() {
 }
 
 echo ""
-echo "mdl_kr_age — acceptance tests (v4)"
+echo "mdl_kr_age — acceptance tests (v5, birth-date range)"
 echo ""
 
-# ─────────────────────────────────────────────────────────────────────────
-# Group A — age threshold boundaries (current_year=2026, birth_year=1985).
-# ─────────────────────────────────────────────────────────────────────────
-echo "  Group A — age threshold boundaries (current_year=2026)"
-run_case "A_eq_threshold"      PASS --age-threshold 41
-run_case "A_below_threshold"   PASS --age-threshold 40
-run_case "A_min_threshold"     PASS --age-threshold 1
-run_case "A_above_threshold"   FAIL --age-threshold 42
-run_case "A_far_above"         FAIL --age-threshold 100
+# The holder (gen.mjs DEMO_RESPONSE, made up) was born 1985-06-15.
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group B — current_year boundaries (subject ages with calendar).
+# Group A — range boundaries around the birth date.
 # ─────────────────────────────────────────────────────────────────────────
-echo ""
-echo "  Group B — current_year boundaries"
-run_case "B_year_2030_age_45_eq"   PASS --current-year 2030 --age-threshold 45
-run_case "B_year_2030_age_46_fail" FAIL --current-year 2030 --age-threshold 46
-run_case "B_year_before_birth"     FAIL --year-before-birth
+echo "  Group A — birth-date range boundaries (born 19850615)"
+run_case "A_born_in_1985"          PASS --birth-from 19850101 --birth-to 19851231
+run_case "A_exact_day"             PASS --birth-from 19850615 --birth-to 19850615
+run_case "A_from_is_birthday"      PASS --birth-from 19850615 --birth-to 99999999
+run_case "A_to_is_birthday"        PASS --birth-from 0        --birth-to 19850615
+run_case "A_from_day_after"        FAIL --birth-from 19850616 --birth-to 99999999
+run_case "A_to_day_before"         FAIL --birth-from 0        --birth-to 19850614
+run_case "A_open_both"             PASS --birth-from 0        --birth-to 99999999
+run_case "A_empty_range"           FAIL --birth-from 19860101 --birth-to 19851231
+run_case "A_born_1986_only"        FAIL --birth-from 19860101 --birth-to 19861231
+# International age 41 on 2026-12-08: born 1984-12-09 .. 1985-12-08.
+run_case "A_intl_age_41"           PASS --birth-from 19841209 --birth-to 19851208
+# International age 19 or older on 2026-12-08: born on or before 2007-12-08.
+run_case "A_intl_19_or_older"      PASS --birth-from 0        --birth-to 20071208
+# In their 40s (40..49) on 2026-12-08: born 1976-12-09 .. 1986-12-08.
+run_case "A_forties"               PASS --birth-from 19761209 --birth-to 19861208
+# Under 40 on 2026-12-08: born after 1986-12-08.
+run_case "A_under_40"              FAIL --birth-from 19861209 --birth-to 99999999
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group C — single-assertion tamper paths.
-#
-# NOTE (v4): C_corrupt_integrity and C_corrupt_signal_hash are REMOVED
-# because cx_integrity_root and signal_hash are no longer circuit inputs
-# (commented out pending issuer HMAC secret provisioning).
+# Group B — birth digits.
 # ─────────────────────────────────────────────────────────────────────────
 echo ""
-echo "  Group C — single-assertion tamper"
-run_case "C_corrupt_nullifier"   FAIL --age-threshold 41 --corrupt-nullifier
-# C_corrupt_birth: flips day digit (byte 7) which assert_age ignores (reads
-# only bytes 0-3 for the year). In v4 there is no mdl_commit binding birth
-# to the nullifier, so this is an expected PASS. Left here as documentation.
-run_case "C_corrupt_birth_day_noop" PASS --age-threshold 41 --corrupt-birth
-# C_corrupt_birth_year: flips the year digit so birth_year = 2985 > current_year.
-# This reliably triggers "Birth year exceeds current year" in assert_age.
-run_case "C_corrupt_birth_year"  FAIL --age-threshold 41 --corrupt-birth-year
-run_case "C_corrupt_scope"       FAIL --age-threshold 41 --corrupt-scope
+echo "  Group B — birth digits"
+run_case "B_nondigit_birth"        FAIL --birth-from 0 --birth-to 99999999 --birth-nondigit
+run_case "B_day_digit_flip_inside" PASS --birth-from 19850101 --birth-to 19851231 --corrupt-birth
+run_case "B_day_digit_flip_out"    FAIL --birth-from 19850101 --birth-to 19850615 --corrupt-birth
+run_case "B_year_digit_flip"       FAIL --birth-from 19850101 --birth-to 19851231 --corrupt-birth-year
 
 # ─────────────────────────────────────────────────────────────────────────
-# Group D — nullifier determinism regression guards (v4 addition).
+# Group C — tamper paths.
 # ─────────────────────────────────────────────────────────────────────────
 echo ""
-echo "  Group D — nullifier determinism (v4 regression guards)"
+echo "  Group C — tamper"
+run_case "C_corrupt_nullifier"     FAIL --corrupt-nullifier
+run_case "C_corrupt_scope"         FAIL --corrupt-scope
+
+# ─────────────────────────────────────────────────────────────────────────
+# Group D — nullifier determinism regression guards.
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "  Group D — nullifier determinism (regression guards)"
 
 # D1: Re-login determinism — same ci, different --signal-hash-hex (INERT).
 echo ""
 echo "  ── CASE D1_relogin_determinism"
-node "$GEN" --circuit age --age-threshold 41 \
+node "$GEN" --circuit age \
   --signal-hash-hex "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
   >"$FIXTURE_DIR/D1_run1.gen.log" 2>&1
 NF1=$(grep '^nullifier_value' Prover.toml || true)
 
-node "$GEN" --circuit age --age-threshold 41 \
+node "$GEN" --circuit age \
   --signal-hash-hex "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
   >"$FIXTURE_DIR/D1_run2.gen.log" 2>&1
 NF2=$(grep '^nullifier_value' Prover.toml || true)
@@ -145,10 +148,10 @@ fi
 # D2: Scope isolation — same ci, different scope → nullifiers differ.
 echo ""
 echo "  ── CASE D2_scope_isolation"
-node "$GEN" --circuit age --age-threshold 41 --scope "scope:alpha" \
+node "$GEN" --circuit age --scope "scope:alpha" \
   >"$FIXTURE_DIR/D2_alpha.gen.log" 2>&1
 NF_ALPHA=$(grep '^nullifier_value' Prover.toml || true)
-node "$GEN" --circuit age --age-threshold 41 --scope "scope:beta" \
+node "$GEN" --circuit age --scope "scope:beta" \
   >"$FIXTURE_DIR/D2_beta.gen.log" 2>&1
 NF_BETA=$(grep '^nullifier_value' Prover.toml || true)
 
@@ -163,10 +166,10 @@ fi
 # D3: Different user (ci mutated) — same scope → nullifiers differ.
 echo ""
 echo "  ── CASE D3_different_user"
-node "$GEN" --circuit age --age-threshold 41 \
+node "$GEN" --circuit age \
   >"$FIXTURE_DIR/D3_user1.gen.log" 2>&1
 NF_USER1=$(grep '^nullifier_value' Prover.toml || true)
-node "$GEN" --circuit age --age-threshold 41 --corrupt-ci \
+node "$GEN" --circuit age --corrupt-ci \
   >"$FIXTURE_DIR/D3_user2.gen.log" 2>&1
 NF_USER2=$(grep '^nullifier_value' Prover.toml || true)
 
@@ -181,7 +184,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────
 # Restore the canonical PASS case and rebuild so target/*.sol survives.
 # ─────────────────────────────────────────────────────────────────────────
-cp "$FIXTURE_DIR/Prover.A_eq_threshold.toml" Prover.toml
+cp "$FIXTURE_DIR/Prover.A_born_in_1985.toml" Prover.toml
 echo ""
 echo "  Re-running build with canonical Prover.toml to regenerate verifier..."
 if ! SKIP_POST_BUILD=1 bash "$BUILD" "$TARGET_REL" >"$FIXTURE_DIR/final_rebuild.log" 2>&1; then

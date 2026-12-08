@@ -4,7 +4,7 @@ import {cardType, isCardTypeKey, type CardTypeKey} from '../config/cardTypes';
 import {isSiDo, SI_DO} from '../domain/regions';
 import type {Infeasible} from '../domain/predicates';
 import type {RequestInputs} from '../domain/request';
-import type {RegionArea} from '@kproof/sdk';
+import {birthRangeForAge, type RegionArea} from '@kproof/sdk';
 import {IN_APP_DAPP_NAME} from '../services/inAppProof';
 
 const t = i18n.t.bind(i18n);
@@ -34,6 +34,40 @@ export function regionsPhrase(regions: readonly RegionArea[]): string {
   return t('regionsAny', {list: regions.map(one).join(', ')});
 }
 
+const dots = (ymd: string) => `${ymd.slice(0, 4)}.${ymd.slice(4, 6)}.${ymd.slice(6, 8)}`;
+
+/** Does `ymd` equal what the SDK computes for this international-age bound on `now`? */
+function sameAs(ages: {minAge?: number; maxAge?: number}, key: 'birthFrom' | 'birthTo', ymd: string, now: Date): boolean {
+  if ((ages.minAge ?? 0) < 0 || (ages.maxAge ?? 0) < 0 || (ages.minAge ?? 0) > 150 || (ages.maxAge ?? 0) > 150) return false;
+  return birthRangeForAge(ages, now)[key] === ymd;
+}
+
+/**
+ * A birth-date range as the person reads it. A range that is exactly an
+ * international age today (만 나이) reads as that age; a whole calendar year
+ * as "born in"; anything else as dates. Only wording: the proof is the range.
+ */
+export function birthRangePhrase(range: {birthFrom?: string; birthTo?: string}, now: Date): string {
+  const {birthFrom: from, birthTo: to} = range;
+  if (from !== undefined && to !== undefined && from.slice(4) === '0101' && to.slice(4) === '1231' && from.slice(0, 4) === to.slice(0, 4)) {
+    return t('birthRange.year', {year: from.slice(0, 4)});
+  }
+  const thisYear = Number(birthRangeForAge({minAge: 0}, now).birthTo!.slice(0, 4));
+  const minAge = to === undefined ? undefined : thisYear - Number(to.slice(0, 4));
+  const maxAge = from === undefined ? undefined : thisYear - Number(from.slice(0, 4)) - 1;
+  const minOk = to === undefined || (minAge !== undefined && sameAs({minAge}, 'birthTo', to, now));
+  const maxOk = from === undefined || (maxAge !== undefined && sameAs({maxAge}, 'birthFrom', from, now));
+  if (minOk && maxOk) {
+    if (from === undefined) return t('birthRange.minAge', {age: minAge});
+    if (to === undefined) return t('birthRange.maxAge', {age: maxAge});
+    if (minAge === maxAge) return t('birthRange.age', {age: minAge});
+    return t('birthRange.ages', {min: minAge, max: maxAge});
+  }
+  if (from === undefined) return t('birthRange.before', {date: dots(to!)});
+  if (to === undefined) return t('birthRange.after', {date: dots(from)});
+  return t('birthRange.between', {from: dots(from), to: dots(to)});
+}
+
 /** Why this card cannot answer the request, for the request screen. */
 export function cannotText(why: Infeasible, inputs: RequestInputs): string {
   switch (why) {
@@ -43,9 +77,9 @@ export function cannotText(why: Infeasible, inputs: RequestInputs): string {
       return t('cannot.importAgain');
     case 'noAddress':
       return t('cannot.noAddress');
-    case 'ageBelow':
+    case 'birthOutside':
       if (inputs.circuitId !== 'mdl_kr_age') throw new Error(`'${why}' does not apply to ${inputs.circuitId}`);
-      return t('cannot.ageBelow', {age: inputs.ageThreshold});
+      return t('cannot.birthOutside', {range: birthRangePhrase(inputs, new Date())});
     case 'noDong':
       return t('cannot.noDong');
     case 'regionDiffers':
@@ -59,7 +93,7 @@ export function questionText(inputs: RequestInputs): string {
     case 'mdl_kr_ownership':
       return t('request.question.mdl_kr_ownership');
     case 'mdl_kr_age':
-      return t('request.question.mdl_kr_age', {age: inputs.ageThreshold});
+      return t('request.question.mdl_kr_age', {range: birthRangePhrase(inputs, new Date())});
     case 'mdl_kr_region':
       return t('request.question.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }
@@ -70,7 +104,7 @@ export function factText(inputs: RequestInputs): string {
     case 'mdl_kr_ownership':
       return t('request.sendsFact.mdl_kr_ownership');
     case 'mdl_kr_age':
-      return t('request.sendsFact.mdl_kr_age', {age: inputs.ageThreshold});
+      return t('request.sendsFact.mdl_kr_age', {range: birthRangePhrase(inputs, new Date())});
     case 'mdl_kr_region':
       return t('request.sendsFact.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }
@@ -81,7 +115,7 @@ export function shortWhat(inputs: RequestInputs): string {
     case 'mdl_kr_ownership':
       return t('history.what.mdl_kr_ownership');
     case 'mdl_kr_age':
-      return t('history.what.mdl_kr_age', {age: inputs.ageThreshold});
+      return t('history.what.mdl_kr_age', {range: birthRangePhrase(inputs, new Date())});
     case 'mdl_kr_region':
       return t('history.what.mdl_kr_region', {region: regionsPhrase(inputs.regions)});
   }

@@ -8,7 +8,7 @@ function link(over: Record<string, unknown> = {}): string {
   const req = {
     requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
     circuitId: 'mdl_kr_age',
-    inputs: {scope: 'demo.koreanproof.com', ageThreshold: 19},
+    inputs: {scope: 'demo.koreanproof.com', birthTo: '20071208'},
     callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
     createdAt: '2026-10-27T12:00:00.000Z',
     ...over,

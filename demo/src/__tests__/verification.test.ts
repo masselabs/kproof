@@ -47,9 +47,9 @@ describe('createVerifier', () => {
   it('starts both verifications for a completed answer, with the request and the answer as sent', async () => {
     const { deps, draws, verifier } = manual();
     const s = answer('a');
-    verifier.show('mdl_kr_age', { scope: 's', ageThreshold: 19 }, s);
+    verifier.show('mdl_kr_age', { scope: 's', birthTo: '20071208' }, s);
     await flush();
-    expect(deps.verifyAnswer).toHaveBeenCalledWith({ circuitId: 'mdl_kr_age', inputs: { scope: 's', ageThreshold: 19 } }, s, { environment: 'staging' });
+    expect(deps.verifyAnswer).toHaveBeenCalledWith({ circuitId: 'mdl_kr_age', inputs: { scope: 's', birthTo: '20071208' } }, s, { environment: 'staging' });
     expect(deps.verifyOffChain).toHaveBeenCalledWith('mdl_kr_age', s.proof, s.publicInputs);
     expect(draws).toHaveLength(1);
     expect(draws[0]![1]).toEqual({

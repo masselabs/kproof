@@ -1,51 +1,27 @@
-// ZKProofport: Korea Mobile ID - Age predicate v4.
+// KProof: Korea Mobile ID - birth-date range predicate v5.
 //
-// v4 change: nullifier formula changed to keccak(keccak(ci) || scope),
-// matching the OIDC-domain-attestation pattern. signal_hash removed.
-// cx_integrity_root, cx_jti, cx_pri commented out pending HS256 registration.
+// The holder's birth date (YYYYMMDD) lies in [birth_from, birth_to]. A
+// service turns any age question into that range itself: international age
+// 19 or older on a date, ages 40 to 49, born in 1985, born between two dates.
+// The circuit reads no clock, so the phone's time does not matter.
 //
-// Predicate: current_year - birth_year >= age_threshold.
-//
-// No selective disclosure, no region check. Always anonymous; the proof
-// reveals only that the holder is at least `age_threshold` years old in
-// `current_year` (and that they pass the nullifier check).
+// The nullifier is keccak(keccak(ci) || scope), as in the other mdl circuits.
+// No issuer signature is checked (none of the mdl circuits does).
 
-use mdl_kr_common::{
-    verify_nullifier,
-    assert_age,
-};
+use mdl_kr_common::{assert_birth_in_range, verify_nullifier};
 
 fn main(
     // ============ Public Inputs ============
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // signal_hash:       pub [u8; 32],
-    scope:             pub [u8; 32],
-    nullifier_value:   pub [u8; 32],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_integrity_root: pub [u8; 32],
-    age_threshold:     pub u32,
-    current_year:      pub u32,
+    scope: pub [u8; 32],
+    nullifier_value: pub [u8; 32],
+    // YYYYMMDD as a number; 0 for "no lower bound".
+    birth_from: pub u32,
+    // YYYYMMDD as a number; 99999999 for "no upper bound".
+    birth_to: pub u32,
     // ============ Private Inputs ============
-    ci:                [u8; 88],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_jti:            [u8; 40],
-    // cx_pri:            [u8; 44],
-    birth_date:        [u8; 8],
-    // address:           [u8; 256],  // not needed for nullifier in v4
+    ci: [u8; 88],
+    birth_date: [u8; 8],
 ) {
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // verify_cx_integrity(cx_jti, cx_pri, cx_integrity_root);
-    // let self_id_20 = derive_self_id_20(ci, cx_jti, cx_pri, birth_date, address);
-    // nullifier::verify_nullifier(self_id_20, signal_hash, scope, nullifier_value);
-
     verify_nullifier(ci, scope, nullifier_value);
-    assert_age(birth_date, current_year, age_threshold);
+    assert_birth_in_range(birth_date, birth_from, birth_to);
 }

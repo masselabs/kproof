@@ -3,7 +3,7 @@ import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useTranslation} from 'react-i18next';
 import {CIRCUIT_IDS, type CircuitId} from '../config/circuits';
-import {RelayError} from '@kproof/sdk';
+import {RelayError, birthRangeForAge} from '@kproof/sdk';
 import {kv} from '../app/deps';
 import {handleIncomingUrl} from '../app/deepLinks';
 import {BUILD_ENV} from '../config/buildEnv';
@@ -159,7 +159,8 @@ export function ProofsScreen() {
                   onPress={() => {
                     if (starting !== null) return;
                     if (circuit === 'mdl_kr_ownership') void startInApp({circuitId: circuit});
-                    else if (circuit === 'mdl_kr_age') void startInApp({circuitId: circuit, ageThreshold: age});
+                    // International age today, as a birth-date range (the circuit reads no clock).
+                    else if (circuit === 'mdl_kr_age') void startInApp({circuitId: circuit, ...birthRangeForAge({minAge: age}, new Date())});
                     else if (targetRegion === null) session.showError('E1005', 'pick a si/do first');
                     else void startInApp({circuitId: circuit, regions: [{area: targetRegion}]});
                   }}

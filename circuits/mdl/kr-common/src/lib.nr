@@ -116,17 +116,22 @@ pub fn verify_nullifier(ci: [u8; 88], scope: [u8; 32], nullifier: [u8; 32]) {
     assert(nullifier == expected, "nullifier mismatch");
 }
 
-// Age predicate: current_year - birth_year >= age_threshold.
-// birth_date[0..4] is the ASCII year. The first check rejects underflow
-// when current_year < birth_year (e.g., a tampered current_year).
-pub fn assert_age(birth: [u8; 8], current_year: u32, age_threshold: u32) {
-    let mut birth_year: u32 = 0;
-    for i in 0..4 {
-        birth_year = birth_year * 10 + (birth[i] as u32) - 0x30;
+// Birth-date predicate: birth_from <= birth <= birth_to, all as the number
+// YYYYMMDD. A service asks for any age question as a birth-date range it
+// computes itself (international age at a date, a birth year, a span of
+// dates), so the circuit needs no clock. An open end is 0 / 99999999. Every
+// byte of `birth` must be an ASCII digit: a non-digit would make the number
+// meaningless and could land inside any range.
+pub fn assert_birth_in_range(birth: [u8; 8], birth_from: u32, birth_to: u32) {
+    let mut value: u32 = 0;
+    for i in 0..8 {
+        let ch = birth[i];
+        assert((ch >= 0x30) & (ch <= 0x39), "birth date is not eight digits");
+        value = value * 10 + (ch as u32) - 0x30;
     }
-    assert(current_year >= birth_year, "Birth year exceeds current year");
-    let age = current_year - birth_year;
-    assert(age >= age_threshold, "Age below threshold");
+    assert(birth_from <= birth_to, "birth range is empty");
+    assert(value >= birth_from, "born before the range");
+    assert(value <= birth_to, "born after the range");
 }
 
 // ---------------------------------------------------------------------------

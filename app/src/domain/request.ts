@@ -13,7 +13,7 @@ import {RELAY_CALLBACK_PATH, type EnvRow} from '../config/env';
 import {isCircuitId, type CircuitId} from '../config/circuits';
 import {AppError} from '../errors';
 import {decodeBase64Url, utf8Decode} from './bytes';
-import {InputError, checkRegions, type RegionArea} from '@kproof/sdk';
+import {InputError, checkBirthRange, checkRegions, type RegionArea} from '@kproof/sdk';
 
 export const APP_SCHEME = 'kproof';
 export const REQUEST_ROUTE = 'proof-request';
@@ -24,8 +24,6 @@ export const MAX_DATA_LENGTH = 16_384;
 /** Same caps as kproof-server's envelope (src/relay/envelope.ts LIMITS), in code points. */
 export const LIMITS = {dappName: 100, message: 500, scope: 256, dappIcon: 2048} as const;
 
-export const MIN_AGE = 1;
-export const MAX_AGE = 150;
 
 const REQUEST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // C0 controls, DEL, C1 controls and the Unicode line/paragraph separators.
@@ -37,7 +35,7 @@ const TEXT_CONTROL_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export type RequestInputs =
   | {circuitId: 'mdl_kr_ownership'; scope: string}
-  | {circuitId: 'mdl_kr_age'; scope: string; ageThreshold: number}
+  | {circuitId: 'mdl_kr_age'; scope: string; birthFrom?: string; birthTo?: string}
   | {circuitId: 'mdl_kr_region'; scope: string; regions: RegionArea[]};
 
 export interface ProofRequest {
@@ -54,7 +52,7 @@ export interface ProofRequest {
 /** Which input keys each circuit takes. Anything else in `inputs` is refused. */
 const INPUT_KEYS: Readonly<Record<CircuitId, readonly string[]>> = {
   mdl_kr_ownership: ['scope'],
-  mdl_kr_age: ['scope', 'ageThreshold'],
+  mdl_kr_age: ['scope', 'birthFrom', 'birthTo'],
   mdl_kr_region: ['scope', 'regions'],
 };
 
@@ -156,11 +154,14 @@ function checkInputs(circuitId: CircuitId, raw: unknown, topLevelScope: unknown)
     case 'mdl_kr_ownership':
       return {circuitId, scope};
     case 'mdl_kr_age': {
-      const age = raw.ageThreshold;
-      if (typeof age !== 'number' || !Number.isInteger(age) || age < MIN_AGE || age > MAX_AGE) {
-        fail('E1005', `inputs.ageThreshold must be an integer from ${MIN_AGE} to ${MAX_AGE}`);
+      // The SDK's rules: a birth-date range, at least one end, real days, start not after end.
+      try {
+        const range = checkBirthRange({birthFrom: raw.birthFrom, birthTo: raw.birthTo});
+        return {circuitId, scope, ...range};
+      } catch (err) {
+        if (err instanceof InputError) fail('E1005', `inputs.${err.message}`);
+        throw err;
       }
-      return {circuitId, scope, ageThreshold: age};
     }
     case 'mdl_kr_region': {
       // The SDK's rules, the same ones a service's request was built with.

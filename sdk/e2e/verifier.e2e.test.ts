@@ -54,20 +54,20 @@ describe('real proofs on the deployed verifiers', () => {
     expect((await verifyOnChain(rpcUrl, verifiers.mdl_kr_region, proof, words)).ok).toBe(false);
   });
 
-  it('the age fixture carries age 41 and year 2026 where the SDK reads them', () => {
+  it('the age fixture carries the range 19850101..19851231 where the SDK reads it', () => {
     const { words } = load('mdl_kr_age');
-    const { ageThreshold, currentYear } = CIRCUITS.mdl_kr_age.extra;
-    expect(BigInt(words[ageThreshold!.offset]!)).toBe(41n);
-    expect(BigInt(words[currentYear!.offset]!)).toBe(2026n);
+    const { birthFrom, birthTo } = CIRCUITS.mdl_kr_age.extra;
+    expect(BigInt(words[birthFrom!.offset]!)).toBe(19850101n);
+    expect(BigInt(words[birthTo!.offset]!)).toBe(19851231n);
     expect(Array.from(readBytes(words, 0, 4))).toEqual([95, 31, 242, 61]); // Prover.toml scope[0..4]
   });
 
   it('verifyAnswer runs the whole path on a real proof; only the scope it cannot know fails', async () => {
     const { proof, words } = load('mdl_kr_age');
     const out = await verifyAnswer(
-      { circuitId: 'mdl_kr_age', inputs: { scope: 'not-the-fixture-scope', ageThreshold: 41 } },
+      { circuitId: 'mdl_kr_age', inputs: { scope: 'not-the-fixture-scope', birthFrom: '19850101', birthTo: '19851231' } },
       { status: 'completed', circuit: 'mdl_kr_age', proof, publicInputs: words },
-      { environment: 'staging', now: new Date('2026-10-27T12:00:00Z') },
+      { environment: 'staging' },
     );
     expect(out.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope']);
     expect(out.checks.find((c) => c.name === 'on_chain')).toMatchObject({ ok: true });

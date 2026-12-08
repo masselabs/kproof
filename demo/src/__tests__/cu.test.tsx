@@ -40,7 +40,7 @@ function answer(scope: string): RequestStatus {
     status: 'completed',
     circuit: 'mdl_kr_age',
     proof: '0x1234',
-    publicInputs: [...Array.from(scopeHash(scope), word), ...Array(32).fill(word(0)), word(19), word(2026)],
+    publicInputs: [...Array.from(scopeHash(scope), word), ...Array(32).fill(word(0)), word(0), word(20071029)],
   };
 }
 async function click(label: string) {
@@ -108,11 +108,11 @@ afterEach(async () => {
 });
 
 describe('CU optional proof verification', () => {
-  it('requests KProof age 19 with a fresh checkout scope', async () => {
+  it('requests international age 19 or older (born on or before 2007-10-29 on 2026-10-29) with a fresh checkout scope', async () => {
     await click('성인인증 및 결제 시작');
     expect(external.create).toHaveBeenCalledWith(
       'mdl_kr_age',
-      { scope: expect.stringMatching(/^kproof-demo:cu:checkout:/), ageThreshold: 19 },
+      { scope: expect.stringMatching(/^kproof-demo:cu:checkout:/), birthTo: '20071029' },
       expect.stringContaining('CU')
     );
     expect(host.querySelector('a.cu-primary')?.getAttribute('href')).toMatch(/^kproof:/);
@@ -210,13 +210,13 @@ describe('CU optional proof verification', () => {
     expect(host.textContent).toContain('온체인 + 오프체인 검증 완료');
     expect(external.create).toHaveBeenCalledTimes(1);
   });
-  it.each(['scope', 'age', 'year', 'circuit'] as const)(
+  it.each(['scope', 'range end', 'range start', 'circuit'] as const)(
     'rejects a mismatched %s before invoking either verifier',
     async (fault) => {
       await click('성인인증 및 결제 시작');
       const result = answer(fault === 'scope' ? 'another-checkout' : external.create.mock.calls[0]![1].scope);
-      if (fault === 'age') result.publicInputs![64] = word(18);
-      if (fault === 'year') result.publicInputs![65] = word(2025);
+      if (fault === 'range end') result.publicInputs![65] = word(20071030);
+      if (fault === 'range start') result.publicInputs![64] = word(19000101);
       if (fault === 'circuit') result.circuit = 'mdl_kr_ownership';
       await deliver(result);
       await click('온체인 검증 및 결제 실행');
@@ -327,7 +327,7 @@ describe('CU optional proof verification', () => {
     const result = answer('test');
     result.publicInputs = ['0x01'];
     expect(
-      checkAnswer({ circuitId: 'mdl_kr_age', inputs: { scope: 'test', ageThreshold: 19 } }, result, {
+      checkAnswer({ circuitId: 'mdl_kr_age', inputs: { scope: 'test', birthTo: '20071029' } }, result, {
         environment: 'staging',
       }).valid
     ).toBe(false);

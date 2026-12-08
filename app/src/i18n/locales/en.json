@@ -68,7 +68,7 @@
   },
   "factDesc": {
     "mdl_kr_ownership": "That you hold a valid mobile ID",
-    "mdl_kr_age": "That you meet the service's minimum age (by birth year). Your date of birth is not shared",
+    "mdl_kr_age": "That you meet the service's age condition (age, age band, birth year or a span of birth dates). Your date of birth is not shared",
     "mdl_kr_region": "That you live in a given area (province down to dong). Your address is not shared"
   },
   "proofs": {
@@ -91,16 +91,16 @@
     "inAppName": "KProof app",
     "question": {
       "mdl_kr_ownership": "wants to confirm that you\nhold a valid mobile ID",
-      "mdl_kr_age": "wants to confirm that you\nare {{age}} or older",
+      "mdl_kr_age": "wants to confirm that you\nare {{range}}",
       "mdl_kr_region": "wants to confirm that you\nlive in {{region}}"
     },
-    "ageBasis": "Age is counted by birth year (this year − birth year).",
+    "ageBasis": "Age is your age today, from your date of birth.",
     "useCard": "Prove with your {{card}}",
     "change": "Change",
     "sends": "What they receive",
     "sendsFact": {
       "mdl_kr_ownership": "One fact: you hold a valid mobile ID",
-      "mdl_kr_age": "One fact: you are {{age}} or older",
+      "mdl_kr_age": "One fact: you are {{range}}",
       "mdl_kr_region": "One fact: you live in {{region}}"
     },
     "sendsNullifier": "A duplicate-check value used only by this service",
@@ -117,7 +117,7 @@
     "goAdd": "Add an ID"
   },
   "cannot": {
-    "ageBelow": "By the birth year on this ID, you are not {{age}} or older.",
+    "birthOutside": "The date of birth on this ID does not meet the requested condition ({{range}}).",
     "noAddress": "This ID has no address, so it can't prove where you live.",
     "noDong": "This ID's address has no legal dong, so it can't prove the dong.",
     "regionDiffers": "The address on this ID is not in {{region}}.",
@@ -163,8 +163,7 @@
       "public_input_count": "Public input count",
       "public_input_format": "Format",
       "scope": "Service scope",
-      "age_threshold": "Age requirement",
-      "current_year": "Reference year",
+      "birth_range": "Birth-date range",
       "region": "Region",
       "on_chain": "On-chain verification"
     }
@@ -218,7 +217,7 @@
     },
     "what": {
       "mdl_kr_ownership": "Identity",
-      "mdl_kr_age": "Age {{age}}+",
+      "mdl_kr_age": "{{range}}",
       "mdl_kr_region": "Lives in {{region}}"
     }
   },
@@ -268,6 +267,16 @@
     "coresidence_v1_5": {"name": "Mobile Residence Card", "plain": "Residence Card", "short": "Residence"}
   },
   "regionsAny": "one of {{list}}",
+  "birthRange": {
+    "minAge": "aged {{age}} or over",
+    "maxAge": "aged {{age}} or under",
+    "age": "aged {{age}}",
+    "ages": "aged {{min}} to {{max}}",
+    "year": "born in {{year}}",
+    "before": "born on or before {{date}}",
+    "after": "born on or after {{date}}",
+    "between": "born {{from}} to {{to}}"
+  },
   "regions": {
     "서울특별시": "Seoul",
     "부산광역시": "Busan",

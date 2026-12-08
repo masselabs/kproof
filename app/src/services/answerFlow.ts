@@ -166,7 +166,6 @@ async function approveOnce(
   if (gate.kind === 'mismatch') {
     return {ok: false, answered: false, code: 'E7005', detail: 'the phone identity verification names another person than this card'};
   }
-  const year = deps.now().getFullYear();
   let secrets: CardSecrets;
   try {
     secrets = secretsOf(deps.ciSlotPrecedence, stored.fields, gate.material);
@@ -174,7 +173,7 @@ async function approveOnce(
     const e = toAppError(err, 'E2005');
     return {ok: false, answered: false, code: e.code, detail: e.detail};
   }
-  const feasible = canProve(secrets, request.inputs, year);
+  const feasible = canProve(secrets, request.inputs);
   if (!feasible.ok) {
     return {ok: false, answered: false, code: 'E2002', detail: feasible.reason};
   }
@@ -199,7 +198,7 @@ async function approveOnce(
     onStep('inputs');
     let flat: string[];
     try {
-      flat = buildCircuitInputs(secrets, request.inputs, year);
+      flat = buildCircuitInputs(secrets, request.inputs);
     } catch (err) {
       throw new AppError('E2004', `inputs: ${err instanceof Error ? err.message : String(err)}`);
     }

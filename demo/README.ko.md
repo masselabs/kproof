@@ -21,7 +21,7 @@ kproof-server의 relay에서 요청을 받아 딥링크를 QR 코드와 버튼�
 가기로 이전 탭에 돌아갑니다.
 
 CU 결제 화면(`src/cu/`, React, 처음 열 때 불러옴)은 19세 이상 상품 하나를 팝니다. 매번 새 scope
-(`kproof-demo:cu:checkout:<uuid>`)와 `ageThreshold: 19`로 `mdl_kr_age` 증명을 요청하고, QR과 앱
+(`kproof-demo:cu:checkout:<uuid>`)와 만 19세 이상(`birthRangeForAge({ minAge: 19 })`) 조건으로 `mdl_kr_age` 증명을 요청하고, QR과 앱
 링크를 보여 주며, 증명이 도착하고 2초 뒤에 수신 내역을 엽니다. 이어서 온체인 검증(dKRW 결제
 영수증까지, 화면 표시용이며 지갑·송금 없음)이나 브라우저 안의 오프체인 검증을 고릅니다. 두 방법
 모두 먼저 이 요청에 대한 응답이 아니면 검증기를 부르지 않고 거절합니다(SDK의 `checkAnswer`).

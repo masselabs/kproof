@@ -6,10 +6,10 @@ KProof 사용자에게 모바일 신분증 증명을 요청하고, 응답을 기
 데모와 앱이 씁니다.
 
 ```ts
-import { RelayClient, NETWORKS, buildInputs, verifyAnswer } from '@kproof/sdk';
+import { RelayClient, NETWORKS, buildInputs, birthRangeForAge, verifyAnswer } from '@kproof/sdk';
 
 const relay = new RelayClient({ apiUrl: NETWORKS.staging.relayUrl });
-const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ageThreshold: 19 });
+const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ...birthRangeForAge({ minAge: 19 }, new Date()) });
 const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 'My service');
 // deepLink를 QR 코드나 KProof 앱을 여는 링크로 보여 줍니다.
 relay.watch(requestId, async (status) => {
@@ -30,9 +30,25 @@ relay.watch(requestId, async (status) => {
 | public_input_count | 회로에 맞지 않는 공개 입력 수(97 / 66 / 96) |
 | public_input_format | 32바이트 hex가 아닌 값, hex가 아닌 증명 |
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
-| age_threshold | 요청과 다른 나이로 만든 증명 |
-| current_year | 올해(한국 시간)가 아닌 연도. 작년은 새해 첫날 하루만 허용 |
+| birth_range | 요청과 다른 생년월일 범위로 만든 증명 |
 | region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
+
+### 나이 요청
+
+나이 회로는 생년월일이 날짜 범위(`birthFrom`~`birthTo`, `YYYYMMDD`, 양 끝 포함, 한쪽은
+비워 둘 수 있음) 안에 있음을 증명합니다. 흔한 질문은 도우미가 한국 날짜 기준으로 범위로 바꿉니다.
+
+```ts
+birthRangeForAge({ minAge: 19 }, new Date());              // 만 19세 이상
+birthRangeForAge({ minAge: 40, maxAge: 49 }, new Date());  // 만 40~49세
+birthRangeForYear(1985);                                   // 1985년생
+checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' });  // 임의의 날짜
+```
+
+만 나이는 생일이 지난 햇수입니다. 2월 29일생은 평년에는 3월 1일에 한 살을 더 먹습니다.
+범위는 요청에 들어가므로 오늘 만든 증명은 오늘의 범위에 대한 답입니다. 1900년 이후의
+실제 날짜가 아니거나, 범위가 비었거나, 시작이 끝보다 늦으면 field `birthRange`의
+`InputError`입니다.
 
 ### 지역 요청
 

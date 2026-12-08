@@ -1,7 +1,11 @@
 export { CIRCUITS, NETWORKS, lookupCircuit, lookupNetwork } from './circuits.js';
 export type { CircuitId, CircuitLayout, Environment, Network } from './circuits.js';
-export { SI_DO, MAX_TEXT_LENGTH, MIN_AGE, MAX_AGE, MAX_REGIONS, MAX_REGION_WORDS, MAX_REGION_BYTES, InputError, buildInputs, checkAge, checkRegions, checkText } from './requests.js';
-export type { InputField, InputProblem, RegionArea, RequestValues, SiDo } from './requests.js';
+export {
+  SI_DO, MAX_TEXT_LENGTH, MIN_AGE, MAX_AGE, MAX_REGIONS, MAX_REGION_WORDS, MAX_REGION_BYTES, OPEN_BIRTH_FROM, OPEN_BIRTH_TO,
+  InputError, buildInputs, checkBirthRange, checkRegions, checkText,
+  birthRangeForAge, birthRangeForYear, birthRangeForYearAge, koreanDate,
+} from './requests.js';
+export type { BirthRange, InputField, InputProblem, RegionArea, RequestValues, SiDo } from './requests.js';
 export { RelayClient, RelayError, TERMINAL, isTerminal } from './relay.js';
 export type { CreatedRequest, RelayClientOptions, RelayErrorKind, RequestStatus, Status, Terminal } from './relay.js';
 export { checkAnswer, verifyAnswer, verifyOnChain, encodeVerifyCall, scopeHash, regionEntryHash, regionSetHash, regionSetBytes, koreanYear, readBytes } from './verify.js';

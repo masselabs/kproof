@@ -15,7 +15,7 @@ interface FieldWords {
 
 const FIELD: Record<InputField, FieldWords> = {
   scope: { object: '서비스 범위(scope)를', topic: '서비스 범위(scope)는', at: '서비스 범위(scope)에' },
-  ageThreshold: { object: '나이를', topic: '나이는', at: '나이에' },
+  birthRange: { object: '출생일 범위를', topic: '출생일 범위는', at: '출생일 범위에' },
   regions: { object: '지역을', topic: '지역은', at: '지역에' },
 };
 
@@ -26,9 +26,13 @@ const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string
   not_an_integer: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
   out_of_range: (_f, field) => (field === 'regions'
     ? `지역은 최대 ${MAX_REGIONS}곳, 한 곳은 1~${MAX_REGION_WORDS}단어로 적으세요.`
-    : `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`),
+    : field === 'birthRange'
+      ? '출생일 범위의 시작일이 끝일보다 늦습니다.'
+      : `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`),
   unknown_region: () => '지역은 현재 시·도 이름(예: 경기도, 서울특별시, 전북특별자치도)으로 시작해야 합니다.',
-  malformed: () => '지역 이름에 괄호나 쉼표를 넣을 수 없고, 동은 시·군·구까지 적은 줄에만 붙일 수 있습니다.',
+  malformed: (_f, field) => (field === 'birthRange'
+    ? '출생일은 1900년 이후의 실제 날짜를 YYYYMMDD로 적으세요(예: 19850301).'
+    : '지역 이름에 괄호나 쉼표를 넣을 수 없고, 동은 시·군·구까지 적은 줄에만 붙일 수 있습니다.'),
   duplicate: () => '같은 지역이 두 번 적혀 있습니다.',
   mixed: () => '모든 줄의 단어 수가 같아야 하고, 동은 모든 줄에 적거나 모두 빼야 합니다.',
 };
@@ -46,8 +50,7 @@ export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {
   public_input_count: '공개 입력 수',
   public_input_format: '형식',
   scope: '서비스 범위',
-  age_threshold: '나이 조건',
-  current_year: '기준 연도',
+  birth_range: '출생일 범위',
   region: '지역',
   on_chain: '온체인 검증',
 };

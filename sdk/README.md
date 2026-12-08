@@ -6,10 +6,10 @@ Ask a KProof user for a Korea Mobile ID proof, wait for the answer, and verify
 it. Used by the demo and the app in this repository.
 
 ```ts
-import { RelayClient, NETWORKS, buildInputs, verifyAnswer } from '@kproof/sdk';
+import { RelayClient, NETWORKS, buildInputs, birthRangeForAge, verifyAnswer } from '@kproof/sdk';
 
 const relay = new RelayClient({ apiUrl: NETWORKS.staging.relayUrl });
-const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ageThreshold: 19 });
+const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ...birthRangeForAge({ minAge: 19 }, new Date()) });
 const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 'My service');
 // Show deepLink as a QR code or a link that opens the KProof app.
 relay.watch(requestId, async (status) => {
@@ -30,9 +30,27 @@ Every check is returned, passed or not; `valid` is true only when all pass.
 | public_input_count | the wrong number of public inputs for the circuit (97 / 66 / 96) |
 | public_input_format | a word that is not 32-byte hex, a proof that is not hex |
 | scope | a proof made for another scope (keccak256 of the UTF-8 scope) |
-| age_threshold | a proof for another age than requested |
-| current_year | a year other than this Korean year (last year only within a day of New Year) |
+| birth_range | a proof for another birth-date range than requested |
 | region | a proof for another list of areas (`regionSetHash`: the areas' entries sorted, padded to 16, keccak256) |
+
+### Age requests
+
+The age circuit proves the holder's birth date lies in a range of dates
+(`birthFrom` and `birthTo`, `YYYYMMDD`, inclusive; one end may be left open).
+Helpers turn the usual questions into a range, by the date in Korea:
+
+```ts
+birthRangeForAge({ minAge: 19 }, new Date());              // 19 or older (international age)
+birthRangeForAge({ minAge: 40, maxAge: 49 }, new Date());  // 40 to 49
+birthRangeForYear(1985);                                   // born in 1985
+checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' });  // any dates
+```
+
+International age counts whole years since birth; someone born on 29 February
+turns a year older on 1 March in a common year. The range goes into the
+request, so a proof made today answers for today's range; ask again for a
+fresh one. Dates that are not real calendar days from 1900 on, an empty range,
+or a start after the end are an `InputError` with field `birthRange`.
 
 ### Region requests
 

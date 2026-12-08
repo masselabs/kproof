@@ -167,3 +167,9 @@ h2 { font-size: 22px; margin: 0 0 var(--kp-space-3); }
   .request-body { grid-template-columns: 1fr; }
   #qr { margin: 0 auto; }
 }
+
+/* Birth-date range: two date inputs on one line, and preset buttons below. */
+.range-row { display: flex; align-items: center; gap: 8px; }
+.range-row input { flex: 1; min-width: 0; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.preset { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line, #d0d4dc); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { translateCu, type CuLanguage } from './i18n';
 import { toDataURL } from 'qrcode';
-import { RelayClient, buildInputs, checkAnswer, verifyAnswer, type Check, type RequestStatus, type VerifyOutcome } from '@kproof/sdk';
+import { RelayClient, birthRangeForAge, buildInputs, checkAnswer, verifyAnswer, type Check, type RequestStatus, type VerifyOutcome } from '@kproof/sdk';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CU_AGE_THRESHOLD, CU_CIRCUIT, type CuEnv } from './env';
 
@@ -210,7 +210,8 @@ export function useCuProof(env: CuEnv) {
     try {
       const inputs = buildInputs(CU_CIRCUIT, {
         scope: CU_SCOPE_PREFIX + crypto.randomUUID(),
-        ageThreshold: CU_AGE_THRESHOLD,
+        // International age 19 or older today: a birth-date range.
+        ...birthRangeForAge({ minAge: CU_AGE_THRESHOLD }, new Date()),
       });
       const created = await relay.createRequest(
         CU_CIRCUIT,

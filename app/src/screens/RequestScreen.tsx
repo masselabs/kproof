@@ -59,7 +59,7 @@ export function RequestScreen() {
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
   const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now, answerFlowDeps.identityOrigin);
-  const feasibility = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs, new Date().getFullYear());
+  const feasibility = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs);
 
   const onDecline = async (reason: string) => {
     setBusy(true);

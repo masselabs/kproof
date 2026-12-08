@@ -45,7 +45,7 @@ import en from '../locales/en.json';
 import ko from '../locales/ko.json';
 import {SI_DO} from '../../domain/regions';
 import {session} from '../../state/session';
-import {cannotText, durationText, regionName} from '../../ui/describe';
+import {birthRangePhrase, cannotText, durationText, regionName, regionsPhrase} from '../../ui/describe';
 import {ErrorModal} from '../../ui/ErrorModal';
 import {SettingsLanguageScreen} from '../../screens/SettingsLanguageScreen';
 
@@ -236,6 +236,34 @@ describe('words that depend on the language', () => {
     await i18n.changeLanguage('ko');
     expect(cannotText('noNullifierSource', ownership)).toBe(ko.cannot.noNullifierSource);
     expect(en.cannot.noNullifierSource).not.toBe(ko.cannot.noNullifierSource);
+  });
+
+  it('a birth range reads as an age today, a birth year, or dates', async () => {
+    const ON = new Date('2026-12-07T15:00:00Z'); // 2026-12-08 in Korea
+    await i18n.changeLanguage('ko');
+    expect(birthRangePhrase({birthTo: '20071208'}, ON)).toBe('만 19세 이상');
+    expect(birthRangePhrase({birthFrom: '19841209', birthTo: '19851208'}, ON)).toBe('만 41세');
+    expect(birthRangePhrase({birthFrom: '19761209', birthTo: '19861208'}, ON)).toBe('만 40~49세');
+    expect(birthRangePhrase({birthFrom: '20121209'}, ON)).toBe('만 13세 이하');
+    expect(birthRangePhrase({birthFrom: '19850101', birthTo: '19851231'}, ON)).toBe('1985년생');
+    expect(birthRangePhrase({birthFrom: '19850301', birthTo: '19860228'}, ON)).toBe('1985.03.01~1986.02.28 출생');
+    expect(birthRangePhrase({birthTo: '20071207'}, ON)).toBe('2007.12.07 이전 출생');
+    expect(birthRangePhrase({birthFrom: '19850301'}, ON)).toBe('1985.03.01 이후 출생');
+    // The same range a day later is no longer an exact age; it reads as a date.
+    expect(birthRangePhrase({birthTo: '20071208'}, new Date('2026-12-08T15:00:00Z'))).toBe('2007.12.08 이전 출생');
+    await i18n.changeLanguage('en');
+    expect(birthRangePhrase({birthTo: '20071208'}, ON)).toBe('aged 19 or over');
+    expect(birthRangePhrase({birthFrom: '19850101', birthTo: '19851231'}, ON)).toBe('born in 1985');
+  });
+
+  it('a list of areas reads as one place or "one of"', async () => {
+    await i18n.changeLanguage('ko');
+    expect(regionsPhrase([{area: '경기도'}])).toBe('경기도');
+    expect(regionsPhrase([{area: '경기도 성남시', dong: '정자동'}])).toBe('경기도 성남시 정자동');
+    expect(regionsPhrase([{area: '서울특별시 강남구'}, {area: '경기도 성남시'}])).toBe('서울특별시 강남구, 경기도 성남시 중 한 곳');
+    await i18n.changeLanguage('en');
+    expect(regionsPhrase([{area: '경기도'}])).toBe('Gyeonggi-do');
+    expect(regionsPhrase([{area: '서울특별시'}, {area: '경기도'}])).toBe('one of Seoul, Gyeonggi-do');
   });
 
   it('the off-chain check time never reads 0.0', async () => {

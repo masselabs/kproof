@@ -24,7 +24,7 @@ shows an unknown-tab panel naming it, never another tab. Switching tabs keeps
 each tab's state and the address, and Back/Forward return to the previous tab.
 
 The CU checkout (`src/cu/`, React, loaded on first open) sells one age-19+ item:
-it asks for an `mdl_kr_age` proof with `ageThreshold: 19` and a fresh scope
+it asks for an `mdl_kr_age` proof of international age 19 or over (`birthRangeForAge({ minAge: 19 })`) and a fresh scope
 (`kproof-demo:cu:checkout:<uuid>`), shows the QR and the app link, and opens the
 received proof two seconds after it arrives. The buyer then verifies it
 on-chain (which completes a dKRW payment receipt, presentation only: no wallet,

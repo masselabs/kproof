@@ -11,7 +11,7 @@ function base(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     requestId: ID,
     circuitId: 'mdl_kr_age',
-    inputs: {scope: 'demo.koreanproof.com', ageThreshold: 19},
+    inputs: {scope: 'demo.koreanproof.com', birthTo: '20071208'},
     callbackUrl: CALLBACK,
     dappName: 'KProof 데모',
     createdAt: '2026-10-27T12:00:00.000Z',
@@ -53,7 +53,7 @@ describe('parseProofRequestUrl', () => {
   test('accepts a well-formed request', () => {
     const r = parse(base());
     expect(r.circuitId).toBe('mdl_kr_age');
-    expect(r.inputs).toEqual({circuitId: 'mdl_kr_age', scope: 'demo.koreanproof.com', ageThreshold: 19});
+    expect(r.inputs).toEqual({circuitId: 'mdl_kr_age', scope: 'demo.koreanproof.com', birthTo: '20071208'});
     expect(r.callbackUrl).toBe(CALLBACK);
   });
 
@@ -150,8 +150,8 @@ describe('parseProofRequestUrl', () => {
   });
 
   test('scope rules', () => {
-    const withScope = (scope: unknown) => base({inputs: {scope, ageThreshold: 19}});
-    expect(codeOf(() => parse(base({inputs: {ageThreshold: 19}})))).toBe('E1005');
+    const withScope = (scope: unknown) => base({inputs: {scope, birthTo: '20071208'}});
+    expect(codeOf(() => parse(base({inputs: {birthTo: '20071208'}})))).toBe('E1005');
     for (const s of [42, null, '', '   ', 'a'.repeat(257), 'line\nbreak', 'tab\there', 'nul\u0000', 'sep x', 'c1\u0085']) {
       expect(codeOf(() => parse(withScope(s)))).toBe('E1005');
     }
@@ -164,13 +164,23 @@ describe('parseProofRequestUrl', () => {
     expect(parse(base({scope: 'demo.koreanproof.com'})).inputs.scope).toBe('demo.koreanproof.com');
   });
 
-  test('age threshold boundaries', () => {
-    const age = (a: unknown) => base({inputs: {scope: 's', ageThreshold: a}});
-    for (const ok of [1, 19, 150]) {
+  test('birth range boundaries', () => {
+    const age = (range: Record<string, unknown>) => base({inputs: {scope: 's', ...range}});
+    for (const ok of [{birthTo: '20071208'}, {birthFrom: '19850101'}, {birthFrom: '19850301', birthTo: '19860228'}, {birthFrom: '19850615', birthTo: '19850615'}]) {
       const r = parse(age(ok));
-      expect(r.inputs.circuitId === 'mdl_kr_age' && r.inputs.ageThreshold).toBe(ok);
+      expect(r.inputs).toEqual({circuitId: 'mdl_kr_age', scope: 's', ...ok});
     }
-    for (const bad of [0, -1, 151, 19.5, '19', NaN, null, undefined, 1e3]) {
+    for (const bad of [
+      {},
+      {birthFrom: '19860101', birthTo: '19851231'},
+      {birthTo: '20071232'},
+      {birthTo: '20230229'},
+      {birthTo: 20071208},
+      {birthTo: '2007-12-08'},
+      {birthTo: null},
+      {birthFrom: '18991231'},
+      {ageThreshold: 19},
+    ]) {
       expect(codeOf(() => parse(age(bad)))).toBe('E1005');
     }
   });
@@ -207,9 +217,9 @@ describe('parseProofRequestUrl', () => {
   });
 
   test('unknown input keys are refused', () => {
-    expect(codeOf(() => parse(base({inputs: {scope: 's', ageThreshold: 19, regions: [{area: '경기도'}]}})))).toBe('E1005');
+    expect(codeOf(() => parse(base({inputs: {scope: 's', birthTo: '20071208', regions: [{area: '경기도'}]}})))).toBe('E1005');
     expect(
-      codeOf(() => parse(base({circuitId: 'mdl_kr_ownership', inputs: {scope: 's', ageThreshold: 19}}))),
+      codeOf(() => parse(base({circuitId: 'mdl_kr_ownership', inputs: {scope: 's', birthTo: '20071208'}}))),
     ).toBe('E1005');
     expect(codeOf(() => parse(base({inputs: ['scope']})))).toBe('E1005');
     expect(codeOf(() => parse(base({inputs: null})))).toBe('E1005');
@@ -227,7 +237,7 @@ describe('parseProofRequestUrl', () => {
   });
 
   test('keeps Korean and emoji text', () => {
-    const r = parse(base({dappName: '한국 서비스 🇰🇷', message: '나이 확인 부탁드립니다 🙏', inputs: {scope: '스코프-✓', ageThreshold: 19}}));
+    const r = parse(base({dappName: '한국 서비스 🇰🇷', message: '나이 확인 부탁드립니다 🙏', inputs: {scope: '스코프-✓', birthTo: '20071208'}}));
     expect(r.dappName).toBe('한국 서비스 🇰🇷');
     expect(r.message).toBe('나이 확인 부탁드립니다 🙏');
     expect(r.inputs.scope).toBe('스코프-✓');
@@ -235,7 +245,7 @@ describe('parseProofRequestUrl', () => {
 
   test('keeps hostile text as data', () => {
     const hostile = `<script>alert(1)</script>'; DROP TABLE x;-- %_\\`;
-    const r = parse(base({dappName: hostile, inputs: {scope: hostile, ageThreshold: 19}}));
+    const r = parse(base({dappName: hostile, inputs: {scope: hostile, birthTo: '20071208'}}));
     expect(r.dappName).toBe(hostile);
     expect(r.inputs.scope).toBe(hostile);
   });

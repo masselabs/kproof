@@ -2,7 +2,7 @@ import type {RequestInputs} from '../request';
 import {keccak_256} from '@noble/hashes/sha3';
 import {toHex, utf8Encode} from '../bytes';
 import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
-import {canProve, birthYear, requestFeasibility, slotForRequestCheck} from '../predicates';
+import {canProve, requestFeasibility, slotForRequestCheck} from '../predicates';
 import {identitySlot} from '../ciSlot';
 import {addressPrefix, referenceFirstItem} from '../regions';
 import {regionSetBytes, regionSetHash} from '@kproof/sdk';
@@ -25,9 +25,9 @@ describe('circuit inputs', () => {
   });
 
   test('flat lengths match the main() signatures', () => {
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'}, 2026)).toHaveLength(FLAT_LENGTH.mdl_kr_ownership);
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 19}, 2026)).toHaveLength(FLAT_LENGTH.mdl_kr_age);
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]}, 2026)).toHaveLength(
+    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'})).toHaveLength(FLAT_LENGTH.mdl_kr_ownership);
+    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'})).toHaveLength(FLAT_LENGTH.mdl_kr_age);
+    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]})).toHaveLength(
       FLAT_LENGTH.mdl_kr_region,
     );
     // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, regions 16 x 32
@@ -44,21 +44,25 @@ describe('circuit inputs', () => {
   });
 
   test('field order per circuit', () => {
-    const age = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 19}, 2026);
+    const age = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'});
     const base = nullifierParts(card.ciSlot, 's');
     expect(toBytes(age.slice(0, 32))).toEqual(base.scope);
     expect(toBytes(age.slice(32, 64))).toEqual(base.nullifier);
-    expect(age.slice(64, 66)).toEqual(['19', '2026']);
+    expect(age.slice(64, 66)).toEqual(['0', '20071208']); // open start is 0
+    const both = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthFrom: '20070101', birthTo: '20071231'});
+    expect(both.slice(64, 66)).toEqual(['20070101', '20071231']);
+    const onlyFrom = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthFrom: '20070101'});
+    expect(onlyFrom.slice(64, 66)).toEqual(['20070101', '99999999']); // open end is 99999999
     expect(toBytes(age.slice(66, 154))).toEqual(base.ci);
     expect(String.fromCharCode(...toBytes(age.slice(154)))).toBe('20070315');
 
-    const own = buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'}, 2026);
+    const own = buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'});
     expect(own[64]).toBe('0'); // disclose_flags: anonymous
     expect(own.slice(65, 97).every((x) => x === '0')).toBe(true); // owner_commit
     expect(own[own.length - 1]).toBe(String('M'.charCodeAt(0)));
 
     const one = [{area: '전북특별자치도'}];
-    const region = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: one}, 2026);
+    const region = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: one});
     expect(toBytes(region.slice(64, 96))).toEqual(regionSetHash(one));
     expect(region.slice(184, 440).length).toBe(256);
     expect(region[440]).toBe('1'); // level: one word
@@ -66,7 +70,7 @@ describe('circuit inputs', () => {
     expect(toBytes(region.slice(442))).toEqual(regionSetBytes(one));
 
     const dongs = [{area: '서울특별시 강남구', dong: '역삼동'}, {area: '전북특별자치도 전주시', dong: '효자동'}];
-    const withDong = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: dongs}, 2026);
+    const withDong = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: dongs});
     expect(withDong[440]).toBe('2');
     expect(withDong[441]).toBe('1');
     expect(toBytes(withDong.slice(64, 96))).toEqual(regionSetHash(dongs));
@@ -74,10 +78,10 @@ describe('circuit inputs', () => {
 
   test('oversized fields and a missing address are refused', () => {
     for (const n of [0, 87, 89, 176]) {
-      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1}, 2026)).toThrow(/88/);
+      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20250101'})).toThrow(/88/);
     }
     const noAddress = {...card, address: undefined};
-    expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]}, 2026)).toThrow(/address/);
+    expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]})).toThrow(/address/);
   });
 });
 
@@ -89,7 +93,7 @@ describe('feasibility before proving', () => {
   test('without a valid identity verification the check defers to it, so the button reaches the verification', () => {
     for (const gate of [{kind: 'needed', status: 'none'}, {kind: 'needed', status: 'expired'}, {kind: 'mismatch'}] as const) {
       expect(slotForRequestCheck(gate)).toBe('identity');
-      expect(canProve({...realCard, ciSlot: slotForRequestCheck(gate)}, ownership, 2026).ok).toBe(true);
+      expect(canProve({...realCard, ciSlot: slotForRequestCheck(gate)}, ownership).ok).toBe(true);
     }
   });
 
@@ -99,53 +103,57 @@ describe('feasibility before proving', () => {
   });
 
   test('deferring to the verification still checks what the card itself decides (age)', () => {
-    const age = (n: number) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ageThreshold: n});
     const card2 = {...realCard, ciSlot: 'identity' as const};
-    expect(canProve(card2, age(19), 2026).ok).toBe(true);
-    expect(canProve(card2, age(20), 2026)).toMatchObject({ok: false, why: 'ageBelow'});
+    expect(canProve(card2, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'}).ok).toBe(true);
+    expect(canProve(card2, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20070314'})).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
   test('the request screen: a card from another server must be imported again, before anything else', () => {
     const here = 'https://api.example.test';
     const stored = {type: 'comdl_v1_5' as const, importedAt: 'x', importedFrom: here, fields: {name: '홍길동', birth: '20070315', address: '경기도 성남시'}};
     const needed = {kind: 'needed', status: 'none'} as const;
-    expect(requestFeasibility(stored, needed, here, ownership, 2026).ok).toBe(true);
+    expect(requestFeasibility(stored, needed, here, ownership).ok).toBe(true);
     for (const from of ['https://stg-api.example.test', `${here}/`, 'http://api.example.test']) {
-      expect(requestFeasibility({...stored, importedFrom: from}, needed, here, ownership, 2026)).toMatchObject({ok: false, why: 'importAgain'});
+      expect(requestFeasibility({...stored, importedFrom: from}, needed, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
     }
     const {importedFrom: _drop, ...legacy} = stored;
-    expect(requestFeasibility(legacy, needed, here, ownership, 2026)).toMatchObject({ok: false, why: 'importAgain'});
+    expect(requestFeasibility(legacy, needed, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
     // A card from here still answers to what the card itself decides.
-    expect(requestFeasibility(stored, needed, here, {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 20}, 2026)).toMatchObject({ok: false, why: 'ageBelow'});
+    expect(requestFeasibility(stored, needed, here, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20070314'})).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
   test('nothing to fill the slot is still refused', () => {
-    expect(canProve(realCard, ownership, 2026)).toMatchObject({ok: false, why: 'noNullifierSource'});
+    expect(canProve(realCard, ownership)).toMatchObject({ok: false, why: 'noNullifierSource'});
   });
 
-  test('age uses the birth year, as assert_age does', () => {
-    expect(birthYear('20070315')).toBe(2007);
-    const age = (n: number) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ageThreshold: n});
-    expect(canProve(card, age(19), 2026).ok).toBe(true); // 2026 - 2007 = 19
-    expect(canProve(card, age(20), 2026).ok).toBe(false);
-    expect(canProve(card, age(1), 2006).ok).toBe(false); // birth year after the current year
+  // The same boundaries as circuits/mdl/kr-age/scripts/post-build.sh, for a card born 2007-03-15.
+  test('age: the birth date inside the requested range, ends included', () => {
+    const range = (birthFrom?: string, birthTo?: string) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ...(birthFrom && {birthFrom}), ...(birthTo && {birthTo})});
+    expect(canProve(card, range('20070101', '20071231')).ok).toBe(true);
+    expect(canProve(card, range('20070315', '20070315')).ok).toBe(true);
+    expect(canProve(card, range('20070315')).ok).toBe(true);
+    expect(canProve(card, range(undefined, '20070315')).ok).toBe(true);
+    expect(canProve(card, range('20070316'))).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(canProve(card, range(undefined, '20070314'))).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(canProve({...card, birth: '2007031'}, range('20070101'))).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(canProve({...card, birth: '2007-03-'}, range('20070101'))).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
   test('region: the leading words of the address, and the legal dong, against the listed areas', () => {
     const region = (regions: {area: string; dong?: string}[]) => ({circuitId: 'mdl_kr_region' as const, scope: 's', regions});
     const real = {...card, address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)'};
-    expect(canProve(card, region([{area: '전북특별자치도'}]), 2026).ok).toBe(true);
-    expect(canProve(card, region([{area: '경기도'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
-    expect(canProve(real, region([{area: '경기도 성남시 분당구'}]), 2026).ok).toBe(true);
-    expect(canProve(real, region([{area: '경기도 성남시 수정구'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
-    expect(canProve(real, region([{area: '서울특별시 강남구'}, {area: '경기도 성남시'}]), 2026).ok).toBe(true);
-    expect(canProve(real, region([{area: '경기도 성남시', dong: '가상동'}]), 2026).ok).toBe(true);
-    expect(canProve(real, region([{area: '경기도 성남시', dong: '101동'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
-    expect(canProve(card, region([{area: '전북특별자치도 전주시', dong: '효자동'}]), 2026)).toMatchObject({ok: false, why: 'noDong'});
-    expect(canProve({...card, address: '전라북도 전주시'}, region([{area: '전북특별자치도'}]), 2026).ok).toBe(false);
-    expect(canProve({...card, address: '경기도'}, region([{area: '경기도 성남시'}]), 2026)).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(card, region([{area: '전북특별자치도'}])).ok).toBe(true);
+    expect(canProve(card, region([{area: '경기도'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '경기도 성남시 분당구'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시 수정구'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(real, region([{area: '서울특별시 강남구'}, {area: '경기도 성남시'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시', dong: '가상동'}])).ok).toBe(true);
+    expect(canProve(real, region([{area: '경기도 성남시', dong: '101동'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
+    expect(canProve(card, region([{area: '전북특별자치도 전주시', dong: '효자동'}]))).toMatchObject({ok: false, why: 'noDong'});
+    expect(canProve({...card, address: '전라북도 전주시'}, region([{area: '전북특별자치도'}])).ok).toBe(false);
+    expect(canProve({...card, address: '경기도'}, region([{area: '경기도 성남시'}]))).toMatchObject({ok: false, why: 'regionDiffers'});
     const noAddress = {...card, address: undefined};
-    expect(canProve(noAddress, region([{area: '경기도'}]), 2026)).toEqual({ok: false, why: 'noAddress', reason: 'card has no address'});
+    expect(canProve(noAddress, region([{area: '경기도'}]))).toEqual({ok: false, why: 'noAddress', reason: 'card has no address'});
   });
 
   // The same inputs as circuits/mdl/kr-region/scripts/post-build.sh: the app must
@@ -178,18 +186,18 @@ describe('feasibility before proving', () => {
   });
 
   test('ownership needs nothing more', () => {
-    expect(canProve(card, {circuitId: 'mdl_kr_ownership', scope: 's'}, 2026).ok).toBe(true);
+    expect(canProve(card, {circuitId: 'mdl_kr_ownership', scope: 's'}).ok).toBe(true);
   });
 
   test('a card without a ci slot cannot answer any request, before any other check', () => {
     const noSlot = {...card, ciSlot: undefined};
     const requests: RequestInputs[] = [
       {circuitId: 'mdl_kr_ownership', scope: 's'},
-      {circuitId: 'mdl_kr_age', scope: 's', ageThreshold: 1},
+      {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20250101'},
       {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]},
     ];
     for (const request of requests) {
-      const f = canProve(noSlot, request, 2026);
+      const f = canProve(noSlot, request);
       expect(f.ok).toBe(false);
       expect(f.ok === false && f.why).toBe('noNullifierSource');
     }
