@@ -2,5 +2,11 @@
   "name": "kproof",
   "private": true,
   "description": "KProof monorepo: the SDK services use and the demo page. The mobile app (app/) keeps its own dependencies.",
-  "workspaces": ["sdk", "demo"]
+  "workspaces": [
+    "sdk",
+    "demo"
+  ],
+  "overrides": {
+    "ws": "8.23.1"
+  }
 }
