@@ -15,10 +15,32 @@ const path = require('path');
 
 describe('environment table', () => {
   test('unknown environment names throw', () => {
-    for (const name of ['production', 'toString', '__proto__', '', undefined, 'STAGING']) {
+    for (const name of ['prod', 'toString', '__proto__', '', undefined, 'STAGING', 'Production']) {
       expect(() => getEnv(name)).toThrow(/Unknown environment/);
     }
     expect(getEnv('staging').relays.map((r) => r.host)).toEqual(['stg-api.koreanproof.com']);
+    expect(getEnv('production').relays.map((r) => r.host)).toEqual(['api.koreanproof.com']);
+  });
+
+  test('production talks only to the production server and opens the released mobile ID app, never the test build', () => {
+    const row = getEnv('production');
+    expect(row.relays).toEqual([{protocol: 'https:', host: 'api.koreanproof.com', port: ''}]);
+    expect(row.idImport.serverOrigin).toBe('https://api.koreanproof.com');
+    expect(identityRow(row).serverOrigin).toBe('https://api.koreanproof.com');
+    expect(row.idImport.android).toEqual({idAppScheme: 'mobileid', idAppPackage: 'kr.go.mobileid', walletScheme: null, walletPackage: null});
+    expect(row.idImport.ios).toEqual({idAppScheme: 'MobileID'});
+    expect(row.demoUrl).toBeNull();
+    // No production row may reach a staging host or the test build of the ID app.
+    expect(JSON.stringify(row)).not.toMatch(/stg-|\.tbe|tMobileID|localhost/);
+  });
+
+  test('the ID app identifiers each row opens are declared for the OS to allow (Android queries, iOS query schemes)', () => {
+    const manifest = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    const plist = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'ios', 'KProof', 'Info.plist'), 'utf8');
+    for (const [name, row] of Object.entries(ENV)) {
+      expect([name, manifest.includes(`<package android:name="${row.idImport.android.idAppPackage}" />`)]).toEqual([name, true]);
+      expect([name, plist.includes(`<string>${row.idImport.ios.idAppScheme}</string>`)]).toEqual([name, true]);
+    }
   });
 
   test('only the development row allows plain http', () => {
@@ -29,9 +51,10 @@ describe('environment table', () => {
     }
   });
 
-  test('the demo site: staging links its own, development has none, and every link is an https origin', () => {
+  test('the demo site: staging links its own, development and production have none, and every link is an https origin', () => {
     expect(getEnv('staging').demoUrl).toBe('https://stg-demo.koreanproof.com');
     expect(getEnv('development').demoUrl).toBeNull();
+    expect(getEnv('production').demoUrl).toBeNull();
     for (const row of Object.values(ENV)) {
       if (row.demoUrl === null) continue;
       expect(row.demoUrl).toMatch(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/);
@@ -66,6 +89,7 @@ describe('which materials the circuits\' ci input may come from', () => {
       .map(([name]) => name)
       .sort();
     expect(accepting).toEqual(['development', 'staging']);
+    expect(getEnv('production').idImport.ciSlotPrecedence).toEqual(['name_birth_rrn', 'ci']);
   });
 });
 

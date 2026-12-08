@@ -76,6 +76,18 @@ const TEST_ID_APP = {
 } as const;
 
 /**
+ * The government mobile ID app as released. KOMSCO's App2App guide v2.3
+ * (sections 2.1 and 3.1) and SP server guide 4.2: Android package
+ * kr.go.mobileid opened by mobileid://, iOS scheme MobileID. Both are already
+ * declared in AndroidManifest.xml <queries> and Info.plist
+ * LSApplicationQueriesSchemes.
+ */
+const RELEASED_ID_APP = {
+  android: {idAppScheme: 'mobileid', idAppPackage: 'kr.go.mobileid', walletScheme: null, walletPackage: null},
+  ios: {idAppScheme: 'MobileID'},
+} as const;
+
+/**
  * The service codes registered for the development signing identity, which the
  * staging server signs with (its SP_VERIFIER_SERVICES must list each one).
  */
@@ -92,6 +104,18 @@ const TEST_SERVICES = {
  * list `name_birth_test`.
  */
 const TEST_CI_SLOT: readonly CiSlotSource[] = ['name_birth_rrn', 'ci', 'name_birth_test'];
+
+/**
+ * The production signing identity is registered under the same service codes
+ * (KOMSCO portal, 2026-12-08: kproof.1 driver licence, kproof.2 resident card).
+ */
+const PRODUCTION_SERVICES = {
+  comrc_v1_5: 'kproof.2',
+  comdl_v1_5: 'kproof.1',
+} as const satisfies Partial<Record<CardTypeKey, string>>;
+
+/** Real cards: the registration number, then CI. Never name + birth alone. */
+const PRODUCTION_CI_SLOT: readonly CiSlotSource[] = ['name_birth_rrn', 'ci'];
 
 export const RELAY_CALLBACK_PATH = '/api/v1/proof/callback';
 
@@ -115,6 +139,13 @@ export const ENV = {
     demoUrl: 'https://stg-demo.koreanproof.com',
     idImport: {serverOrigin: 'https://stg-api.koreanproof.com', services: TEST_SERVICES, ...TEST_ID_APP, ciSlotPrecedence: TEST_CI_SLOT},
     identity: {serverOrigin: 'https://stg-api.koreanproof.com'},
+  },
+  production: {
+    relays: [{protocol: 'https:', host: 'api.koreanproof.com', port: ''}],
+    // No production demo site.
+    demoUrl: null,
+    idImport: {serverOrigin: 'https://api.koreanproof.com', services: PRODUCTION_SERVICES, ...RELEASED_ID_APP, ciSlotPrecedence: PRODUCTION_CI_SLOT},
+    identity: {serverOrigin: 'https://api.koreanproof.com'},
   },
 } as const satisfies Record<string, EnvRow>;
 
