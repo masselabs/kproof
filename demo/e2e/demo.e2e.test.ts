@@ -64,9 +64,13 @@ describe('served page', () => {
     const script = html.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
     if (!script) throw new Error('no module script in the page');
     const bundle = await (await fetch(new URL(script, `${DEMO}/`))).text();
-    expect(bundle).toContain(API);
+    // The relay the page talks to is the build-time VITE_KPROOF_API_URL. Other
+    // relays' addresses do appear in the bundle, inside the SDK's network table
+    // (one row per environment); the page never connects to them, and the CSP
+    // test below keeps the browser from doing so.
+    expect(bundle).toContain(`VITE_KPROOF_API_URL:"${API}"`);
     for (const other of ['https://stg-api.koreanproof.com', 'https://api.koreanproof.com'].filter((u) => u !== API)) {
-      expect(bundle).not.toContain(other);
+      expect(bundle).not.toContain(`VITE_KPROOF_API_URL:"${other}"`);
     }
   });
 
