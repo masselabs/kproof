@@ -65,6 +65,7 @@ export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {
   public_input_count: '공개 입력 수',
   public_input_format: '형식',
   scope: '서비스 범위',
+  anonymous: '익명 응답',
   birth_conditions: '생년월일 조건',
   region: '지역',
   on_chain: '온체인 검증',
