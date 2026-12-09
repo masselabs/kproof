@@ -1,0 +1,12 @@
+[package]
+name = "mdl_kr_issuer_sig"
+type = "lib"
+version = "0.1.0"
+authors = ["zkproofport"]
+
+# The issuer's signature on one claim entry of an imported ID, and the claim's
+# value read out of the signed text. Design: docs/issuer-signature-circuit-design.md
+# in kproof-dev. Phase 1: used only by the probes in ../kr-issuer-sig-probe.
+[dependencies]
+keccak256 = { path = "../../deps/keccak256" }
+sha256 = { path = "../../deps/sha256" }
