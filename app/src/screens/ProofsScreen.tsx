@@ -2,15 +2,28 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Animated, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useTranslation} from 'react-i18next';
-import i18n from '../i18n';
+import {useCurrentLanguage} from '../i18n';
 import {CIRCUIT_IDS, type CircuitId} from '../config/circuits';
 import {
   DEPTHS,
-  RelayError,
-  InputError,
-  checkConditions,
-  checkLabel,
+  MAX_CONDITIONS,
   MAX_LABEL_LENGTH,
+  MAX_REGIONS,
+  PLACE_TEXT,
+  PRESETS,
+  RelayError,
+  SI_DO,
+  SWIPE_DISTANCE,
+  activePreset,
+  applyPreset,
+  formRequest,
+  formText,
+  labelOf,
+  restoreLabel,
+  startForm,
+  typeLabel,
+  FormError,
+  type ConditionForm,
   complexesWithoutBuildings,
   roadSearches,
   PLACES_PER_VIEW,
@@ -18,7 +31,6 @@ import {
   pageCount,
   placeOptions,
   regionLabel,
-  type BirthCondition,
   type Depth,
   type RegionArea,
   type SearchItem,
@@ -26,7 +38,6 @@ import {
 import {kv} from '../app/deps';
 import {handleIncomingUrl} from '../app/deepLinks';
 import {BUILD_ENV} from '../config/buildEnv';
-import {SI_DO} from '../domain/regions';
 import {AppError, toAppError} from '../errors';
 import {createInAppRequest, type InAppAsk} from '../services/inAppProof';
 import {searchPage, searchPlaces} from '../services/placeSearch';
@@ -35,39 +46,7 @@ import {session, useSession} from '../state/session';
 import {Icon, OutlineButton, Panel, Txt} from '../ui/components';
 import {cardColor, cardPlain, conditionLines, regionName} from '../ui/describe';
 import {ConditionEditor} from '../ui/ConditionEditor';
-import {FormError, PRESETS, WHAT, fromConditions, toConditions, type Blocks, type PresetKey} from '../domain/conditionForm';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
-
-/** Up to this many places in one region request (the SDK's MAX_REGIONS). */
-export const MAX_PLACES = 16;
-/** How far a sideways swipe on the results must travel to turn them. */
-const SWIPE_DISTANCE = 50;
-
-/**
- * The age card's request as it stands: the conditions and the label, or why
- * it cannot be asked for (a message in the app's language).
- */
-export function ageAsk(blocks: Blocks, label: string): {ok: true; conditions: BirthCondition[]; label: string} | {ok: false; problem: string} {
-  const t = i18n.t.bind(i18n);
-  let conditions: BirthCondition[];
-  try {
-    // The rows, then the SDK's own rules over the result (the same ones the request is built with).
-    conditions = checkConditions(toConditions(blocks));
-  } catch (err) {
-    if (err instanceof FormError) {
-      const width = err.what === undefined ? 0 : WHAT[err.what].width;
-      return {ok: false, problem: t(`proofs.cond.error.${err.key}`, {what: err.what === undefined ? '' : t(`proofs.cond.what.${err.what}`), width})};
-    }
-    if (err instanceof InputError) return {ok: false, problem: t('proofs.cond.error.malformed', {detail: err.message})};
-    throw err;
-  }
-  try {
-    return {ok: true, conditions, label: checkLabel(label)};
-  } catch (err) {
-    if (err instanceof InputError) return {ok: false, problem: t(err.problem === 'too_long' ? 'proofs.cond.error.labelLong' : 'proofs.cond.error.labelEmpty', {max: MAX_LABEL_LENGTH})};
-    throw err;
-  }
-}
 
 function relayErrorCode(err: unknown): AppError {
   if (err instanceof RelayError) {
@@ -83,23 +62,25 @@ export function ProofsScreen() {
   const vault = useSession((s) => s.vault);
   const imported = (vault?.cards ?? []).map((c) => c.type);
   const [prefs, setPrefs] = useState<CardPrefs>({});
-  // The age question, as on the demo page: a preset fills the condition rows
-  // and the label; changing a row by hand leaves no preset chosen. The label
-  // is what the person reads on the request screen, above every condition.
-  const [agePreset, setAgePreset] = useState<PresetKey | null>('adult');
-  const [ageBlocks, setAgeBlocks] = useState<Blocks>(() => fromConditions(PRESETS[0].make()));
-  const [ageLabel, setAgeLabel] = useState<string>(() => i18n.t('proofs.agePresets.adult'));
-  const age = ageAsk(ageBlocks, ageLabel);
-  const choosePreset = (key: PresetKey) => {
-    const preset = PRESETS.find((p) => p.key === key);
-    if (preset === undefined) throw new Error(`Unknown age preset '${key}'. Known: ${PRESETS.map((p) => p.key).join(', ')}.`);
-    setAgePreset(key);
-    setAgeBlocks(fromConditions(preset.make()));
-    setAgeLabel(t(`proofs.agePresets.${key}`));
+  // The age question, drawn from the SDK's form as the demo page is: a preset
+  // fills the active block only; the label follows the blocks until typed.
+  const lang = useCurrentLanguage();
+  const T = formText(lang);
+  const P = PLACE_TEXT[lang];
+  const [ageForm, setAgeForm] = useState<ConditionForm>(() => startForm('adult', new Date()));
+  const [ageRefusal, setAgeRefusal] = useState<string | null>(null);
+  const age = formRequest(ageForm, lang);
+  const changeAge = (next: ConditionForm) => {
+    setAgeRefusal(null);
+    setAgeForm(next);
   };
-  const editBlocks = (blocks: Blocks) => {
-    setAgePreset(null);
-    setAgeBlocks(blocks);
+  const choosePreset = (key: (typeof PRESETS)[number]['key']) => {
+    try {
+      changeAge(applyPreset(ageForm, key, new Date()));
+    } catch (err) {
+      if (!(err instanceof FormError)) throw err;
+      setAgeRefusal(T.formProblem.tooMany(MAX_CONDITIONS));
+    }
   };
   // The region: how far to check, the places picked (fixed at that depth), and
   // the search. Nothing here is taken from the person's ID.
@@ -125,7 +106,7 @@ export function ProofsScreen() {
     setBuildings({});
   };
   const addPlace = (region: RegionArea) => {
-    if (places.length >= MAX_PLACES) return;
+    if (places.length >= MAX_REGIONS) return;
     if (places.some((p) => regionLabel(p) === regionLabel(region))) return;
     setPlaces([...places, region]);
   };
@@ -207,8 +188,6 @@ export function ProofsScreen() {
   // One complex can be registered under two spellings at two entrances; the
   // search finds only the words typed, so its road is offered to search again.
   const roads = results === null || (depth !== 'complex' && depth !== 'building') ? [] : roadSearches(results.items);
-  const lackingNames =
-    lacking.length > 3 ? t('proofs.andMore', {names: lacking.slice(0, 3).join(', '), rest: lacking.length - 3}) : lacking.join(', ');
 
   const startInApp = async (ask: InAppAsk) => {
     setStarting(ask.circuitId);
@@ -285,44 +264,58 @@ export function ProofsScreen() {
               </Txt>
               {circuit === 'mdl_kr_age' ? (
                 <View style={styles.block}>
+                  <Txt size={12} color={colors.muted}>
+                    {T.ui.presetsHelp}
+                  </Txt>
                   <View style={styles.options}>
-                    {PRESETS.map((p) => (
-                      <Pressable
-                        key={p.key}
-                        accessibilityRole="radio"
-                        accessibilityState={{selected: agePreset === p.key}}
-                        onPress={() => choosePreset(p.key)}
-                        hitSlop={{top: 4, bottom: 4}}
-                        testID={`proofs-age-${p.key}`}
-                        style={[styles.option, agePreset === p.key && styles.optionOn]}>
-                        <Txt weight={agePreset === p.key ? 'bold' : 'regular'} size={13} color={agePreset === p.key ? colors.white : colors.ink}>
-                          {t(`proofs.agePresets.${p.key}`)}
-                        </Txt>
-                      </Pressable>
-                    ))}
+                    {PRESETS.map((p) => {
+                      const on = activePreset(ageForm) === p.key;
+                      return (
+                        <Pressable
+                          key={p.key}
+                          accessibilityRole="radio"
+                          accessibilityState={{selected: on}}
+                          onPress={() => choosePreset(p.key)}
+                          hitSlop={{top: 4, bottom: 4}}
+                          testID={`proofs-age-${p.key}`}
+                          style={[styles.option, on && styles.optionOn]}>
+                          <Txt weight={on ? 'bold' : 'regular'} size={13} color={on ? colors.white : colors.ink}>
+                            {T.presets[p.key]}
+                          </Txt>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                  <ConditionEditor blocks={ageBlocks} onChange={editBlocks} />
+                  <ConditionEditor form={ageForm} lang={lang} onChange={changeAge} onRefused={setAgeRefusal} />
+                  {ageRefusal === null ? null : (
+                    <Txt weight="semibold" size={13} color={colors.red} testID="proofs-age-refusal">
+                      {ageRefusal}
+                    </Txt>
+                  )}
                   <View style={styles.labelBox}>
                     <Txt weight="semibold" size={13}>
-                      {t('proofs.cond.labelTitle')}
+                      {T.ui.labelTitle}
                     </Txt>
                     <TextInput
-                      value={ageLabel}
-                      onChangeText={setAgeLabel}
+                      value={labelOf(ageForm, lang)}
+                      onChangeText={(text) => changeAge(typeLabel(ageForm, text))}
                       maxLength={MAX_LABEL_LENGTH}
-                      placeholder={t('proofs.cond.labelPlaceholder')}
+                      placeholder={T.ui.labelPlaceholder}
                       placeholderTextColor={colors.faint}
                       style={styles.searchInput}
                       testID="proofs-age-label"
                     />
-                    <Txt size={12} color={colors.muted}>
-                      {t('proofs.cond.labelHelp', {max: MAX_LABEL_LENGTH})}
+                    <Txt size={12} color={colors.muted} testID="proofs-age-label-help">
+                      {ageForm.typedLabel === null ? T.ui.labelHelpAuto : T.ui.labelHelpTyped}
                     </Txt>
+                    {ageForm.typedLabel === null ? null : (
+                      <OutlineButton label={T.ui.restoreLabel} onPress={() => changeAge(restoreLabel(ageForm))} testID="proofs-age-label-restore" />
+                    )}
                   </View>
                   {age.ok ? (
                     <View style={styles.preview} testID="proofs-age-preview">
                       <Txt weight="semibold" size={13} color={colors.muted}>
-                        {t('proofs.cond.previewTitle')}
+                        {T.ui.previewTitle}
                       </Txt>
                       <Txt weight="bold" size={15}>
                         {age.label}
@@ -331,12 +324,12 @@ export function ProofsScreen() {
                         <View key={g} style={styles.previewGroup}>
                           {g > 0 ? (
                             <Txt weight="bold" size={12} color={colors.blue}>
-                              {t('request.conditionsOr')}
+                              {T.ui.or}
                             </Txt>
                           ) : null}
                           {lines.map((line, i) => (
                             <Txt key={i} size={13} testID="proofs-age-line">
-                              {i === 0 ? '• ' : `${t('request.conditionsAnd')} `}
+                              {i === 0 ? '• ' : `${T.ui.and} `}
                               {line}
                             </Txt>
                           ))}
@@ -344,16 +337,24 @@ export function ProofsScreen() {
                       ))}
                     </View>
                   ) : (
-                    <Txt weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
-                      {age.problem}
-                    </Txt>
+                    <View style={styles.previewGroup} testID="proofs-age-problems">
+                      {age.problems.map((p, i) => (
+                        <Txt key={i} weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
+                          {p}
+                        </Txt>
+                      ))}
+                    </View>
                   )}
                 </View>
               ) : null}
               {circuit === 'mdl_kr_region' ? (
                 <View style={styles.block}>
-                  <Txt size={13} color={colors.muted}>
-                    {t('proofs.regionHelp')}
+                  <Txt size={13} color={colors.muted} testID="proofs-region-help">
+                    {P.help.map((part, i) => (
+                      <Txt key={i} size={13} weight={part.bold ? 'bold' : 'regular'} color={part.bold ? colors.ink : colors.muted}>
+                        {part.text}
+                      </Txt>
+                    ))}
                   </Txt>
                   <View style={styles.options}>
                     {DEPTHS.map((d) => (
@@ -366,7 +367,7 @@ export function ProofsScreen() {
                         testID={`proofs-depth-${d}`}
                         style={[styles.option, depth === d && styles.optionOn]}>
                         <Txt weight={depth === d ? 'bold' : 'regular'} size={13} color={depth === d ? colors.white : colors.ink}>
-                          {t(`proofs.depths.${d}`)}
+                          {P.depths[d]}
                         </Txt>
                       </Pressable>
                     ))}
@@ -392,7 +393,7 @@ export function ProofsScreen() {
                           value={query}
                           onChangeText={setQuery}
                           onSubmitEditing={() => void runSearch()}
-                          placeholder={t('proofs.searchPlaceholder')}
+                          placeholder={P.searchPlaceholder}
                           placeholderTextColor={colors.muted}
                           returnKeyType="search"
                           autoCorrect={false}
@@ -400,20 +401,20 @@ export function ProofsScreen() {
                           style={styles.searchInput}
                           testID="proofs-search-input"
                         />
-                        <OutlineButton label={t('proofs.search')} onPress={() => void runSearch()} disabled={searching || query.trim().length < 2} testID="proofs-search" />
+                        <OutlineButton label={P.search} onPress={() => void runSearch()} disabled={searching || query.trim().length < 2} testID="proofs-search" />
                       </View>
                       {results === null || results.total === 0 ? null : (
                         <View style={styles.resultsHead}>
                           <Txt size={13} color={colors.muted} style={styles.flex}>
-                            {t('proofs.resultsCount', {total: results.total.toLocaleString('ko-KR'), places: options.length})}
-                            {paging && shown.length > 0 ? ` · ${t('proofs.range', {from: view * PLACES_PER_VIEW + 1, to: view * PLACES_PER_VIEW + shown.length})}` : ''}
-                            {results.note === 'none' ? ` · ${t('proofs.moreNone')}` : results.note === 'end' ? ` · ${t('proofs.noMorePlaces')}` : ''}
+                            {P.resultsCount(results.total, options.length)}
+                            {paging && shown.length > 0 ? ` · ${P.range(view * PLACES_PER_VIEW + 1, view * PLACES_PER_VIEW + shown.length)}` : ''}
+                            {results.note === 'none' ? ` · ${P.moreNone}` : results.note === 'end' ? ` · ${P.noMorePlaces}` : ''}
                           </Txt>
                           {paging ? (
                             <View style={styles.arrows}>
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={t('proofs.prevPlaces')}
+                                accessibilityLabel={P.prevPlaces}
                                 accessibilityState={{disabled: searching || !canPrev}}
                                 disabled={searching || !canPrev}
                                 onPress={goPrev}
@@ -424,7 +425,7 @@ export function ProofsScreen() {
                               </Pressable>
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={t('proofs.nextPlaces')}
+                                accessibilityLabel={P.nextPlaces}
                                 accessibilityState={{disabled: searching || !canNext}}
                                 disabled={searching || !canNext}
                                 onPress={() => void goNext()}
@@ -440,7 +441,7 @@ export function ProofsScreen() {
                       {roads.length === 0 ? null : (
                         <View style={styles.roads} testID="proofs-roads">
                           <Txt size={13} color={colors.muted}>
-                            {t('proofs.roadHint')}
+                            {P.roadHint}
                           </Txt>
                           {roads.map((r) => (
                             <Pressable
@@ -462,12 +463,12 @@ export function ProofsScreen() {
                       )}
                       {lacking.length === 0 ? null : (
                         <Txt size={13} color={colors.muted} testID="proofs-no-buildings">
-                          {t('proofs.noBuildings', {count: lacking.length, names: lackingNames})}
+                          {P.noBuildings(lacking)}
                         </Txt>
                       )}
                       {results === null ? null : options.length === 0 ? (
                         <Txt size={13} color={colors.muted}>
-                          {results.items.length === 0 ? t('proofs.searchEmpty') : t('proofs.searchNone')}
+                          {results.items.length === 0 ? P.searchEmpty : P.searchNone(P.depths[depth])}
                         </Txt>
                       ) : (
                         <Animated.View {...swipe.panHandlers} testID="proofs-results" style={[styles.resultList, {transform: [{translateX: slide}]}]}>
@@ -494,9 +495,9 @@ export function ProofsScreen() {
                               </View>
                             ) : null}
                             <OutlineButton
-                              label={t('proofs.add')}
+                              label={P.add}
                               // At the building depth a building of the complex must be picked first.
-                              disabled={places.length >= MAX_PLACES || (depth === 'building' && buildings[o.label] === undefined)}
+                              disabled={places.length >= MAX_REGIONS || (depth === 'building' && buildings[o.label] === undefined)}
                               onPress={() => addPlace(depth === 'building' ? {...o.region, building: buildings[o.label]!} : o.region)}
                               testID={`proofs-add-${o.label}`}
                             />
@@ -507,11 +508,11 @@ export function ProofsScreen() {
                     </View>
                   )}
                   <Txt weight="bold" size={14}>
-                    {t('proofs.places')}
+                    {P.places}
                   </Txt>
                   {places.length === 0 ? (
                     <Txt size={13} color={colors.muted}>
-                      {t('proofs.placesEmpty')}
+                      {P.placesEmpty}
                     </Txt>
                   ) : (
                     places.map((p) => (
@@ -519,12 +520,12 @@ export function ProofsScreen() {
                         <Txt size={14} style={styles.flex}>
                           {regionLabel(p)}
                         </Txt>
-                        <OutlineButton label={t('proofs.remove')} onPress={() => setPlaces(places.filter((x) => regionLabel(x) !== regionLabel(p)))} testID={`proofs-remove-${regionLabel(p)}`} />
+                        <OutlineButton label={P.remove} onPress={() => setPlaces(places.filter((x) => regionLabel(x) !== regionLabel(p)))} testID={`proofs-remove-${regionLabel(p)}`} />
                       </View>
                     ))
                   )}
                   <Txt size={12} color={colors.muted}>
-                    {t('proofs.placesLimit', {max: MAX_PLACES})}
+                    {P.placesNote(MAX_REGIONS)}
                   </Txt>
                 </View>
               ) : null}
@@ -540,7 +541,7 @@ export function ProofsScreen() {
                     if (circuit === 'mdl_kr_ownership') void startInApp({circuitId: circuit});
                     // International age today, as a birth-date range (the circuit reads no clock).
                     else if (circuit === 'mdl_kr_age') {
-                      if (!age.ok) session.showError('E1005', age.problem);
+                      if (!age.ok) session.showError('E1005', age.problems.join(' '));
                       else void startInApp({circuitId: circuit, label: age.label, conditions: age.conditions});
                     }
                     else if (places.length === 0) session.showError('E1005', 'add a place first');

@@ -1,5 +1,5 @@
 /** How a request, a card, a region and a biometry kind read on screen, in the current language. */
-import i18n from '../i18n';
+import i18n, {currentLanguage} from '../i18n';
 import {cardType, isCardTypeKey, type CardTypeKey} from '../config/cardTypes';
 import {isSiDo, SI_DO} from '../domain/regions';
 import type {Infeasible} from '../domain/predicates';
@@ -41,7 +41,7 @@ export function regionsPhrase(regions: readonly RegionArea[]): string {
  * service's label.
  */
 export function conditionLines(conditions: readonly BirthCondition[]): string[][] {
-  return describeConditions(conditions, i18n.language === 'en' ? 'en' : 'ko');
+  return describeConditions(conditions, currentLanguage());
 }
 
 /** Why this card cannot answer the request, for the request screen. */

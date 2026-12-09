@@ -7,7 +7,14 @@
  */
 import en from '../i18n/locales/en.json';
 import ko from '../i18n/locales/ko.json';
+import {SEARCH_REFUSAL_TEXT} from '@kproof/sdk';
 import {ERROR_CODES} from '../errors';
+import {REFUSAL_CODES, refusalOfCode} from '../services/placeSearch';
+
+// The address-search refusals take their words from the SDK (the demo shows
+// the same); every other code from the app's own files.
+const SDK_WORDED = new Set<string>(Object.values(REFUSAL_CODES));
+const APP_WORDED = ERROR_CODES.filter((code) => !SDK_WORDED.has(code));
 
 const LANGUAGES = {en: en.errors, ko: ko.errors} as Record<string, Record<string, {title?: string; body?: string}>>;
 
@@ -19,10 +26,25 @@ describe('the words a person reads when something fails', () => {
     expect(ERROR_CODES).toContain('E6008');
   });
 
-  it.each(Object.keys(LANGUAGES))('%s has a title and a body for every code', (language) => {
+  it.each(Object.keys(LANGUAGES))('%s has a title and a body for every code the app words', (language) => {
     const errors = LANGUAGES[language];
-    const incomplete = ERROR_CODES.filter((code) => !errors[code]?.title?.trim() || !errors[code]?.body?.trim());
+    const incomplete = APP_WORDED.filter((code) => !errors[code]?.title?.trim() || !errors[code]?.body?.trim());
     expect(incomplete).toEqual([]);
+  });
+
+  it('the search refusal codes are registered, have the SDK\'s words in both languages, and no copy in the app', () => {
+    expect(SDK_WORDED.size).toBe(5);
+    for (const code of SDK_WORDED) {
+      expect(ERROR_CODES).toContain(code);
+      const refusal = refusalOfCode(code as (typeof ERROR_CODES)[number])!;
+      for (const lang of ['ko', 'en'] as const) {
+        expect(SEARCH_REFUSAL_TEXT[lang][refusal].title.trim()).not.toBe('');
+        expect(SEARCH_REFUSAL_TEXT[lang][refusal].body.trim()).not.toBe('');
+      }
+      expect(LANGUAGES.ko![code]).toBeUndefined();
+      expect(LANGUAGES.en![code]).toBeUndefined();
+    }
+    expect(refusalOfCode('E1001')).toBeNull();
   });
 
   it('has no leftover words for a code the registry dropped', () => {
@@ -35,7 +57,7 @@ describe('the words a person reads when something fails', () => {
   });
 
   it('says something different in Korean than in English', () => {
-    const untranslated = ERROR_CODES.filter((code) => en.errors[code].title === ko.errors[code].title || en.errors[code].body === ko.errors[code].body);
+    const untranslated = APP_WORDED.filter((code) => LANGUAGES.en![code]!.title === LANGUAGES.ko![code]!.title || LANGUAGES.en![code]!.body === LANGUAGES.ko![code]!.body);
     expect(untranslated).toEqual([]);
   });
 });

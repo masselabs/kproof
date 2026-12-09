@@ -1,13 +1,11 @@
 import QRCode from 'qrcode';
 import './tokens.css';
 import './style.css';
-import { RelayClient, SI_DO, regionLabel, type RegionArea, buildInputs, verifyAnswer, describeConditions, checkConditions, type BirthCondition, type CircuitId } from '@kproof/sdk';
-import { DEPTH_LABELS } from './addressSearch';
-import { DEPTHS, PLACES_PER_VIEW, SearchError, complexesWithoutBuildings, roadSearches, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
+import { RelayClient, SI_DO, regionLabel, type RegionArea, buildInputs, verifyAnswer, describeConditions, checkConditions, formRequest, startForm, type CircuitId } from '@kproof/sdk';
+import { DEPTHS, MAX_REGIONS, PLACES_PER_VIEW, PLACE_TEXT, SEARCH_REFUSAL_TEXT, SWIPE_DISTANCE, SearchError, complexesWithoutBuildings, roadSearches, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, searchAtDepth, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
-import { FormError, PRESETS, fromConditions, toConditions, type Blocks } from './conditionForm';
-import { mountConditionEditor } from './conditionEditor';
+import { mountAgeForm, renderConditionLines } from './conditionEditor';
 import { ENVIRONMENTS, loadConfig } from './config';
 import { describeError } from './messages';
 import { createVerifier } from './verification';
@@ -51,64 +49,23 @@ startShell(document, window, {
 });
 
 // The age question: birth-date conditions in blocks (AND inside, OR across),
-// a label the service writes, and the conditions in plain words as the app
-// will show them. The buttons fill all three from today's date in Korea;
-// changing a condition by hand clears the button, never the label.
-const presetBox = el<HTMLDivElement>('birth-presets');
-const labelInput = el<HTMLInputElement>('cond-label');
-const preview = el<HTMLDivElement>('cond-preview-body');
-
-/** The conditions as lines, groups split by 또는; the error in place of them when the rows cannot be read. */
-function renderConditions(target: HTMLElement, conditions: readonly BirthCondition[]): void {
-  target.replaceChildren();
-  describeConditions(conditions, 'ko').forEach((lines, gi) => {
-    if (gi > 0) {
-      const or = document.createElement('p');
-      or.className = 'cond-or';
-      or.textContent = '또는';
-      target.append(or);
-    }
-    const ul = document.createElement('ul');
-    ul.className = 'cond-lines';
-    for (const line of lines) {
-      const li = document.createElement('li');
-      li.textContent = line;
-      ul.append(li);
-    }
-    target.append(ul);
-  });
-}
-
-function showPreview(blocks: Blocks): void {
-  try {
-    renderConditions(preview, checkConditions(toConditions(blocks)));
-    preview.classList.remove('invalid');
-  } catch (err) {
-    preview.textContent = err instanceof FormError ? err.message : describeError(err);
-    preview.classList.add('invalid');
-  }
-}
-
-const editor = mountConditionEditor(el('cond-editor'), (blocks) => {
-  for (const b of Array.from(presetBox.querySelectorAll('button'))) b.classList.remove('on');
-  showPreview(blocks);
-});
-
-function applyPreset(label: string, make: () => BirthCondition[], button: HTMLButtonElement): void {
-  editor.set(fromConditions(make()));
-  labelInput.value = label;
-  for (const b of Array.from(presetBox.querySelectorAll('button'))) b.classList.toggle('on', b === button);
-  showPreview(editor.get());
-}
-for (const [label, make] of PRESETS) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'preset';
-  b.textContent = label;
-  b.addEventListener('click', () => applyPreset(label, make, b));
-  presetBox.append(b);
-}
-applyPreset(PRESETS[0]![0], PRESETS[0]![1], presetBox.querySelector('button')!);
+// a label that follows the blocks until the person writes their own, and the
+// conditions in plain words as the app will show them. The form, its presets
+// and its words are the SDK's (conditionForm); this page only draws it.
+const ageForm = mountAgeForm(
+  {
+    presets: el<HTMLDivElement>('birth-presets'),
+    presetsHelp: el<HTMLElement>('cond-presets-help'),
+    blocks: el<HTMLDivElement>('cond-editor'),
+    label: el<HTMLInputElement>('cond-label'),
+    labelHelp: el<HTMLElement>('cond-label-help'),
+    restore: el<HTMLButtonElement>('cond-restore'),
+    clear: el<HTMLButtonElement>('cond-clear'),
+    preview: el<HTMLDivElement>('cond-preview-body'),
+  },
+  startForm('adult', new Date()),
+  () => updateSubmit(),
+);
 
 let selected: CircuitId = 'mdl_kr_age';
 for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHOICES[CircuitId]]>) {
@@ -131,7 +88,6 @@ for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHO
 // places are kept as search results and turned into request areas at the
 // chosen depth when the request is made, so changing the depth re-reads them.
 let depth: Depth = 'complex';
-const MAX_PLACES = 16;
 // The places to check, each fixed as a request area when added. They all
 // have the chosen depth: changing it empties the list.
 const picked: RegionArea[] = [];
@@ -140,6 +96,25 @@ const searchError = el<HTMLParagraphElement>('region-search-error');
 const searchResults = el<HTMLUListElement>('region-results');
 const pickedList = el<HTMLUListElement>('region-picked');
 const depthBox = el<HTMLDivElement>('region-depths');
+// Every word of the place picker is the SDK's (PLACE_TEXT), the same the app shows.
+const P = PLACE_TEXT.ko;
+const regionHelp = el<HTMLParagraphElement>('region-help');
+for (const part of P.help) {
+  if (part.bold) {
+    const b = document.createElement('b');
+    b.textContent = part.text;
+    regionHelp.append(b);
+  } else regionHelp.append(document.createTextNode(part.text));
+}
+depthBox.setAttribute('aria-label', P.depthsLabel);
+el('region-sido-select').setAttribute('aria-label', P.sidoLabel);
+el('region-sido-add').textContent = P.add;
+searchInput.placeholder = P.searchPlaceholder;
+el('region-search-go').textContent = P.search;
+el('region-prev').setAttribute('aria-label', P.prevPlaces);
+el('region-next').setAttribute('aria-label', P.nextPlaces);
+el('region-picked-title').textContent = P.places;
+el('region-places-note').textContent = P.placesNote(MAX_REGIONS);
 for (const d of DEPTHS) {
   const label = document.createElement('label');
   const input = document.createElement('input');
@@ -147,7 +122,7 @@ for (const d of DEPTHS) {
   input.name = 'depth';
   input.value = d;
   input.checked = d === depth;
-  label.append(input, document.createTextNode(` ${DEPTH_LABELS[d]}`));
+  label.append(input, document.createTextNode(` ${P.depths[d]}`));
   depthBox.append(label);
 }
 
@@ -161,7 +136,7 @@ function renderPicked(): void {
   if (picked.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = '아직 없습니다. 검색 결과에서 추가하세요.';
+    li.textContent = P.placesEmpty;
     pickedList.append(li);
     return;
   }
@@ -171,7 +146,7 @@ function renderPicked(): void {
     text.textContent = regionLabel(p);
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.textContent = '빼기';
+    remove.textContent = P.remove;
     remove.addEventListener('click', () => {
       picked.splice(index, 1);
       renderPicked();
@@ -193,8 +168,8 @@ depthBox.addEventListener('change', (e) => {
 
 function addPlace(region: RegionArea): void {
   searchError.hidden = true;
-  if (picked.length >= MAX_PLACES) return showSearchError(`최대 ${MAX_PLACES}곳까지 추가할 수 있습니다.`);
-  if (picked.some((p) => regionLabel(p) === regionLabel(region))) return showSearchError('이미 추가한 곳입니다.');
+  if (picked.length >= MAX_REGIONS) return showSearchError(P.limit(MAX_REGIONS));
+  if (picked.some((p) => regionLabel(p) === regionLabel(region))) return showSearchError(P.alreadyAdded);
   picked.push(region);
   renderPicked();
 }
@@ -211,9 +186,9 @@ for (const s of SI_DO) {
 }
 el('region-sido-add').addEventListener('click', () => {
   searchError.hidden = true;
-  if (picked.length >= MAX_PLACES) return showSearchError(`최대 ${MAX_PLACES}곳까지 추가할 수 있습니다.`);
+  if (picked.length >= MAX_REGIONS) return showSearchError(P.limit(MAX_REGIONS));
   const sido = SI_DO.find((s) => s === sidoSelect.value);
-  if (sido === undefined) return showSearchError('시·도를 고르세요.');
+  if (sido === undefined) return showSearchError(P.pickSido);
   addPlace({ area: sido });
 });
 const searchRow = el<HTMLDivElement>('region-search-row');
@@ -224,13 +199,8 @@ function showDepthInputs(): void {
 }
 showDepthInputs();
 
-const SEARCH_MESSAGES: Record<SearchRefusal, string> = {
-  too_broad: '시·도나 시·군·구 이름만으로는 검색되지 않습니다. 그 안의 동 이름이나 도로명을 함께 넣으세요(예: 성남시 정자동). 결과는 고른 범위로 묶여 나옵니다.',
-  too_many: '검색 결과가 너무 많습니다. 동 이름이나 도로명을 더해 좁혀 주세요.',
-  keyword: '이 검색어로는 찾을 수 없습니다. 동 이름, 도로명이나 아파트 이름으로 다시 검색하세요.',
-  rate_limited: '검색이 잠시 많았습니다. 1분 뒤 다시 시도하세요.',
-  failed: '주소를 검색하지 못했습니다. 잠시 뒤 다시 시도하세요.',
-};
+/** A refusal as one sentence: the SDK's words, the same the app shows. */
+const searchMessage = (refusal: SearchRefusal) => `${SEARCH_REFUSAL_TEXT.ko[refusal].title}. ${SEARCH_REFUSAL_TEXT.ko[refusal].body}`;
 
 let lastResults: SearchItem[] = [];
 // Results are shown as places, ten at a time, with arrows beside the count.
@@ -256,8 +226,8 @@ function renderHead(note?: string): void {
   const places = placeOptions(lastResults, depth).length;
   const from = view * PLACES_PER_VIEW + 1;
   const to = Math.min(places, (view + 1) * PLACES_PER_VIEW);
-  const range = places > PLACES_PER_VIEW || moreAddresses() ? ` · ${from}–${to}번째` : '';
-  resultsCount.textContent = `주소 ${total.toLocaleString('ko-KR')}건에서 고를 곳 ${places}곳${places === 0 ? '' : range}${note === undefined ? '' : ` · ${note}`}`;
+  const range = places > PLACES_PER_VIEW || moreAddresses() ? ` · ${P.range(from, to)}` : '';
+  resultsCount.textContent = `${P.resultsCount(total, places)}${places === 0 ? '' : range}${note === undefined ? '' : ` · ${note}`}`;
   const paging = places > PLACES_PER_VIEW || moreAddresses();
   prevButton.hidden = !paging;
   nextButton.hidden = !paging;
@@ -280,9 +250,9 @@ async function next(): Promise<void> {
     if (moved) view += 1;
     renderResults(read.items);
     slideIn(moved ? 1 : 0);
-    renderHead(moved ? undefined : moreAddresses() ? '다음 주소에서 새로 나온 곳이 없습니다' : '더 나올 곳이 없습니다');
+    renderHead(moved ? undefined : moreAddresses() ? P.moreNone : P.noMorePlaces);
   } catch (err) {
-    showSearchError(SEARCH_MESSAGES[err instanceof SearchError ? err.refusal : 'failed']);
+    showSearchError(searchMessage(err instanceof SearchError ? err.refusal : 'failed'));
     renderHead();
   }
 }
@@ -316,8 +286,6 @@ searchResults.addEventListener('touchend', (e) => {
   if (dx < 0 && !nextButton.disabled && !nextButton.hidden) void next();
   if (dx > 0 && !prevButton.disabled && !prevButton.hidden) prev();
 });
-/** How far a sideways swipe must travel to turn the list. */
-const SWIPE_DISTANCE = 50;
 prevButton.addEventListener('click', prev);
 nextButton.addEventListener('click', () => void next());
 
@@ -330,10 +298,7 @@ function renderResults(items: SearchItem[]): void {
   // out; the person is told which, and that the complex depth checks it.
   const lacking = depth === 'building' ? complexesWithoutBuildings(items) : [];
   resultsNote.hidden = lacking.length === 0;
-  resultsNote.textContent =
-    lacking.length === 0
-      ? ''
-      : `동 목록이 없는 단지 ${lacking.length}곳은 뺐습니다(${lacking.slice(0, 3).join(', ')}${lacking.length > 3 ? ` 외 ${lacking.length - 3}곳` : ''}). 이런 단지는 '아파트 단지' 범위로 고르세요.`;
+  resultsNote.textContent = lacking.length === 0 ? '' : P.noBuildings(lacking);
   // One complex can be registered under two spellings at two entrances; the
   // search finds only the words typed, so its road is offered to search again.
   const roads = depth === 'complex' || depth === 'building' ? roadSearches(items) : [];
@@ -341,7 +306,7 @@ function renderResults(items: SearchItem[]): void {
   roadHints.replaceChildren();
   if (roads.length > 0) {
     const text = document.createElement('span');
-    text.textContent = '다른 동이 안 보이면 같은 도로로 찾아보세요:';
+    text.textContent = P.roadHint;
     roadHints.append(text);
     for (const r of roads) {
       const b = document.createElement('button');
@@ -356,7 +321,7 @@ function renderResults(items: SearchItem[]): void {
   }
   if (all.length === 0) {
     const li = document.createElement('li');
-    li.textContent = items.length === 0 ? '검색 결과가 없습니다.' : `이 검색 결과에는 ${DEPTH_LABELS[depth]} 단위로 고를 곳이 없습니다.`;
+    li.textContent = items.length === 0 ? P.searchEmpty : P.searchNone(P.depths[depth]);
     searchResults.append(li);
     return;
   }
@@ -367,14 +332,14 @@ function renderResults(items: SearchItem[]): void {
     li.append(text);
     const add = document.createElement('button');
     add.type = 'button';
-    add.textContent = '추가';
+    add.textContent = P.add;
     let select: HTMLSelectElement | undefined;
     if (depth === 'building') {
       select = document.createElement('select');
-      select.setAttribute('aria-label', `${option.label}의 동`);
+      select.setAttribute('aria-label', P.buildingLabel(option.label));
       const none = document.createElement('option');
       none.value = '';
-      none.textContent = '동 선택';
+      none.textContent = P.buildingPlaceholder;
       select.append(none);
       for (const b of option.buildings) {
         const o = document.createElement('option');
@@ -391,7 +356,7 @@ function renderResults(items: SearchItem[]): void {
       li.append(select);
     }
     add.addEventListener('click', () => {
-      if (select !== undefined && !option.buildings.includes(select.value)) return showSearchError('동을 고르세요.');
+      if (select !== undefined && !option.buildings.includes(select.value)) return showSearchError(P.pickBuilding);
       addPlace(select === undefined ? option.region : { ...option.region, building: select.value });
     });
     li.append(add);
@@ -402,22 +367,12 @@ function renderResults(items: SearchItem[]): void {
 async function runSearch(): Promise<void> {
   searchError.hidden = true;
   const q = searchInput.value.trim();
-  if (q.length < 2) return showSearchError('두 글자 이상 입력하세요.');
+  if (q.length < 2) return showSearchError(P.twoChars);
   resultsHead.hidden = true;
-  const search = (word: string) => searchAddresses(config.apiUrl, word, (url) => fetch(url), 1);
   try {
-    let found;
-    searchWord = q;
-    try {
-      found = await search(q);
-    } catch (err) {
-      // The search will not look up a si/gun/gu name alone; its office ("성남시청")
-      // always lies inside it, so at that depth the office finds the area.
-      if (depth === 'sigungu' && err instanceof SearchError && err.refusal === 'too_broad' && /[시군구]$/.test(q)) {
-        searchWord = `${q}청`;
-        found = await search(searchWord);
-      } else throw err;
-    }
+    // At the si/gun/gu depth the SDK retries a name the search will not take alone as its office.
+    const found = await searchAtDepth(config.apiUrl, q, depth, (url) => fetch(url), 1);
+    searchWord = found.word;
     // A full first page of places: read on until there are more than ten (or no more addresses).
     const read = await readPlacesUntil({ items: found.items, total: found.total, loaded: 1 }, depth, PLACES_PER_VIEW, (page) =>
       searchAddresses(config.apiUrl, searchWord, (url) => fetch(url), page),
@@ -428,7 +383,7 @@ async function runSearch(): Promise<void> {
     renderResults(read.items);
     renderHead();
   } catch (err) {
-    showSearchError(SEARCH_MESSAGES[err instanceof SearchError ? err.refusal : 'failed']);
+    showSearchError(searchMessage(err instanceof SearchError ? err.refusal : 'failed'));
   }
 }
 el('region-search-go').addEventListener('click', () => void runSearch());
@@ -452,6 +407,7 @@ choices.addEventListener('change', (e) => {
     lookupChoice(target.value);
     selected = target.value as CircuitId;
     showFields();
+    updateSubmit();
   }
 });
 showFields();
@@ -462,13 +418,30 @@ function formValues() {
     const v = get(name).trim();
     return v.length === 0 ? undefined : v;
   };
-  const age = selected === 'mdl_kr_age';
+  const age = selected === 'mdl_kr_age' ? formRequest(ageForm.get(), 'ko') : null;
+  if (age !== null && !age.ok) throw new AgeFormNotReady(age.problems.join(' '));
   return {
     scope: get('scope'),
-    label: age ? labelInput.value : undefined,
-    conditions: age ? toConditions(editor.get()) : undefined,
+    label: age?.ok ? age.label : undefined,
+    conditions: age?.ok ? age.conditions : undefined,
     regions: selected === 'mdl_kr_region' ? [...picked] : undefined,
   };
+}
+
+/** The age form has rows or a label the request cannot carry; the message says which. */
+class AgeFormNotReady extends Error {}
+
+/**
+ * The request button is off while the age form cannot be asked for, and the
+ * reason (how many rows to fix, an empty label) shows above it.
+ */
+function updateSubmit(): void {
+  if (busy) return;
+  const age = selected === 'mdl_kr_age' ? formRequest(ageForm.get(), 'ko') : null;
+  const blocked = age !== null && !age.ok;
+  submit.disabled = blocked;
+  if (blocked) showFormError(age.problems.join(' '));
+  else formError.hidden = true;
 }
 
 function showFormError(message: string): void {
@@ -484,6 +457,7 @@ const verifier = createVerifier(verifyEnvironment, { verifyAnswer, verifyOffChai
   result.hidden = false;
 });
 let busy = false;
+updateSubmit();
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -494,7 +468,7 @@ form.addEventListener('submit', async (e) => {
   try {
     inputs = buildInputs(selected, formValues());
   } catch (err) {
-    showFormError(err instanceof FormError ? err.message : describeError(err));
+    showFormError(err instanceof AgeFormNotReady ? err.message : describeError(err));
     return;
   }
 
@@ -528,8 +502,9 @@ form.addEventListener('submit', async (e) => {
     showFormError(describeError(err));
   } finally {
     busy = false;
-    submit.disabled = false;
     submit.textContent = '증명 요청 만들기';
+    submit.disabled = false;
+    updateSubmit();
   }
 });
 
@@ -543,7 +518,7 @@ function showRequestWhat(circuitId: CircuitId, inputs: Record<string, unknown>):
   label.className = 'request-label';
   label.textContent = String(inputs.label);
   const body = document.createElement('div');
-  renderConditions(body, checkConditions(inputs.conditions));
+  renderConditionLines(body, describeConditions(checkConditions(inputs.conditions), 'ko'));
   box.append(label, body);
 }
 

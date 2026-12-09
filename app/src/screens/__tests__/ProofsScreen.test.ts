@@ -71,8 +71,6 @@ jest.mock('../../services/inAppProof', () => ({
 }));
 
 import {ageAtLeast, ageAtMost, ageBetween, allOf, bornInMonth, yearLastDigitIn, type BirthCondition} from '@kproof/sdk';
-import {ageAsk} from '../ProofsScreen';
-import {fromConditions} from '../../domain/conditionForm';
 import i18n from '../../i18n';
 import {session} from '../../state/session';
 import {ProofsScreen} from '../ProofsScreen';
@@ -225,9 +223,11 @@ describe('age: presets, the condition editor, the label', () => {
     await press(root, 'cond-0-1-what-yearLast');
     await press(root, 'cond-0-1-digit-2');
     await press(root, 'cond-0-1-digit-0');
-    // Block 1: month-day 12.25-01.05 (wrapping).
+    // Block 1: month-day 12.25-01.05 (wrapping). A new block starts empty and active.
     await press(root, 'cond-add-or');
-    await press(root, 'cond-1-0-what-monthDay');
+    expect(byId(root, 'cond-block-1')!.props.accessibilityState).toEqual({selected: true});
+    expect(byId(root, 'cond-empty-1')).toBeDefined();
+    await press(root, 'cond-add-and-1');
     await typeIn(root, 'cond-1-0-from', '1225');
     await typeIn(root, 'cond-1-0-to', '01x05');
     expect(byId(root, 'cond-1-0-to')!.props.value).toBe('0105');
@@ -243,9 +243,34 @@ describe('age: presets, the condition editor, the label', () => {
         {kind: 'range', digits: 'MMDD', from: '1225', to: '0105', group: 1},
       ],
     });
-    // Removing the only row of block 1 removes the block.
+    // Removing the only row of block 1 leaves it empty; removing the block takes the 또는 away.
     await press(root, 'cond-1-0-remove');
+    expect(byId(root, 'cond-empty-1')).toBeDefined();
+    await press(root, 'cond-remove-block-1');
     expect(root.root.findAll((n) => n.props.testID === 'cond-or' && isHost(n, 'Text'))).toHaveLength(0);
+  });
+
+  it('a preset fills only the active block: 40대, + 또는, 20대 → label "40대 또는 20대"; restore and clear all', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-forties');
+    await press(root, 'cond-add-or');
+    await press(root, 'proofs-age-twenties');
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe('40대 또는 20대');
+    expect(lines(root)).toHaveLength(2);
+    // The highlight follows the block being edited.
+    expect(byId(root, 'proofs-age-twenties')!.props.accessibilityState).toEqual({selected: true});
+    await press(root, 'cond-block-0');
+    expect(byId(root, 'proofs-age-forties')!.props.accessibilityState).toEqual({selected: true});
+    // A typed label stays; the restore button brings the automatic one back.
+    await typeIn(root, 'proofs-age-label', '우리 이벤트');
+    await press(root, 'proofs-age-senior');
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe('우리 이벤트');
+    await press(root, 'proofs-age-label-restore');
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe('만 65세 이상 또는 20대');
+    await press(root, 'cond-clear');
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe('');
+    expect(byId(root, 'cond-empty-0')).toBeDefined();
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
   });
 
   it('16 conditions at most: the add buttons turn off and say why', async () => {
@@ -255,34 +280,27 @@ describe('age: presets, the condition editor, the label', () => {
     expect(byId(root, 'cond-add-and-0')!.props.disabled).toBe(true);
     expect(byId(root, 'cond-add-or')!.props.disabled).toBe(true);
     expect(textOf(byId(root, 'cond-full')!.parent!)).toContain('조건은 모두 16개까지입니다.');
-    // New rows are month-day ranges with no end yet: said, and not asked for.
-    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('월·일: 범위의 시작이나 끝을 적으세요.');
+    // New rows are month-day ranges with no end yet: red with the reason on each row, counted above the button.
+    expect(textOf(byId(root, 'cond-0-1-why')!)).toContain('월·일: 범위의 시작이나 끝을 적으세요.');
+    expect(textOf(byId(root, 'proofs-age-problems')!)).toContain('조건 15개를 고치거나 빼야 요청할 수 있습니다.');
     expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
   });
 
   it('an empty label, a digit set with no digit, and no condition at all are said and cannot be asked for', async () => {
     const root = await render();
     await typeIn(root, 'proofs-age-label', '   ');
-    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('요청 문구를 적으세요.');
+    expect(textOf(byId(root, 'proofs-age-problems')!)).toContain('요청 문구를 적으세요.');
     expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
     await typeIn(root, 'proofs-age-label', '짝수 해');
     await press(root, 'cond-0-0-what-yearLast');
-    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('연도 끝자리: 허용할 숫자를 하나 이상 고르세요.');
+    expect(textOf(byId(root, 'cond-0-0-why')!)).toContain('연도 끝자리: 허용할 숫자를 하나 이상 고르세요.');
+    expect(textOf(byId(root, 'proofs-age-problems')!)).toContain('조건 1개를 고치거나 빼야 요청할 수 있습니다.');
     await press(root, 'cond-0-0-remove');
-    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('조건을 하나 이상 추가하세요.');
+    expect(textOf(byId(root, 'proofs-age-problems')!)).toContain('조건을 하나 이상 추가하세요.');
     expect(byId(root, 'cond-add-or')!.props.disabled).toBe(false);
     expect(mockAsks).toEqual([]);
   });
 
-  it('ageAsk: an 81-character label and a malformed end are refused with a reason', () => {
-    const blocks = fromConditions(bornInMonth(1));
-    expect(ageAsk(blocks, '가'.repeat(80))).toMatchObject({ok: true});
-    expect(ageAsk(blocks, '가'.repeat(81))).toEqual({ok: false, problem: '요청 문구는 80자까지입니다.'});
-    const bad = [[{...blocks[0]![0]!, from: '1'}]];
-    expect(ageAsk(bad, '1월생')).toEqual({ok: false, problem: '월: 2자리 숫자로 적으세요.'});
-    const year = [[{what: 'year' as const, mode: 'range' as const, from: '199', to: '', allowed: []}]];
-    expect(ageAsk(year, '1990년대')).toEqual({ok: false, problem: '출생 연도: 4자리 숫자로 적으세요.'});
-  });
 });
 
 describe('region', () => {

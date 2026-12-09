@@ -164,6 +164,141 @@ export async function searchAddresses(apiUrl: string, q: string, fetchFn: FetchL
   return { total: body.total, items: body.items as SearchItem[] };
 }
 
+/**
+ * One page of results for a word at a depth. At the si/gun/gu depth a name
+ * the search will not take alone ("성남시") is retried as its office
+ * ("성남시청"), which always lies inside it. `word` is the word the server
+ * answered for, for the pages after this one.
+ */
+export async function searchAtDepth(
+  apiUrl: string,
+  q: string,
+  depth: Depth,
+  fetchFn: FetchLike,
+  page = 1,
+): Promise<{ word: string; total: number; items: SearchItem[] }> {
+  const word = q.trim();
+  try {
+    return { word, ...(await searchAddresses(apiUrl, word, fetchFn, page)) };
+  } catch (err) {
+    if (depth === 'sigungu' && err instanceof SearchError && err.refusal === 'too_broad' && /[시군구]$/.test(word)) {
+      const office = `${word}청`;
+      return { word: office, ...(await searchAddresses(apiUrl, office, fetchFn, page)) };
+    }
+    throw err;
+  }
+}
+
+/** What each refusal says to the person, in both languages. */
+export const SEARCH_REFUSAL_TEXT: Readonly<Record<'ko' | 'en', Readonly<Record<SearchRefusal, { title: string; body: string }>>>> = {
+  ko: {
+    too_broad: {
+      title: '주소 검색어가 너무 넓습니다',
+      body: '시·도나 시·군·구 이름만으로는 검색되지 않습니다. 그 안의 동 이름이나 도로명을 함께 넣으세요(예: 성남시 정자동).',
+    },
+    too_many: { title: '검색 결과가 너무 많습니다', body: '동 이름이나 도로명을 더해 좁혀 주세요.' },
+    keyword: { title: '이 검색어로는 찾을 수 없습니다', body: '동 이름, 도로명이나 아파트 이름으로 다시 검색하세요.' },
+    rate_limited: { title: '검색이 잠시 많았습니다', body: '1분 뒤 다시 시도하세요.' },
+    failed: { title: '주소를 검색하지 못했습니다', body: '잠시 뒤 다시 시도하세요.' },
+  },
+  en: {
+    too_broad: { title: 'The search is too broad', body: 'A province or city name alone cannot be searched. Add a neighbourhood or road name in it.' },
+    too_many: { title: 'Too many results', body: 'Add a neighbourhood or road name to narrow the search.' },
+    keyword: { title: 'Nothing can be found with this search', body: 'Search again with a neighbourhood, road or apartment complex name.' },
+    rate_limited: { title: 'Too many searches for now', body: 'Try again in a minute.' },
+    failed: { title: 'The address search did not work', body: 'Try again in a moment.' },
+  },
+};
+
+/** One piece of a sentence, bold or not (the help line keeps its emphasis on every surface). */
+export interface TextPart {
+  text: string;
+  bold?: boolean;
+}
+
+const placeTextKo = {
+  depths: { sido: '시·도', sigungu: '시·군·구', eupmyeondong: '읍·면·동', complex: '아파트 단지', building: '아파트 동' } as Record<Depth, string>,
+  depthsLabel: '확인 범위',
+  help: [
+    { text: '어디까지 확인할지 고르고, 주소나 아파트 이름을 검색해 ' },
+    { text: '확인할 곳', bold: true },
+    { text: '에 추가하세요. 한 곳만 추가하면 그곳에 사는지 확인합니다. ' },
+    { text: '여러 곳을 추가하면 그중 한 곳에 사는지만', bold: true },
+    { text: ' 확인하고, 어느 곳인지는 서비스가 알 수 없습니다. 예: 분당구와 수정구를 추가하면 "둘 중 한 곳에 산다"만 증명됩니다.' },
+  ] as TextPart[],
+  sidoLabel: '시·도',
+  searchPlaceholder: '예: 정자동, 판교역로 235, 래미안',
+  search: '검색',
+  add: '추가',
+  remove: '빼기',
+  twoChars: '두 글자 이상 입력하세요.',
+  alreadyAdded: '이미 추가한 곳입니다.',
+  pickSido: '시·도를 고르세요.',
+  pickBuilding: '동을 고르세요.',
+  buildingPlaceholder: '동 선택',
+  buildingLabel: (place: string) => `${place}의 동`,
+  limit: (max: number) => `최대 ${max}곳까지 추가할 수 있습니다.`,
+  searchEmpty: '검색 결과가 없습니다.',
+  searchNone: (depth: string) => `이 검색 결과에는 ${depth} 단위로 고를 곳이 없습니다.`,
+  places: '확인할 곳',
+  placesEmpty: '아직 없습니다. 검색 결과에서 추가하세요.',
+  placesNote: (max: number) => `최대 ${max}곳까지 추가할 수 있습니다. 호수는 확인하지 않습니다. 확인 범위를 바꾸면 추가한 곳이 비워집니다.`,
+  resultsCount: (total: number, places: number) => `주소 ${total.toLocaleString('ko-KR')}건에서 고를 곳 ${places}곳`,
+  range: (from: number, to: number) => `${from}–${to}번째`,
+  moreNone: '다음 주소에서 새로 나온 곳이 없습니다',
+  noMorePlaces: '더 나올 곳이 없습니다',
+  prevPlaces: '이전 곳',
+  nextPlaces: '다음 곳',
+  roadHint: '다른 동이 안 보이면 같은 도로로 찾아보세요:',
+  noBuildings: (names: readonly string[]) =>
+    `동 목록이 없는 단지 ${names.length}곳은 뺐습니다(${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ''}). 이런 단지는 '아파트 단지' 범위로 고르세요.`,
+};
+
+/** Every word the place picker shows (the demo page and the app's 증명 tab), in both languages. */
+export const PLACE_TEXT: Readonly<Record<'ko' | 'en', typeof placeTextKo>> = {
+  ko: placeTextKo,
+  en: {
+    depths: { sido: 'Province', sigungu: 'City or district', eupmyeondong: 'Town or neighbourhood', complex: 'Apartment complex', building: 'Apartment building' },
+    depthsLabel: 'How far to check',
+    help: [
+      { text: 'Choose how far to check, then search an address or apartment name and add it to ' },
+      { text: 'places to check', bold: true },
+      { text: '. With one place the proof says the person lives there. ' },
+      { text: 'With several, it says only that they live in one of them', bold: true },
+      { text: ', never which. For example, adding two districts proves "lives in one of the two".' },
+    ],
+    sidoLabel: 'Province',
+    searchPlaceholder: 'e.g. Jeongja-dong, 235 Pangyoyeok-ro, Raemian',
+    search: 'Search',
+    add: 'Add',
+    remove: 'Remove',
+    twoChars: 'Enter at least two characters.',
+    alreadyAdded: 'This place is already added.',
+    pickSido: 'Choose a province.',
+    pickBuilding: 'Choose a building.',
+    buildingPlaceholder: 'Choose a building',
+    buildingLabel: (place: string) => `Building in ${place}`,
+    limit: (max: number) => `Up to ${max} places.`,
+    searchEmpty: 'No results.',
+    searchNone: (depth: string) => `Nothing in these results can be picked at the ${depth.toLowerCase()} level.`,
+    places: 'Places to check',
+    placesEmpty: 'None yet. Add one from the search results.',
+    placesNote: (max: number) => `Up to ${max} places. The unit number is never checked. Changing how far to check empties the list.`,
+    resultsCount: (total: number, places: number) => `${places} to pick from ${total.toLocaleString('en-US')} addresses`,
+    range: (from: number, to: number) => `${from}–${to}`,
+    moreNone: 'The next addresses brought no new place',
+    noMorePlaces: 'No more places',
+    prevPlaces: 'Previous places',
+    nextPlaces: 'Next places',
+    roadHint: 'Another building missing? Search its road:',
+    noBuildings: (names: readonly string[]) =>
+      `${names.length} complexes with no building list were left out (${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}). Pick them at the complex level.`,
+  },
+};
+
+/** How far a sideways swipe on the results must travel to turn them (px / pt). */
+export const SWIPE_DISTANCE = 50;
+
 /** Search results grouped by what they become at a depth: one row per distinct place. */
 export interface PlaceOption {
   /** The place as a person reads it at this depth, "경기도 성남시 정자동". */

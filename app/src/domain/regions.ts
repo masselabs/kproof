@@ -1,33 +1,12 @@
-/**
- * The 17 current si/do (시·도) names, in their official forms. 전라북도 became
- * 전북특별자치도 on 2024-01-18 and 강원도 became 강원특별자치도 on 2023-06-11;
- * the old names are not in the list and a request for one is refused.
- *
- * Same list as the SDK (sdk/src/requests.ts SI_DO), which every region
- * request's areas must start with. The circuit compares bytes, so the
- * spelling must be exact.
- */
-export const SI_DO = [
-  '서울특별시',
-  '부산광역시',
-  '대구광역시',
-  '인천광역시',
-  '광주광역시',
-  '대전광역시',
-  '울산광역시',
-  '세종특별자치시',
-  '경기도',
-  '강원특별자치도',
-  '충청북도',
-  '충청남도',
-  '전북특별자치도',
-  '전라남도',
-  '경상북도',
-  '경상남도',
-  '제주특별자치도',
-] as const;
+import {SI_DO, type SiDo} from '@kproof/sdk';
 
-export type SiDo = (typeof SI_DO)[number];
+/**
+ * The 17 current si/do (시·도) names are the SDK's list (sdk/src/requests.ts
+ * SI_DO), which every region request's areas must start with; the circuit
+ * compares bytes, so the spelling must be exact. Re-exported for the app's
+ * readers of a card address.
+ */
+export {SI_DO, type SiDo};
 
 export function isSiDo(value: unknown): value is SiDo {
   return typeof value === 'string' && (SI_DO as readonly string[]).includes(value);

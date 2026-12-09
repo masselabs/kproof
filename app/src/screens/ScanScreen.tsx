@@ -17,6 +17,8 @@ import type {ErrorCode} from '../errors';
 import {useSession} from '../state/session';
 import {Icon, PrimaryButton, TextButton, Txt} from '../ui/components';
 import {colors} from '../ui/theme';
+import {errorWords} from '../ui/errorWords';
+import {useCurrentLanguage} from '../i18n';
 
 const FRAME = 260;
 const CORNER = 34;
@@ -37,6 +39,7 @@ export function blockerOf(permission: CameraPermissionStatus, failed: boolean, h
 /** Full-screen QR scanner, opened from the centre tab-bar button. */
 export function ScanScreen() {
   const {t} = useTranslation();
+  const lang = useCurrentLanguage();
   const nav = useNavigation();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -171,10 +174,10 @@ export function ScanScreen() {
                 {t('errorModal.code', {code: refusal.code})}
               </Txt>
               <Txt weight="bold" size={16}>
-                {t(`errors.${refusal.code}.title`)}
+                {errorWords(refusal.code, lang).title}
               </Txt>
               <Txt size={14} color={colors.muted}>
-                {t(`errors.${refusal.code}.body`)}
+                {errorWords(refusal.code, lang).body}
               </Txt>
             </View>
           ) : null}

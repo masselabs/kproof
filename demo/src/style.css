@@ -210,11 +210,15 @@ p.cond-or { margin: 2px 0; justify-self: start; }
   .cond-range { flex-wrap: wrap; }
   .cond-range > span { display: none; }
   .cond-end { flex: 1 1 calc(50% - 4px); }
+  /* A whole date needs the full width to show all of YYYY. MM. DD and the picker icon. */
+  .cond-range:has(input[type="date"]) .cond-end { flex-basis: 100%; }
 }
 
 .region-search .depths { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 10px; }
 .region-search .search-row { display: flex; gap: 8px; }
 .region-search .search-row input { flex: 1; min-width: 0; }
+.region-search .search-row select { flex: 1; min-width: 0; }
+.region-search .search-row button { flex: none; white-space: nowrap; }
 .region-search .search-results { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .region-search .search-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .region-search .search-results li span { flex: 1 1 220px; }
@@ -258,3 +262,26 @@ p.cond-or { margin: 2px 0; justify-self: start; }
 .road-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--kp-color-muted); }
 .road-hints[hidden] { display: none; }
 :where(.wrap) .road-hints button { padding: 4px 10px; font-size: 13px; font-weight: 500; background: var(--kp-color-white); color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
+
+/* The age form: one block is being edited (blue border); a bad row is red with its reason. */
+.cond-block { cursor: pointer; transition: border-color .15s, background-color .15s; }
+.cond-block.active { cursor: default; border: 2px solid var(--kp-color-blue); background: var(--kp-color-blue-soft); }
+.cond-block-head { display: flex; align-items: center; gap: 8px; }
+.cond-block-head strong { font-size: 13px; }
+.cond-block-state { flex: 1; font-size: 12px; color: var(--kp-color-muted); }
+.cond-block.active .cond-block-state { color: var(--kp-color-blue); font-weight: 700; }
+:where(.wrap) button.cond-block-remove { flex: none; padding: 4px 10px; font-size: 12px; font-weight: 600; background: var(--kp-color-white); color: var(--kp-color-red); border: 1px solid var(--kp-color-line); }
+:where(.wrap) button.cond-block-remove:hover { border-color: var(--kp-color-red); background: var(--kp-color-white); }
+.cond-empty { margin: 0; font-size: 13px; color: var(--kp-color-muted); }
+.cond-row { padding: 10px; border-radius: var(--kp-radius-medium); background: var(--kp-color-white); border: 1px solid var(--kp-color-line); }
+.cond-row.bad { border-color: var(--kp-color-red); background: #fff6f6; }
+.cond-row.bad input { border-color: var(--kp-color-red); }
+:where(.wrap) .cond-row.bad button.cond-remove { color: var(--kp-color-red); border-color: var(--kp-color-red); }
+.cond-why { margin: 0; font-size: 12px; font-weight: 600; color: var(--kp-color-red); }
+.cond-why[hidden] { display: none; }
+:where(.wrap) button.cond-clear { justify-self: start; margin-top: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; background: transparent; color: var(--kp-color-red); border: 1px solid var(--kp-color-line); }
+:where(.wrap) button.cond-clear:hover { border-color: var(--kp-color-red); background: transparent; }
+:where(.wrap) button.cond-restore { justify-self: start; margin-top: 6px; padding: 6px 12px; font-size: 13px; font-weight: 600; background: transparent; color: var(--kp-color-blue); border: 1px solid var(--kp-color-blue); }
+:where(.wrap) button.cond-restore[hidden] { display: none; }
+#cond-preview-body.invalid p { margin: 0; }
+.cond-full { color: var(--kp-color-muted); }

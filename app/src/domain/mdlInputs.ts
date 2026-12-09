@@ -21,14 +21,15 @@
  */
 import {keccak_256} from '@noble/hashes/sha3';
 import {concatBytes, utf8Encode} from './bytes';
-import {conditionSetBytes, conditionSetHash, regionSetBytes, regionSetHash} from '@kproof/sdk';
+import {MAX_REGIONS, conditionSetBytes, conditionSetHash, regionSetBytes, regionSetHash} from '@kproof/sdk';
 import type {RequestInputs} from './request';
 
 export const CI_LEN = 88;
 export const NAME_MAX = 64;
 export const TELNO_MAX = 16;
 export const BIRTH_LEN = 8;
-export const REGION_SET_MAX = 16;
+/** The circuit's region list: the SDK's MAX_REGIONS slots of 32 bytes. */
+export const REGION_SET_MAX = MAX_REGIONS;
 export const ADDRESS_MAX = 256;
 
 /** The stored card fields the circuits read. `ciSlot` is the 88-byte private `ci` input (domain/ciSlot.ts). */

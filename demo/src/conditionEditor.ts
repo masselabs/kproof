@@ -1,16 +1,64 @@
 /**
- * Draws the age question's condition blocks and keeps them in a Blocks value.
- * Each row: what to compare, then a range (from–to; empty is an open end) or,
- * for the year's last digit, the digits allowed. Rows in a block are joined by
- * "그리고"; blocks by "또는". Everything is placed with textContent.
+ * Draws the age question's form; every rule and every word is the SDK's
+ * (sdk/src/conditionForm.ts), this file only puts it on the page and turns
+ * clicks into the SDK's operations. One block is active (blue border): the
+ * preset buttons fill it and nothing else. Everything is placed with
+ * textContent.
  */
-import { MAX_CONDITIONS } from '@kproof/sdk';
-import { WHAT, lookupWhat, newRow, rowCount, type Blocks, type Row, type What } from './conditionForm';
+import {
+  FIRST_BIRTH_DAY,
+  MAX_CONDITIONS,
+  PRESETS,
+  WHAT,
+  WHATS,
+  activate,
+  activePreset,
+  addBlock,
+  addRow,
+  applyPreset,
+  clearAll,
+  describeConditions,
+  formRequest,
+  formText,
+  labelOf,
+  lookupWhat,
+  newRow,
+  removeBlock,
+  removeRow,
+  restoreLabel,
+  rowCount,
+  rowProblem,
+  rowProblemText,
+  setRow,
+  typeLabel,
+  FormError,
+  type ConditionForm,
+  type Row,
+} from '@kproof/sdk';
 
-export interface ConditionEditor {
-  set(blocks: Blocks): void;
-  get(): Blocks;
+const LANG = 'ko' as const;
+const T = formText(LANG);
+
+/** The page's pieces the form draws into. */
+export interface AgeFormParts {
+  presets: HTMLElement;
+  presetsHelp: HTMLElement;
+  blocks: HTMLElement;
+  label: HTMLInputElement;
+  labelHelp: HTMLElement;
+  restore: HTMLButtonElement;
+  clear: HTMLButtonElement;
+  preview: HTMLElement;
 }
+
+export interface AgeForm {
+  get(): ConditionForm;
+  set(form: ConditionForm): void;
+}
+
+/** A whole date as the date input holds it ("1990-01-01") and as the form does ("19900101"). */
+const toInputDate = (ymd: string) => (ymd === '' ? '' : `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`);
+const fromInputDate = (v: string) => v.replace(/-/g, '');
 
 function button(doc: Document, text: string, className: string, onClick: () => void, label?: string): HTMLButtonElement {
   const b = doc.createElement('button');
@@ -18,175 +66,282 @@ function button(doc: Document, text: string, className: string, onClick: () => v
   b.className = className;
   b.textContent = text;
   if (label !== undefined) b.setAttribute('aria-label', label);
-  b.addEventListener('click', onClick);
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick();
+  });
   return b;
 }
 
-export function mountConditionEditor(root: HTMLElement, onChange: (blocks: Blocks) => void): ConditionEditor {
-  const doc = root.ownerDocument;
-  let blocks: Blocks = [];
+/** The conditions as lines, groups split by 또는. */
+export function renderConditionLines(target: HTMLElement, lines: string[][]): void {
+  target.replaceChildren();
+  lines.forEach((group, gi) => {
+    const doc = target.ownerDocument;
+    if (gi > 0) {
+      const or = doc.createElement('p');
+      or.className = 'cond-or';
+      or.textContent = T.ui.or;
+      target.append(or);
+    }
+    const ul = doc.createElement('ul');
+    ul.className = 'cond-lines';
+    for (const line of group) {
+      const li = doc.createElement('li');
+      li.textContent = line;
+      ul.append(li);
+    }
+    target.append(ul);
+  });
+}
 
-  const changed = (redraw: boolean) => {
-    if (redraw) draw();
-    onChange(blocks);
+export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange: (form: ConditionForm) => void): AgeForm {
+  const doc = parts.blocks.ownerDocument;
+  let form = start;
+
+  const update = (next: ConditionForm, redrawBlocks = true) => {
+    form = next;
+    if (redrawBlocks) drawBlocks();
+    drawRest();
+    onChange(form);
   };
+  /** An operation the cap may refuse: the reason shows in the preview, the form stays. */
+  const tryUpdate = (op: () => ConditionForm) => {
+    try {
+      update(op());
+    } catch (err) {
+      if (!(err instanceof FormError)) throw err;
+      showPreviewProblems([T.formProblem.tooMany(MAX_CONDITIONS)]);
+    }
+  };
+
+  for (const p of PRESETS) {
+    const b = button(doc, T.presets[p.key], 'preset', () => tryUpdate(() => applyPreset(form, p.key, new Date())));
+    b.dataset.preset = p.key;
+    parts.presets.append(b);
+  }
+  parts.presetsHelp.textContent = T.ui.presetsHelp;
+  parts.label.addEventListener('input', () => update(typeLabel(form, parts.label.value), false));
+  parts.restore.textContent = T.ui.restoreLabel;
+  parts.restore.addEventListener('click', () => update(restoreLabel(form), false));
+  parts.clear.textContent = T.ui.clearAll;
+  parts.clear.addEventListener('click', () => update(clearAll(form)));
 
   function rowView(row: Row, bi: number, ri: number): HTMLElement {
     const box = doc.createElement('div');
-    box.className = 'cond-row';
+    const problem = rowProblem(row);
+    box.className = problem === null ? 'cond-row' : 'cond-row bad';
     box.dataset.block = String(bi);
     box.dataset.row = String(ri);
 
     const what = doc.createElement('select');
     what.className = 'cond-what';
     what.setAttribute('aria-label', '비교할 자리');
-    for (const [key, spec] of Object.entries(WHAT)) {
+    for (const key of WHATS) {
       const o = doc.createElement('option');
       o.value = key;
-      o.textContent = spec.label;
+      o.textContent = T.what[key];
       what.append(o);
     }
     what.value = row.what;
-    what.addEventListener('change', () => {
-      const next = lookupWhat(what.value);
-      // The year's last digit starts as a set of digits (even years); others are ranges.
-      blocks[bi]![ri] = { ...newRow(next), mode: next === 'yearLast' ? 'set' : 'range' };
-      changed(true);
-    });
-
-    const remove = button(doc, '×', 'cond-remove', () => {
-      blocks[bi]!.splice(ri, 1);
-      blocks = blocks.filter((rows) => rows.length > 0);
-      changed(true);
-    }, '이 조건 빼기');
+    what.addEventListener('change', () => update(setRow(form, bi, ri, newRow(lookupWhat(what.value)))));
 
     const head = doc.createElement('div');
     head.className = 'cond-head';
     head.append(what);
-
     if (row.what === 'yearLast') {
       const mode = doc.createElement('select');
       mode.className = 'cond-mode';
       mode.setAttribute('aria-label', '비교 방법');
-      for (const [value, text] of [['set', '숫자 고르기'], ['range', '범위']] as const) {
+      for (const [value, text] of [['set', T.ui.pickDigits], ['range', T.ui.range]] as const) {
         const o = doc.createElement('option');
         o.value = value;
         o.textContent = text;
         mode.append(o);
       }
       mode.value = row.mode;
-      mode.addEventListener('change', () => {
-        blocks[bi]![ri] = { ...row, mode: mode.value === 'set' ? 'set' : 'range' };
-        changed(true);
-      });
+      mode.addEventListener('change', () => update(setRow(form, bi, ri, { ...row, mode: mode.value === 'set' ? 'set' : 'range' })));
       head.append(mode);
     }
-    head.append(remove);
+    head.append(button(doc, '×', 'cond-remove', () => update(removeRow(form, bi, ri)), T.ui.removeRow));
     box.append(head);
 
     if (row.mode === 'set') {
       const digits = doc.createElement('div');
       digits.className = 'cond-digits';
       digits.setAttribute('role', 'group');
-      digits.setAttribute('aria-label', '허용할 숫자');
+      digits.setAttribute('aria-label', T.ui.allowed);
       for (let d = 0; d <= 9; d++) {
         const on = row.allowed.includes(d);
-        const chip = button(doc, String(d), on ? 'cond-digit on' : 'cond-digit', () => {
-          const allowed = on ? row.allowed.filter((x) => x !== d) : [...row.allowed, d];
-          blocks[bi]![ri] = { ...row, allowed };
-          changed(true);
-        });
+        const chip = button(doc, String(d), on ? 'cond-digit on' : 'cond-digit', () =>
+          update(setRow(form, bi, ri, { ...row, allowed: on ? row.allowed.filter((x) => x !== d) : [...row.allowed, d] })),
+        );
         chip.setAttribute('aria-pressed', String(on));
         digits.append(chip);
       }
       box.append(digits);
-      return box;
+    } else {
+      const spec = WHAT[row.what];
+      const range = doc.createElement('div');
+      range.className = 'cond-range';
+      const end = (which: 'from' | 'to', label: string) => {
+        const wrap = doc.createElement('label');
+        wrap.className = 'cond-end';
+        const small = doc.createElement('small');
+        small.textContent = label;
+        const input = doc.createElement('input');
+        input.name = `cond-${bi}-${ri}-${which}`;
+        if (row.what === 'date') {
+          input.type = 'date';
+          input.min = toInputDate(FIRST_BIRTH_DAY);
+          input.value = toInputDate(row[which]);
+        } else {
+          input.type = 'text';
+          input.inputMode = 'numeric';
+          input.maxLength = spec.width;
+          input.placeholder = spec[which];
+          input.value = row[which];
+        }
+        // Typing keeps the field focused: the row is re-read, the rest redrawn, this input left alone.
+        input.addEventListener('input', () => {
+          const value = row.what === 'date' ? fromInputDate(input.value) : input.value.replace(/[^0-9]/g, '');
+          const current = form.blocks[bi]!.rows[ri]!;
+          form = setRow(form, bi, ri, { ...current, [which]: value });
+          refreshRowState(box, bi, ri);
+          markActive();
+          drawRest();
+          onChange(form);
+        });
+        input.addEventListener('focus', () => {
+          if (form.active !== bi) update(activate(form, bi), false);
+          markActive();
+        });
+        wrap.append(small, input);
+        return wrap;
+      };
+      const dash = doc.createElement('span');
+      dash.textContent = '~';
+      range.append(end('from', T.ui.from), dash, end('to', T.ui.to));
+      box.append(range);
     }
 
-    const spec = WHAT[row.what];
-    const range = doc.createElement('div');
-    range.className = 'cond-range';
-    const end = (which: 'from' | 'to', label: string) => {
-      const wrap = doc.createElement('label');
-      wrap.className = 'cond-end';
-      const small = doc.createElement('small');
-      small.textContent = label;
-      const input = doc.createElement('input');
-      input.name = `cond-${bi}-${ri}-${which}`;
-      if (row.what === 'date') {
-        input.type = 'date';
-        input.min = '1900-01-01';
-      } else {
-        input.type = 'text';
-        input.inputMode = 'numeric';
-        input.maxLength = spec.width;
-        input.placeholder = spec[which];
-      }
-      input.value = row[which];
-      input.addEventListener('input', () => {
-        blocks[bi]![ri] = { ...blocks[bi]![ri]!, [which]: input.value };
-        changed(false);
-      });
-      wrap.append(small, input);
-      return wrap;
-    };
-    const dash = doc.createElement('span');
-    dash.textContent = '~';
-    range.append(end('from', '부터'), dash, end('to', '까지'));
-    box.append(range);
+    const why = doc.createElement('p');
+    why.className = 'cond-why';
+    why.setAttribute('role', 'status');
+    why.textContent = problem === null ? '' : rowProblemText(row, problem, LANG);
+    why.hidden = problem === null;
+    box.append(why);
     return box;
   }
 
-  function draw(): void {
-    root.replaceChildren();
-    const full = rowCount(blocks) >= MAX_CONDITIONS;
-    blocks.forEach((rows, bi) => {
-      if (bi > 0) {
-        const or = doc.createElement('div');
-        or.className = 'cond-or';
-        or.textContent = '또는';
-        root.append(or);
-      }
-      const block = doc.createElement('div');
-      block.className = 'cond-block';
-      rows.forEach((row, ri) => {
-        if (ri > 0) {
-          const and = doc.createElement('div');
-          and.className = 'cond-and';
-          and.textContent = '그리고';
-          block.append(and);
-        }
-        block.append(rowView(row, bi, ri));
-      });
-      const addAnd = button(doc, '+ 그리고 조건', 'cond-add', () => {
-        blocks[bi]!.push(newRow());
-        changed(true);
-      });
-      addAnd.disabled = full;
-      block.append(addAnd);
-      root.append(block);
-    });
-    const addOr = button(doc, blocks.length === 0 ? '+ 조건 추가' : '+ 또는 묶음 추가', 'cond-add cond-add-or', () => {
-      blocks.push([newRow()]);
-      changed(true);
-    });
-    addOr.disabled = full;
-    root.append(addOr);
-    if (full) {
-      const note = doc.createElement('small');
-      note.textContent = `조건은 모두 ${MAX_CONDITIONS}개까지입니다.`;
-      root.append(note);
+  /** A row's red state and reason after typing, without redrawing (and losing focus). */
+  function refreshRowState(box: HTMLElement, bi: number, ri: number): void {
+    const row = form.blocks[bi]!.rows[ri]!;
+    const problem = rowProblem(row);
+    box.classList.toggle('bad', problem !== null);
+    const why = box.querySelector<HTMLElement>('.cond-why')!;
+    why.textContent = problem === null ? '' : rowProblemText(row, problem, LANG);
+    why.hidden = problem === null;
+  }
+
+  function markActive(): void {
+    for (const el of Array.from(parts.blocks.querySelectorAll<HTMLElement>('.cond-block'))) {
+      const on = Number(el.dataset.block) === form.active;
+      el.classList.toggle('active', on);
+      el.setAttribute('aria-current', on ? 'true' : 'false');
+      el.querySelector('.cond-block-state')!.textContent = on ? T.ui.editing : T.ui.tapToEdit;
     }
   }
 
-  draw();
+  function drawBlocks(): void {
+    parts.blocks.replaceChildren();
+    const full = rowCount(form) >= MAX_CONDITIONS;
+    form.blocks.forEach((block, bi) => {
+      if (bi > 0) {
+        const or = doc.createElement('div');
+        or.className = 'cond-or';
+        or.textContent = T.ui.or;
+        parts.blocks.append(or);
+      }
+      const box = doc.createElement('div');
+      box.className = 'cond-block';
+      box.dataset.block = String(bi);
+      box.addEventListener('click', () => {
+        if (form.active !== bi) update(activate(form, bi));
+      });
+      const head = doc.createElement('div');
+      head.className = 'cond-block-head';
+      const name = doc.createElement('strong');
+      name.textContent = T.ui.block(bi + 1);
+      const state = doc.createElement('span');
+      state.className = 'cond-block-state';
+      head.append(name, state, button(doc, T.ui.removeBlock, 'cond-block-remove', () => update(removeBlock(form, bi))));
+      box.append(head);
+      if (block.rows.length === 0) {
+        const hint = doc.createElement('p');
+        hint.className = 'cond-empty';
+        hint.textContent = T.ui.emptyBlock;
+        box.append(hint);
+      }
+      block.rows.forEach((row, ri) => {
+        if (ri > 0) {
+          const and = doc.createElement('div');
+          and.className = 'cond-and';
+          and.textContent = T.ui.and;
+          box.append(and);
+        }
+        box.append(rowView(row, bi, ri));
+      });
+      const addAnd = button(doc, T.ui.addAnd, 'cond-add', () => tryUpdate(() => addRow(form, bi)));
+      addAnd.disabled = full;
+      box.append(addAnd);
+      parts.blocks.append(box);
+    });
+    const addOr = button(doc, T.ui.addOr, 'cond-add cond-add-or', () => tryUpdate(() => addBlock(form)));
+    addOr.disabled = full;
+    parts.blocks.append(addOr);
+    if (full) {
+      const note = doc.createElement('small');
+      note.className = 'cond-full';
+      note.textContent = T.formProblem.tooMany(MAX_CONDITIONS);
+      parts.blocks.append(note);
+    }
+    markActive();
+  }
+
+  function showPreviewProblems(problems: string[]): void {
+    parts.preview.replaceChildren();
+    for (const text of problems) {
+      const p = doc.createElement('p');
+      p.textContent = text;
+      parts.preview.append(p);
+    }
+    parts.preview.classList.add('invalid');
+  }
+
+  function drawRest(): void {
+    const preset = activePreset(form);
+    for (const b of Array.from(parts.presets.querySelectorAll<HTMLButtonElement>('button'))) {
+      const on = b.dataset.preset === preset;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    const label = labelOf(form, LANG);
+    if (doc.activeElement !== parts.label) parts.label.value = label;
+    parts.restore.hidden = form.typedLabel === null;
+    parts.labelHelp.textContent = form.typedLabel === null ? T.ui.labelHelpAuto : T.ui.labelHelpTyped;
+    const req = formRequest(form, LANG);
+    if (!req.ok) return showPreviewProblems(req.problems);
+    parts.preview.classList.remove('invalid');
+    renderConditionLines(parts.preview, describeConditions(req.conditions, LANG));
+  }
+
+  drawBlocks();
+  drawRest();
   return {
-    set(next: Blocks) {
-      blocks = next.map((rows) => rows.map((r) => ({ ...r, allowed: [...r.allowed] })));
-      draw();
+    get: () => form,
+    set(next) {
+      update(next);
     },
-    get: () => blocks,
   };
 }
-
-export type { What };

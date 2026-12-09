@@ -2,6 +2,7 @@
  * The card KProof stores after an import, and the checks shared by the
  * import path (services/submission.ts builds the card).
  */
+import {FIRST_BIRTH_DAY} from '@kproof/sdk';
 import {AppError} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 
@@ -53,7 +54,7 @@ export function isRealDate(yyyymmdd: string): boolean {
   const y = Number(yyyymmdd.slice(0, 4));
   const m = Number(yyyymmdd.slice(4, 6));
   const d = Number(yyyymmdd.slice(6, 8));
-  if (y < 1900 || m < 1 || m > 12 || d < 1) return false;
+  if (yyyymmdd < FIRST_BIRTH_DAY || m < 1 || m > 12 || d < 1) return false;
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return d <= days;
 }

@@ -4,6 +4,8 @@ import {CIRCUIT_IDS, isCircuitId} from '../circuits';
 import {SYMBOL_COLOR, WORDMARK_COLOR} from '../../ui/brandMarks';
 import ko from '../../i18n/locales/ko.json';
 import {ERROR_CODES} from '../../errors';
+import {SEARCH_REFUSAL_TEXT} from '@kproof/sdk';
+import {refusalOfCode} from '../../services/placeSearch';
 import {checkPrecedence} from '../../domain/ciSlot';
 
 // Node built-ins, typed locally so node's types do not leak into app code.
@@ -139,7 +141,10 @@ describe('copy and assets', () => {
   test('every error code has Korean text and the relay format', () => {
     for (const code of ERROR_CODES) {
       expect(code).toMatch(/^E\d{4}$/);
-      expect(ko.errors[code].title.length).toBeGreaterThan(0);
+      // An address-search refusal's words are the SDK's; every other code's are in ko.json.
+      const refusal = refusalOfCode(code);
+      const title = refusal !== null ? SEARCH_REFUSAL_TEXT.ko[refusal].title : (ko.errors as Record<string, {title: string}>)[code]!.title;
+      expect(title.length).toBeGreaterThan(0);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildInputs } from '../requests';
-import { DEPTHS, MAX_PAGE, PAGES_PER_TURN, complexesWithoutBuildings, readPlacesUntil, roadSearches, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, type SearchItem } from '../address';
+import { DEPTHS, MAX_PAGE, PAGES_PER_TURN, complexesWithoutBuildings, readPlacesUntil, roadSearches, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, searchAtDepth, SEARCH_REFUSAL_TEXT, PLACE_TEXT, type SearchItem } from '../address';
 
 // Shapes of real search results, names made up.
 const dongArea: SearchItem = {
@@ -47,6 +47,58 @@ describe('regionAtDepth', () => {
 
   it('refuses an unknown depth by name', () => {
     expect(() => lookupDepth('ho')).toThrow(/Unknown depth 'ho'/);
+  });
+});
+
+describe('searchAtDepth: a si/gun/gu name alone retried as its office', () => {
+  const answer = (status: number, body: unknown) => ({ ok: status === 200, status, json: async () => body });
+  const tooBroad = answer(400, { reason: 'too_broad' });
+  const found = answer(200, { total: 1, items: [] });
+
+  it('at the si/gun/gu depth "성남시" refused as too broad is searched as "성남시청", and that word is kept', async () => {
+    const asked: string[] = [];
+    const fetchFn = async (url: string) => (asked.push(new URL(url).searchParams.get('q')!), asked.length === 1 ? tooBroad : found);
+    await expect(searchAtDepth('https://api.test', ' 성남시 ', 'sigungu', fetchFn)).resolves.toMatchObject({ word: '성남시청', total: 1 });
+    expect(asked).toEqual(['성남시', '성남시청']);
+  });
+
+  it.each([
+    ['another depth', 'eupmyeondong', '성남시'],
+    ['a word not ending in 시/군/구', 'sigungu', '경기도'],
+  ] as const)('no retry for %s: the refusal reaches the caller', async (_name, depth, word) => {
+    const asked: string[] = [];
+    const fetchFn = async (url: string) => (asked.push(new URL(url).searchParams.get('q')!), tooBroad);
+    await expect(searchAtDepth('https://api.test', word, depth, fetchFn)).rejects.toMatchObject({ refusal: 'too_broad' });
+    expect(asked).toEqual([word]);
+  });
+
+  it('every refusal has a title and a body in both languages, and they differ', () => {
+    for (const refusal of ['too_broad', 'too_many', 'keyword', 'rate_limited', 'failed'] as const) {
+      for (const lang of ['ko', 'en'] as const) {
+        expect(SEARCH_REFUSAL_TEXT[lang][refusal].title.trim()).not.toBe('');
+        expect(SEARCH_REFUSAL_TEXT[lang][refusal].body.trim()).not.toBe('');
+      }
+      expect(SEARCH_REFUSAL_TEXT.en[refusal].title).not.toBe(SEARCH_REFUSAL_TEXT.ko[refusal].title);
+    }
+  });
+});
+
+describe('PLACE_TEXT: the place picker\'s words, one table for the demo and the app', () => {
+  it('both languages fill every key, and every depth has a name', () => {
+    expect(Object.keys(PLACE_TEXT.en).sort()).toEqual(Object.keys(PLACE_TEXT.ko).sort());
+    for (const lang of ['ko', 'en'] as const) {
+      for (const d of DEPTHS) expect(PLACE_TEXT[lang].depths[d].trim()).not.toBe('');
+      expect(PLACE_TEXT[lang].help.map((p) => p.text).join('').trim()).not.toBe('');
+      expect(PLACE_TEXT[lang].help.some((p) => p.bold)).toBe(true);
+    }
+  });
+
+  it('the left-out complexes name three and count the rest; the count line formats the total', () => {
+    expect(PLACE_TEXT.ko.noBuildings(['가', '나'])).toBe("동 목록이 없는 단지 2곳은 뺐습니다(가, 나). 이런 단지는 '아파트 단지' 범위로 고르세요.");
+    expect(PLACE_TEXT.ko.noBuildings(['가', '나', '다', '라', '마'])).toContain('(가, 나, 다 외 2곳)');
+    expect(PLACE_TEXT.en.noBuildings(['a', 'b', 'c', 'd'])).toContain('(a, b, c and 1 more)');
+    expect(PLACE_TEXT.ko.resultsCount(3898, 17)).toBe('주소 3,898건에서 고를 곳 17곳');
+    expect(PLACE_TEXT.ko.searchNone(PLACE_TEXT.ko.depths.complex)).toBe('이 검색 결과에는 아파트 단지 단위로 고를 곳이 없습니다.');
   });
 });
 
