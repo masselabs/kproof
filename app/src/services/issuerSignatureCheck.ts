@@ -21,7 +21,7 @@ import {fetchIssuerKeys, IssuerKeysError, type IssuerKeysDeps, type IssuerKeysFa
  * measure and show, never block. Set to `true` to refuse an ID whose
  * government signature does not verify.
  */
-export const REJECT_ON_SIGNATURE_FAILURE = false;
+export const REJECT_ON_SIGNATURE_FAILURE = true;
 
 export const SIGNATURE_OUTCOMES = ['verified', 'failed', 'unchecked', 'error'] as const;
 export type SignatureOutcome = (typeof SIGNATURE_OUTCOMES)[number];

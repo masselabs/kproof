@@ -47,7 +47,10 @@ export function signatureLines(t: TFunction, record: IssuerSignatureRecord | und
   }
   const lines: string[] = [];
   const ok = record.items.filter((i) => i.keyMatches);
-  if (ok.length > 0) lines.push(t('home.signature.verified', {items: ok.map((i) => `${itemLabel(t, i.item)} ✓`).join(', ')}));
+  // The signed-text rule is named only when it is not the verifier library's own (`sdk`), so a real
+  // ID that matched another rule shows which one (a label: nothing is decided by it).
+  const rule = (c: string) => (c === 'sdk' ? '' : ` (${c})`);
+  if (ok.length > 0) lines.push(t('home.signature.verified', {items: ok.map((i) => `${itemLabel(t, i.item)} ✓${rule(i.candidate)}`).join(', ')}));
   if (failed.length > 0) {
     const parts = failed.map((i) => `${itemLabel(t, i.item)} (${i.failure !== undefined ? t(REASON_WORDS[i.failure]) : '?'})`);
     lines.push(t('home.signature.failed', {items: parts.join(', ')}));

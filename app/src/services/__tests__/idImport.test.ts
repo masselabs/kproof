@@ -721,10 +721,21 @@ describe('the circuits\' ci input (registration number, then CI, else stored wit
   });
 });
 
-describe('the government signature on each entry (measure mode: REJECT_ON_SIGNATURE_FAILURE is false)', () => {
+describe('the government signature on each entry (measure mode: REJECT_ON_SIGNATURE_FAILURE switched off)', () => {
+  /** runIdImport with the flag off: the module reloaded with only the constant replaced. */
+  function measuringImport(): typeof runIdImport {
+    let fn: typeof runIdImport | undefined;
+    jest.isolateModules(() => {
+      jest.doMock('../issuerSignatureCheck', () => ({...jest.requireActual('../issuerSignatureCheck'), REJECT_ON_SIGNATURE_FAILURE: false}));
+      fn = require('../idImport').runIdImport;
+    });
+    jest.dontMock('../issuerSignatureCheck');
+    return fn!;
+  }
+
   it('every entry verifies with the library\'s serialisation; the stored record names claim types, never a value', async () => {
     const {deps, logs} = setup();
-    const card = await runIdImport(deps, opts());
+    const card = await measuringImport()(deps, opts());
     const rec = card.issuerSignature!;
     expect(rec.outcome).toBe('verified');
     expect(rec.items.map((i) => i.item).sort()).toEqual(['address', 'birth', 'dlphotoimage', 'ihidnum', 'name']);
@@ -744,7 +755,7 @@ describe('the government signature on each entry (measure mode: REJECT_ON_SIGNAT
     const other = p256.utils.randomPrivateKey();
     const isAddress = (e: Record<string, unknown>) => (e.credentialSubject as {privacy: Array<{type: string}>}).privacy[0].type === 'address';
     const {deps} = setup({}, {sign: (e) => signEntry(e, isAddress(e) ? other : ISSUER_SECRET)});
-    const card = await runIdImport(deps, opts());
+    const card = await measuringImport()(deps, opts());
     expect(card.issuerSignature?.outcome).toBe('failed');
     const address = card.issuerSignature!.items.find((i) => i.item === 'address')!;
     expect(address).toMatchObject({candidate: 'none', keyMatches: false, failure: 'no_candidate'});
@@ -753,7 +764,7 @@ describe('the government signature on each entry (measure mode: REJECT_ON_SIGNAT
 
   it('no network for the issuer\'s keys: the import completes, recorded as unchecked (network), tried three times', async () => {
     const {deps, srv, sleeps} = setup({issuerKeys: 'throw'});
-    const card = await runIdImport(deps, opts());
+    const card = await measuringImport()(deps, opts());
     expect(card.issuerSignature?.outcome).toBe('unchecked');
     expect(card.issuerSignature!.items.every((i) => i.failure === 'network')).toBe(true);
     // One DID, asked once per try: the result is shared by every entry.
@@ -763,7 +774,7 @@ describe('the government signature on each entry (measure mode: REJECT_ON_SIGNAT
 
   it('an issuer the chain does not know is a failure, not a pass', async () => {
     const {deps} = setup({issuerKeys: {status: 404, body: {reason: 'unknown_did'}}});
-    const card = await runIdImport(deps, opts());
+    const card = await measuringImport()(deps, opts());
     expect(card.issuerSignature?.outcome).toBe('failed');
     expect(card.issuerSignature!.items.every((i) => i.failure === 'unknown_issuer')).toBe(true);
   });

@@ -177,8 +177,8 @@ const record = (outcome: IssuerSignatureRecord['outcome'], failure?: 'no_candida
 });
 
 describe('the policy flag', () => {
-  it('ships in measure mode', () => {
-    expect(REJECT_ON_SIGNATURE_FAILURE).toBe(false);
+  it('ships in reject mode (switched 2026-12-10 after real IDs verified on both environments)', () => {
+    expect(REJECT_ON_SIGNATURE_FAILURE).toBe(true);
   });
 
   it('measure mode: nothing is refused', () => {
@@ -244,6 +244,9 @@ describe('on the card', () => {
     expect(signatureLines(t, record('failed', 'no_candidate'))).toEqual(['정부 서명 확인: 이름 ✓', '확인 실패: 주소 (일치하는 서명 대상 없음)']);
     expect(signatureLines(t, record('unchecked', 'network'))).toEqual(['서명 확인 못 함 (네트워크)']);
     expect(signatureLines(t, record('error'))).toEqual(['서명 확인 못 함 (오류)']);
+    // A rule other than the library's own is named, so a real ID shows which one matched.
+    const other = {...record('verified'), items: record('verified').items.map((i) => ({...i, candidate: 'fullSorted' as const}))};
+    expect(signatureLines(t, other)).toEqual(['정부 서명 확인: 이름 ✓ (fullSorted)']);
     const many: IssuerSignatureRecord = {
       ...record('verified'),
       items: ['name', 'birth', 'address', 'dlphotoimage+unknownclaim'].map((item) => ({...record('verified').items[0], item})),
