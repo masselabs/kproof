@@ -140,7 +140,7 @@ describe('checking one entry', () => {
   it('a signature over the library\'s text verifies, records the hash of that text and no value', () => {
     const e = entry();
     const r = checkEntry(signed(e), KEYS);
-    expect(r).toEqual({item: 'address', credential: 'devtestmdl2', issuerDid: ISSUER, candidate: 'sdk', keyMatches: true, signedSha256: toHex(sha256(utf8Encode(CANDIDATES.sdk(e))))});
+    expect(r).toEqual({item: 'address', credential: 'devtestmdl2', issuerDid: ISSUER, candidate: 'sdk', keyMatches: true, signedSha256: toHex(sha256(utf8Encode(CANDIDATES.sdk(e)))), signedBytes: utf8Encode(CANDIDATES.sdk(e)).length, envelopeBytes: 487});
     expect(JSON.stringify(r)).not.toContain('가상시');
   });
 

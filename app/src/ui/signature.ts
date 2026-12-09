@@ -51,6 +51,9 @@ export function signatureLines(t: TFunction, record: IssuerSignatureRecord | und
   // ID that matched another rule shows which one (a label: nothing is decided by it).
   const rule = (c: string) => (c === 'sdk' ? '' : ` (${c})`);
   if (ok.length > 0) lines.push(t('home.signature.verified', {items: ok.map((i) => `${itemLabel(t, i.item)} ✓${rule(i.candidate)}`).join(', ')}));
+  // Measurement for the circuit buffers (2026-12-10): signed length / length without the value, in bytes. Remove once sized.
+  const sized = ok.filter((i) => i.signedBytes !== undefined);
+  if (sized.length > 0) lines.push(sized.map((i) => `${itemLabel(t, i.item)} ${i.signedBytes}/${i.envelopeBytes}B`).join(' · '));
   if (failed.length > 0) {
     const parts = failed.map((i) => `${itemLabel(t, i.item)} (${i.failure !== undefined ? t(REASON_WORDS[i.failure]) : '?'})`);
     lines.push(t('home.signature.failed', {items: parts.join(', ')}));

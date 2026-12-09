@@ -139,6 +139,7 @@ export function parseSignatureRecord(v: unknown): IssuerSignatureRecord | null {
     if (typeof i.keyMatches !== 'boolean') return null;
     if (i.signedSha256 !== undefined && (typeof i.signedSha256 !== 'string' || !SHA256_RE.test(i.signedSha256))) return null;
     if (i.failure !== undefined && !ITEM_FAILURES.includes(i.failure as ItemFailure)) return null;
+    for (const k of ['signedBytes', 'envelopeBytes'] as const) if (i[k] !== undefined && !(Number.isInteger(i[k]) && (i[k] as number) >= 0 && (i[k] as number) <= 1_000_000)) return null;
     items.push({
       item: i.item,
       credential: i.credential,
@@ -146,6 +147,8 @@ export function parseSignatureRecord(v: unknown): IssuerSignatureRecord | null {
       candidate: i.candidate as CandidateName | 'none',
       keyMatches: i.keyMatches,
       ...(i.signedSha256 !== undefined && {signedSha256: i.signedSha256 as string}),
+      ...(i.signedBytes !== undefined && {signedBytes: i.signedBytes as number}),
+      ...(i.envelopeBytes !== undefined && {envelopeBytes: i.envelopeBytes as number}),
       ...(i.failure !== undefined && {failure: i.failure as ItemFailure}),
     });
   }

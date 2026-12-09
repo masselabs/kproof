@@ -742,6 +742,9 @@ describe('the government signature on each entry (measure mode: REJECT_ON_SIGNAT
     for (const i of rec.items) {
       expect(i).toMatchObject({credential: 'identitycard', issuerDid: ISSUER_DID, candidate: 'sdk', keyMatches: true});
       expect(i.signedSha256).toMatch(/^[0-9a-f]{64}$/);
+      // Lengths only: the signed text minus its claim values is the same envelope for every entry type.
+      expect(i.signedBytes).toBeGreaterThan(i.envelopeBytes!);
+      expect(i.envelopeBytes).toBeGreaterThan(0);
       expect(i.failure).toBeUndefined();
     }
     const stored = JSON.stringify(rec);

@@ -194,6 +194,9 @@ export interface ItemSignatureResult {
   keyMatches: boolean;
   /** SHA-256 (hex) of the matched serialisation's bytes; absent when none matched. */
   signedSha256?: string;
+  /** UTF-8 length of the matched signed text, and of that text without the claim values (sizes the circuit buffers; no value). */
+  signedBytes?: number;
+  envelopeBytes?: number;
   failure?: ItemFailure;
 }
 
@@ -217,6 +220,20 @@ export function itemOf(entry: Record<string, unknown>): {item: string; credentia
     credential: safeName(assertion && typeof assertion === 'object' ? assertion.code : undefined),
     issuerDid: typeof did === 'string' && DID_RE.test(did) ? did : null,
   };
+}
+
+/** UTF-8 length of the entry's claim values as they appear in its JSON (string values; others as JSON). */
+function claimValueBytes(entry: Record<string, unknown>): number {
+  const subject = entry.credentialSubject as Record<string, unknown> | undefined;
+  const privacy = subject && typeof subject === 'object' ? subject.privacy : undefined;
+  if (!Array.isArray(privacy)) return 0;
+  let n = 0;
+  for (const p of privacy) {
+    const v = p && typeof p === 'object' ? (p as Record<string, unknown>).value : undefined;
+    if (v === undefined) continue;
+    n += utf8Encode(JSON.stringify(v)).length - (typeof v === 'string' ? 2 : 0);
+  }
+  return n;
 }
 
 /** Checks one entry against its issuer's keys (already fetched). Never throws on the entry's contents. */
@@ -253,7 +270,8 @@ export function checkEntry(entry: Record<string, unknown>, keys: readonly Issuer
       revoked = true;
       continue;
     }
-    return {...base, candidate: name, keyMatches: true, signedSha256: toHex(digest)};
+    const signedBytes = utf8Encode(text).length;
+    return {...base, candidate: name, keyMatches: true, signedSha256: toHex(digest), signedBytes, envelopeBytes: signedBytes - claimValueBytes(entry)};
   }
   return fail(revoked ? 'revoked_key' : 'no_candidate');
 }

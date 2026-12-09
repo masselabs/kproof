@@ -247,6 +247,8 @@ describe('on the card', () => {
     // A rule other than the library's own is named, so a real ID shows which one matched.
     const other = {...record('verified'), items: record('verified').items.map((i) => ({...i, candidate: 'fullSorted' as const}))};
     expect(signatureLines(t, other)).toEqual(['정부 서명 확인: 이름 ✓ (fullSorted)']);
+    const sized = {...record('verified'), items: record('verified').items.map((i) => ({...i, signedBytes: 506, envelopeBytes: 497}))};
+    expect(signatureLines(t, sized)).toEqual(['정부 서명 확인: 이름 ✓', '이름 506/497B']);
     const many: IssuerSignatureRecord = {
       ...record('verified'),
       items: ['name', 'birth', 'address', 'dlphotoimage+unknownclaim'].map((item) => ({...record('verified').items[0], item})),
