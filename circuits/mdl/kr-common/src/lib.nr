@@ -1,4 +1,4 @@
-// ZKProofport: Korea Mobile ID (mDL) common helpers. v4 (age conditions v7).
+// KProof: Korea Mobile ID (mDL) common helpers. v4 (age conditions v7).
 //
 // Shared by mdl_kr_ownership, mdl_kr_age, and mdl_kr_region.
 //

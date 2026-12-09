@@ -239,6 +239,7 @@ carry from your inputs, never from the answer.
 | public_input_count | the wrong number of public inputs for the circuit (97 / 96 / 96) |
 | public_input_format | a word that is not 32-byte hex, a proof that is not hex |
 | scope | a proof made for another scope (keccak256 of the UTF-8 scope) |
+| anonymous | an ownership proof that compares attributes of the holder (`discloseFlags` not 0, or a non-zero `ownerCommit`): ownership requests ask for none |
 | birth_conditions | a proof for other birth-date conditions than requested (`conditionSetHash`: the 16 condition slots, keccak256), or a request without a label |
 | region | a proof for another list of areas (`regionSetHash`: the areas' entries sorted, padded to 16, keccak256) |
 | on_chain | anything but an explicit `true` from the circuit's verifier |

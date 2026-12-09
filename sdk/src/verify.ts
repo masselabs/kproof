@@ -30,7 +30,7 @@ export interface VerifyAnswer {
 }
 
 export interface Check {
-  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'birth_conditions' | 'region' | 'on_chain';
+  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'anonymous' | 'birth_conditions' | 'region' | 'on_chain';
   ok: boolean;
   detail: string;
 }
@@ -193,6 +193,19 @@ function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, wo
     if (!sameBytes(readBytes(words, layout.scope, 32), expected)) throw new Error('the proof was made for a different scope');
     return 'matches the request';
   });
+  if (id === 'mdl_kr_ownership') {
+    const flags = layout.extra.discloseFlags!;
+    const commit = layout.extra.ownerCommit!;
+    check(checks, 'anonymous', () => {
+      // An ownership request asks for nothing about the holder, and the app
+      // answers anonymously: no attribute compared, the commitment all zero.
+      // A proof carrying a commitment to the holder's attributes answers a
+      // question the request did not ask.
+      if (BigInt(words[flags.offset]!) !== 0n) throw new Error('the proof compares attributes of the holder; the request asked for none');
+      if (readBytes(words, commit.offset, commit.words).some((b) => b !== 0)) throw new Error('the proof carries an attribute commitment; the request asked for none');
+      return 'no attribute compared';
+    });
+  }
   if (id === 'mdl_kr_age') {
     const field = layout.extra.conditionSet!;
     check(checks, 'birth_conditions', () => {

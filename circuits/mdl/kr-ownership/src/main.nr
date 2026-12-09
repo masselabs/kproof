@@ -1,4 +1,4 @@
-// ZKProofport: Korea Mobile ID - Ownership predicate (privacy-preserving) v4.
+// KProof: Korea Mobile ID - Ownership predicate (privacy-preserving) v4.
 //
 // v4 change: nullifier formula changed to keccak(keccak(ci) || scope),
 // matching the OIDC-domain-attestation pattern. signal_hash removed.

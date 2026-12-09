@@ -221,6 +221,7 @@ interface VerifyOutcome {
 | public_input_count | 회로에 맞지 않는 공개 입력 수(97 / 96 / 96) |
 | public_input_format | 32바이트 hex가 아닌 값, hex가 아닌 증명 |
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
+| anonymous | 신분증 주인의 항목을 대조하는 본인 확인 증명(`discloseFlags`가 0이 아니거나 `ownerCommit`이 0이 아님). 본인 확인 요청은 아무 항목도 묻지 않습니다 |
 | birth_conditions | 요청과 다른 생년월일 조건으로 만든 증명(`conditionSetHash`: 조건 16칸의 keccak256), 또는 문구(label)가 없는 요청 |
 | region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
 | on_chain | 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |

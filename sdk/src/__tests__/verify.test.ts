@@ -71,6 +71,40 @@ describe('verifyAnswer: a correct answer', () => {
   it('ownership verifies', async () => {
     const out = await verifyAnswer({ circuitId: 'mdl_kr_ownership', inputs: { scope: 's' } }, ownershipAnswer(), { environment: 'staging', fetchImpl: rpc(TRUE) });
     expect(out.valid).toBe(true);
+    expect(out.checks.find((c) => c.name === 'anonymous')).toMatchObject({ ok: true });
+  });
+
+  describe('an ownership answer must be anonymous: no attribute compared, no commitment', () => {
+    const ownershipRequest = { circuitId: 'mdl_kr_ownership' as CircuitId, inputs: { scope: 's' } };
+    const withFlags = (flags: number) => {
+      const a = ownershipAnswer();
+      a.publicInputs[64] = word(flags);
+      return a;
+    };
+    const withCommitByte = (i: number) => {
+      const a = ownershipAnswer();
+      a.publicInputs[65 + i] = word(1);
+      return a;
+    };
+    it.each([1, 2, 4, 8, 15, 255])('attribute flags %i are refused, even with a true on-chain answer', async (flags) => {
+      const out = await verifyAnswer(ownershipRequest, withFlags(flags), { environment: 'staging', fetchImpl: rpc(TRUE) });
+      expect(out.valid).toBe(false);
+      expect(failed(out)).toEqual(['anonymous']);
+    });
+    it.each([0, 31])('a non-zero commitment byte %i is refused', async (i) => {
+      const out = await verifyAnswer(ownershipRequest, withCommitByte(i), { environment: 'staging', fetchImpl: rpc(TRUE) });
+      expect(failed(out)).toEqual(['anonymous']);
+    });
+    it('checkAnswer makes the same check without the network', () => {
+      expect(failed(checkAnswer(ownershipRequest, withFlags(1), { environment: 'staging' }))).toEqual(['anonymous']);
+      expect(checkAnswer(ownershipRequest, ownershipAnswer(), { environment: 'staging' }).checks.map((c) => c.name)).toEqual([
+        'status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'anonymous',
+      ]);
+    });
+    it('age and region answers get no anonymous check', async () => {
+      const out = await verifyAnswer(ageRequest, ageAnswer(), { environment: 'staging', fetchImpl: rpc(TRUE) });
+      expect(out.checks.map((c) => c.name)).not.toContain('anonymous');
+    });
   });
 
   it('a Korean/emoji scope hashes as UTF-8', async () => {
