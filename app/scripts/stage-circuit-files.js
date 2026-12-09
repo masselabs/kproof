@@ -149,7 +149,11 @@ function repoPaths() {
   const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim();
   const manifestPath = path.join(repo, 'app', 'src', 'config', 'circuitFiles.json');
   if (!fs.existsSync(manifestPath)) throw new StageError(`${repo} is not the kproof repository: no app/src/config/circuitFiles.json`);
-  return {manifestPath, circuitsRoot: path.join(repo, 'circuits')};
+  // KPROOF_CIRCUITS_ROOT: package from another copy of circuits/ (e.g. a `git archive` of HEAD while
+  // the working tree's circuits are being rebuilt). Every file is still checked against its pin.
+  const override = process.env.KPROOF_CIRCUITS_ROOT;
+  if (override !== undefined && !fs.existsSync(path.join(override, 'mdl'))) throw new StageError(`KPROOF_CIRCUITS_ROOT=${override} has no mdl/ folder`);
+  return {manifestPath, circuitsRoot: override ?? path.join(repo, 'circuits')};
 }
 
 function main(argv) {
