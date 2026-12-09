@@ -31,6 +31,7 @@ import {initialCard, nextCard, readPrefs, writePrefs, type CardPrefs} from '../s
 import {session, useSession} from '../state/session';
 import {Icon, OutlineButton, Panel, Txt} from '../ui/components';
 import {cardColor, cardPlain, regionName} from '../ui/describe';
+import {DateField, ymdToDate} from '../ui/DateField';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
 
 /** The age conditions offered for an in-app proof, the same as the demo page's. */
@@ -60,7 +61,17 @@ export function admitsText(range: BirthRange): string {
   if (from !== undefined && to !== undefined) return t('proofs.admits.between', {from: dots(from), to: dots(to)});
   if (to !== undefined) return t('proofs.admits.before', {date: dots(to)});
   if (from !== undefined) return t('proofs.admits.after', {date: dots(from)});
-  throw new Error('an age preset makes at least one end');
+  return t('proofs.admits.none');
+}
+
+/** The first day a birth range may name (the SDK refuses earlier). */
+const FIRST_BIRTH_DAY = new Date(1900, 0, 1);
+
+/** Why a hand-set birth range cannot be asked for, or null when it can. */
+export function birthRangeProblem(range: BirthRange): 'none' | 'order' | null {
+  if (range.birthFrom === undefined && range.birthTo === undefined) return 'none';
+  if (range.birthFrom !== undefined && range.birthTo !== undefined && range.birthFrom > range.birthTo) return 'order';
+  return null;
 }
 
 function relayErrorCode(err: unknown): AppError {
@@ -77,8 +88,22 @@ export function ProofsScreen() {
   const vault = useSession((s) => s.vault);
   const imported = (vault?.cards ?? []).map((c) => c.type);
   const [prefs, setPrefs] = useState<CardPrefs>({});
-  const [agePreset, setAgePreset] = useState<AgePresetKey>('adult');
-  const ageRange = birthRangeForAge(AGE_PRESETS.find((p) => p.key === agePreset)!.ages, new Date());
+  // A preset fills both ends; changing an end by hand leaves no preset chosen.
+  const [agePreset, setAgePreset] = useState<AgePresetKey | null>('adult');
+  const [ageRange, setAgeRange] = useState<BirthRange>(() => birthRangeForAge({minAge: 19}, new Date()));
+  const ageProblem = birthRangeProblem(ageRange);
+  const choosePreset = (key: AgePresetKey) => {
+    setAgePreset(key);
+    setAgeRange(birthRangeForAge(AGE_PRESETS.find((p) => p.key === key)!.ages, new Date()));
+  };
+  const setEnd = (end: 'birthFrom' | 'birthTo', ymd: string | undefined) => {
+    setAgePreset(null);
+    const next: BirthRange = {...ageRange};
+    if (ymd === undefined) delete next[end];
+    else next[end] = ymd;
+    setAgeRange(next);
+  };
+  const today = new Date();
   // The region: how far to check, the places picked (fixed at that depth), and
   // the search. Nothing here is taken from the person's ID.
   const [depth, setDepth] = useState<Depth>('complex');
@@ -269,7 +294,7 @@ export function ProofsScreen() {
                         key={p.key}
                         accessibilityRole="radio"
                         accessibilityState={{selected: agePreset === p.key}}
-                        onPress={() => setAgePreset(p.key)}
+                        onPress={() => choosePreset(p.key)}
                         hitSlop={{top: 4, bottom: 4}}
                         testID={`proofs-age-${p.key}`}
                         style={[styles.option, agePreset === p.key && styles.optionOn]}>
@@ -279,8 +304,31 @@ export function ProofsScreen() {
                       </Pressable>
                     ))}
                   </View>
-                  <Txt weight="semibold" size={13} testID="proofs-age-admits">
-                    {admitsText(ageRange)}
+                  <View style={styles.dates}>
+                    <DateField
+                      label={t('proofs.birthFrom')}
+                      value={ageRange.birthFrom}
+                      onChange={(ymd) => setEnd('birthFrom', ymd)}
+                      minimum={FIRST_BIRTH_DAY}
+                      maximum={today}
+                      start={ageRange.birthTo === undefined ? new Date(today.getFullYear() - 30, 0, 1) : ymdToDate(ageRange.birthTo)}
+                      testID="proofs-birth-from"
+                    />
+                    <Txt size={15} color={colors.muted}>
+                      ~
+                    </Txt>
+                    <DateField
+                      label={t('proofs.birthTo')}
+                      value={ageRange.birthTo}
+                      onChange={(ymd) => setEnd('birthTo', ymd)}
+                      minimum={FIRST_BIRTH_DAY}
+                      maximum={today}
+                      start={ageRange.birthFrom === undefined ? today : ymdToDate(ageRange.birthFrom)}
+                      testID="proofs-birth-to"
+                    />
+                  </View>
+                  <Txt weight="semibold" size={13} color={ageProblem === null ? colors.ink : colors.red} testID="proofs-age-admits">
+                    {ageProblem === 'order' ? t('proofs.birthOrder') : admitsText(ageRange)}
                   </Txt>
                 </View>
               ) : null}
@@ -466,7 +514,8 @@ export function ProofsScreen() {
                 <OutlineButton
                   label={starting === circuit ? t('proofs.starting') : t('proofs.tryInApp')}
                   // A region proof needs at least one place to ask about.
-                  disabled={circuit === 'mdl_kr_region' && places.length === 0}
+                  // A region proof needs a place; an age proof a range the SDK accepts.
+                  disabled={(circuit === 'mdl_kr_region' && places.length === 0) || (circuit === 'mdl_kr_age' && ageProblem !== null)}
                   testID={`proofs-try-${circuit}`}
                   onPress={() => {
                     if (starting !== null) return;
@@ -525,6 +574,7 @@ const styles = StyleSheet.create({
   arrow: {width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white},
   arrowOff: {opacity: 0.35},
   roads: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6},
+  dates: {flexDirection: 'row', alignItems: 'center', gap: 8},
   roadChip: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white},
   flex: {flex: 1, minWidth: 140},
   option: {minHeight: 36, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.paper},

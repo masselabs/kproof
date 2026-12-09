@@ -4,6 +4,8 @@
  *
  * EDGE-CASE MATRIX → coverage
  *   integrity → each age preset makes the request's birth range (birthRangeForAge today); the line under it says who it admits
+ *   integrity → a range set by hand (iOS sheet done / Android dialog set) goes into the request exactly; cancel and dismiss change nothing
+ *   boundary  → first after last refused in red; same day at both ends allowed; one end open allowed; both open refused; picker bounded 1900-01-01..today
  *   integrity → the in-app request carries exactly the picked places, in order
  *   contract  → a search result becomes a place at the chosen depth; the same place twice is one place
  *   boundary  → 16 places at most (17 si/do offered); add is off at 16
@@ -21,6 +23,8 @@ import React from 'react';
 import {act, create, type ReactTestInstance, type ReactTestRenderer} from 'react-test-renderer';
 
 const mockAsks: unknown[] = [];
+const mockPlatform = {OS: 'ios'};
+const mockAndroidOpen = jest.fn();
 const mockUrls: string[] = [];
 let mockAnswer: {status: number; body: unknown} = {status: 200, body: {total: 0, page: 1, items: []}};
 
@@ -30,6 +34,13 @@ jest.mock('react-native', () => ({
   Pressable: 'Pressable',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
+  Modal: 'Modal',
+  // Read when used: the mock module is built before this file's constants.
+  Platform: {
+    get OS() {
+      return mockPlatform.OS;
+    },
+  },
   Animated: {
     View: 'View',
     Value: class {
@@ -41,6 +52,11 @@ jest.mock('react-native', () => ({
   // The swipe's callbacks are handed through as props, so a test can drive them.
   PanResponder: {create: (c: Record<string, unknown>) => ({panHandlers: {onPanResponderRelease: c.onPanResponderRelease, onMoveShouldSetPanResponder: c.onMoveShouldSetPanResponder}})},
   StyleSheet: {create: (s: unknown) => s, absoluteFill: {}, absoluteFillObject: {}},
+}));
+jest.mock('@react-native-community/datetimepicker', () => ({
+  __esModule: true,
+  default: 'DateTimePicker',
+  DateTimePickerAndroid: {open: (...a: unknown[]) => mockAndroidOpen(...a)},
 }));
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
@@ -128,6 +144,102 @@ describe('age', () => {
     }
     await press(root, 'proofs-try-mdl_kr_age');
     expect(mockAsks).toEqual([{circuitId: 'mdl_kr_age', ...range}]);
+  });
+});
+
+describe('age, set by hand', () => {
+  const dots = (ymd: string) => `${ymd.slice(0, 4)}.${ymd.slice(4, 6)}.${ymd.slice(6, 8)}`;
+  const fieldText = (root: ReactTestRenderer, id: string) => textOf(byId(root, id)!);
+  const modalOpen = (root: ReactTestRenderer, id: string) =>
+    root.root.findAll((n) => isHost(n, 'Modal')).some((m) => m.props.visible === true && m.findAll((c) => c.props.testID === `${id}-picker`).length > 0);
+  // Turn the iOS wheel to a day, then press done (or cancel).
+  async function pickIos(root: ReactTestRenderer, id: string, date: Date, finish: 'done' | 'cancel' = 'done') {
+    await press(root, id);
+    expect(modalOpen(root, id)).toBe(true);
+    const picker = root.root.findAll((n) => n.props.testID === `${id}-picker` && isHost(n, 'DateTimePicker'))[0]!;
+    await act(async () => picker.props.onChange({type: 'set'}, date));
+    await press(root, `${id}-${finish}`);
+    expect(modalOpen(root, id)).toBe(false);
+  }
+  afterEach(() => {
+    mockPlatform.OS = 'ios';
+    mockAndroidOpen.mockReset();
+  });
+
+  it('a preset fills both fields; a field it leaves open says no limit', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    const range = birthRangeForAge({minAge: 20, maxAge: 29}, new Date());
+    expect(fieldText(root, 'proofs-birth-from')).toContain(dots(range.birthFrom!));
+    expect(fieldText(root, 'proofs-birth-to')).toContain(dots(range.birthTo!));
+    await press(root, 'proofs-age-adult');
+    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
+    expect(byId(root, 'proofs-birth-from-clear')).toBeUndefined();
+  });
+
+  it('on iOS a date picked and done sets that end, clears the preset, and goes into the request exactly', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    await pickIos(root, 'proofs-birth-from', new Date(1990, 2, 5));
+    await pickIos(root, 'proofs-birth-to', new Date(1999, 11, 31));
+    expect(fieldText(root, 'proofs-birth-from')).toContain('1990.03.05');
+    for (const key of ['adult', 'twenties']) expect(byId(root, `proofs-age-${key}`)!.props.accessibilityState).toEqual({selected: false});
+    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('1990.03.05부터 1999.12.31 사이에 태어난 사람');
+    await press(root, 'proofs-try-mdl_kr_age');
+    expect(mockAsks).toEqual([{circuitId: 'mdl_kr_age', birthFrom: '19900305', birthTo: '19991231'}]);
+  });
+
+  it('on iOS cancel leaves the end and the preset as they were', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    const before = fieldText(root, 'proofs-birth-from');
+    await pickIos(root, 'proofs-birth-from', new Date(1950, 0, 1), 'cancel');
+    expect(fieldText(root, 'proofs-birth-from')).toBe(before);
+    expect(byId(root, 'proofs-age-twenties')!.props.accessibilityState).toEqual({selected: true});
+  });
+
+  it('on Android the system date dialog opens within 1900-01-01..today; set changes the end, dismissed does not', async () => {
+    mockPlatform.OS = 'android';
+    const root = await render();
+    await press(root, 'proofs-birth-from');
+    expect(mockAndroidOpen).toHaveBeenCalledTimes(1);
+    const opts = mockAndroidOpen.mock.calls[0]![0] as {mode: string; minimumDate: Date; maximumDate: Date; onChange: (e: {type: string}, d?: Date) => void};
+    expect(opts.mode).toBe('date');
+    expect(opts.minimumDate).toEqual(new Date(1900, 0, 1));
+    expect(opts.maximumDate.getTime()).toBeLessThanOrEqual(Date.now());
+    await act(async () => opts.onChange({type: 'dismissed'}, undefined));
+    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
+    await act(async () => opts.onChange({type: 'set'}, new Date(1980, 6, 1)));
+    expect(fieldText(root, 'proofs-birth-from')).toContain('1980.07.01');
+    // No iOS sheet on Android.
+    expect(root.root.findAll((n) => isHost(n, 'Modal'))).toHaveLength(0);
+  });
+
+  it('a first date after the last is said in red and cannot be asked for', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    await pickIos(root, 'proofs-birth-from', new Date(2005, 0, 1));
+    await pickIos(root, 'proofs-birth-to', new Date(2000, 0, 1));
+    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('시작일이 끝일보다 늦습니다');
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
+    // The same day at both ends is one day, and allowed.
+    await pickIos(root, 'proofs-birth-to', new Date(2005, 0, 1));
+    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('2005.01.01부터 2005.01.01 사이에 태어난 사람');
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(false);
+  });
+
+  it('clearing an end leaves an open range; clearing both asks for a date and cannot be asked for', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    await press(root, 'proofs-birth-from-clear');
+    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
+    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('또는 그 전에 태어난 사람');
+    await press(root, 'proofs-birth-to-clear');
+    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('생년월일을 하나 이상 고르세요');
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
+    // A preset brings it back.
+    await press(root, 'proofs-age-adult');
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(false);
   });
 });
 
