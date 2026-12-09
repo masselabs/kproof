@@ -1,10 +1,11 @@
 /**
  * The age question's condition blocks, drawn from the SDK's form
  * (sdk/src/conditionForm.ts): every rule and every word is the SDK's, this
- * file only draws it and turns taps into the SDK's operations. One block is
- * active (blue border, "편집 중"): the preset buttons fill it and nothing
- * else; tap another block to edit it. A row that cannot be asked for is red
- * with its reason on the row, and × removes it in one tap.
+ * file only draws it and turns taps into the SDK's operations. One condition
+ * row is active (blue border, "편집 중"; its block lightly tinted): the preset
+ * buttons fill that row and nothing else; tap another row to edit it. A row
+ * that cannot be asked for is red with its reason on the row, and × removes
+ * it in one tap.
  */
 import React from 'react';
 import {Pressable, StyleSheet, TextInput, View} from 'react-native';
@@ -91,8 +92,21 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
     const id = `cond-${bi}-${ri}`;
     const spec = WHAT[row.what];
     const problem = rowProblem(row);
+    const active = form.active.block === bi && form.active.row === ri;
     return (
-      <View style={[styles.row, problem !== null && styles.rowBad]} testID={id}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{selected: active}}
+        onPress={() => {
+          if (!active) props.onChange(activate(form, bi, ri));
+        }}
+        style={[styles.row, problem !== null && styles.rowBad, active && styles.rowActive]}
+        testID={id}>
+        {active ? (
+          <Txt size={12} weight="bold" color={colors.blue} testID={`${id}-editing`}>
+            {T.ui.editing}
+          </Txt>
+        ) : null}
         <View style={styles.rowHead}>
           <View style={styles.chips}>
             {WHATS.map((w: What) => (
@@ -172,7 +186,7 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
                     value={row[end]}
                     onChangeText={(v) => put(bi, ri, {...row, [end]: v.replace(/[^0-9]/g, '').slice(0, spec.width)})}
                     onFocus={() => {
-                      if (form.active !== bi) props.onChange(activate(form, bi));
+                      if (!active) props.onChange(activate(form, bi, ri));
                     }}
                     keyboardType="number-pad"
                     maxLength={spec.width}
@@ -192,14 +206,14 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
             {rowProblemText(row, problem, lang)}
           </Txt>
         )}
-      </View>
+      </Pressable>
     );
   };
 
   return (
     <View style={styles.wrap} testID="cond-editor">
       {form.blocks.map((block, bi) => {
-        const active = form.active === bi;
+        const active = form.active.block === bi;
         return (
           <React.Fragment key={bi}>
             {bi > 0 ? (
@@ -207,28 +221,13 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
                 {T.ui.or}
               </Txt>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{selected: active}}
-              onPress={() => {
-                if (!active) props.onChange(activate(form, bi));
-              }}
-              testID={`cond-block-${bi}`}
-              style={[styles.block, active && styles.blockActive]}>
+            <View testID={`cond-block-${bi}`} style={[styles.block, active && styles.blockActive]}>
               <View style={styles.blockHead}>
-                <Txt weight="bold" size={13}>
+                <Txt weight="bold" size={13} style={styles.flex}>
                   {T.ui.block(bi + 1)}
-                </Txt>
-                <Txt size={12} weight={active ? 'bold' : 'regular'} color={active ? colors.blue : colors.muted} style={styles.flex}>
-                  {active ? T.ui.editing : T.ui.tapToEdit}
                 </Txt>
                 <LinkButton label={T.ui.removeBlock} tone="red" onPress={() => run(() => removeBlock(form, bi))} testID={`cond-remove-block-${bi}`} />
               </View>
-              {block.rows.length === 0 ? (
-                <Txt size={13} color={colors.muted} testID={`cond-empty-${bi}`}>
-                  {T.ui.emptyBlock}
-                </Txt>
-              ) : null}
               {block.rows.map((row, ri) => (
                 <React.Fragment key={ri}>
                   {ri > 0 ? (
@@ -240,7 +239,7 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
                 </React.Fragment>
               ))}
               <LinkButton label={T.ui.addAnd} dashed disabled={full} onPress={() => run(() => addRow(form, bi))} testID={`cond-add-and-${bi}`} />
-            </Pressable>
+            </View>
           </React.Fragment>
         );
       })}
@@ -260,11 +259,12 @@ export function ConditionEditor(props: {form: ConditionForm; lang: FormLanguage;
 const styles = StyleSheet.create({
   wrap: {gap: 8},
   block: {gap: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.paper},
-  blockActive: {borderWidth: 2, borderColor: colors.blue, backgroundColor: colors.blueTint},
+  blockActive: {borderColor: colors.blue, backgroundColor: colors.blueTint},
   blockHead: {flexDirection: 'row', alignItems: 'center', gap: 8},
   flex: {flex: 1},
   row: {gap: 8, padding: 10, borderRadius: 10, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line},
   rowBad: {borderColor: colors.red, backgroundColor: colors.redTint},
+  rowActive: {borderWidth: 2, borderColor: colors.blue},
   rowHead: {flexDirection: 'row', alignItems: 'flex-start', gap: 8},
   chips: {flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6},
   chip: {paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white},

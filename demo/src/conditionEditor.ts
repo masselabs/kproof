@@ -1,13 +1,14 @@
 /**
  * Draws the age question's form; every rule and every word is the SDK's
  * (sdk/src/conditionForm.ts), this file only puts it on the page and turns
- * clicks into the SDK's operations. One block is active (blue border): the
- * preset buttons fill it and nothing else. Everything is placed with
- * textContent.
+ * clicks into the SDK's operations. One condition row is active (blue border,
+ * "편집 중"; its block lightly tinted): the preset buttons fill that row and
+ * nothing else. Everything is placed with textContent.
  */
 import {
   FIRST_BIRTH_DAY,
   MAX_CONDITIONS,
+  MAX_LABEL_LENGTH,
   PRESETS,
   WHAT,
   WHATS,
@@ -18,14 +19,14 @@ import {
   applyPreset,
   clearAll,
   describeConditions,
-  formRequest,
+  formPreview,
   formText,
   labelOf,
   lookupWhat,
   newRow,
   removeBlock,
   removeRow,
-  restoreLabel,
+  prefilledLabel,
   rowCount,
   rowProblem,
   rowProblemText,
@@ -45,8 +46,8 @@ export interface AgeFormParts {
   presetsHelp: HTMLElement;
   blocks: HTMLElement;
   label: HTMLInputElement;
+  labelTitle: HTMLElement;
   labelHelp: HTMLElement;
-  restore: HTMLButtonElement;
   clear: HTMLButtonElement;
   preview: HTMLElement;
 }
@@ -121,9 +122,9 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
     parts.presets.append(b);
   }
   parts.presetsHelp.textContent = T.ui.presetsHelp;
+  parts.labelTitle.textContent = `${T.ui.labelTitle} (${T.ui.labelLimit(MAX_LABEL_LENGTH)})`;
+  parts.label.placeholder = T.ui.labelPlaceholder;
   parts.label.addEventListener('input', () => update(typeLabel(form, parts.label.value), false));
-  parts.restore.textContent = T.ui.restoreLabel;
-  parts.restore.addEventListener('click', () => update(restoreLabel(form), false));
   parts.clear.textContent = T.ui.clearAll;
   parts.clear.addEventListener('click', () => update(clearAll(form)));
 
@@ -131,6 +132,10 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
     const box = doc.createElement('div');
     const problem = rowProblem(row);
     box.className = problem === null ? 'cond-row' : 'cond-row bad';
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (form.active.block !== bi || form.active.row !== ri) update(activate(form, bi, ri));
+    });
     box.dataset.block = String(bi);
     box.dataset.row = String(ri);
 
@@ -148,7 +153,9 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
 
     const head = doc.createElement('div');
     head.className = 'cond-head';
-    head.append(what);
+    const badge = doc.createElement('span');
+    badge.className = 'cond-badge';
+    head.append(badge, what);
     if (row.what === 'yearLast') {
       const mode = doc.createElement('select');
       mode.className = 'cond-mode';
@@ -213,8 +220,11 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
           onChange(form);
         });
         input.addEventListener('focus', () => {
-          if (form.active !== bi) update(activate(form, bi), false);
+          if (form.active.block === bi && form.active.row === ri) return;
+          form = activate(form, bi, ri);
           markActive();
+          drawRest();
+          onChange(form);
         });
         wrap.append(small, input);
         return wrap;
@@ -244,12 +254,16 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
     why.hidden = problem === null;
   }
 
+  /** The active row (blue border, "편집 중") and its block (tinted), without redrawing. */
   function markActive(): void {
     for (const el of Array.from(parts.blocks.querySelectorAll<HTMLElement>('.cond-block'))) {
-      const on = Number(el.dataset.block) === form.active;
+      el.classList.toggle('active', Number(el.dataset.block) === form.active.block);
+    }
+    for (const el of Array.from(parts.blocks.querySelectorAll<HTMLElement>('.cond-row'))) {
+      const on = Number(el.dataset.block) === form.active.block && Number(el.dataset.row) === form.active.row;
       el.classList.toggle('active', on);
       el.setAttribute('aria-current', on ? 'true' : 'false');
-      el.querySelector('.cond-block-state')!.textContent = on ? T.ui.editing : T.ui.tapToEdit;
+      el.querySelector('.cond-badge')!.textContent = on ? T.ui.editing : '';
     }
   }
 
@@ -266,23 +280,14 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
       const box = doc.createElement('div');
       box.className = 'cond-block';
       box.dataset.block = String(bi);
-      box.addEventListener('click', () => {
-        if (form.active !== bi) update(activate(form, bi));
-      });
       const head = doc.createElement('div');
       head.className = 'cond-block-head';
       const name = doc.createElement('strong');
       name.textContent = T.ui.block(bi + 1);
-      const state = doc.createElement('span');
-      state.className = 'cond-block-state';
-      head.append(name, state, button(doc, T.ui.removeBlock, 'cond-block-remove', () => update(removeBlock(form, bi))));
+      const spacer = doc.createElement('span');
+      spacer.className = 'cond-block-state';
+      head.append(name, spacer, button(doc, T.ui.removeBlock, 'cond-block-remove', () => update(removeBlock(form, bi))));
       box.append(head);
-      if (block.rows.length === 0) {
-        const hint = doc.createElement('p');
-        hint.className = 'cond-empty';
-        hint.textContent = T.ui.emptyBlock;
-        box.append(hint);
-      }
       block.rows.forEach((row, ri) => {
         if (ri > 0) {
           const and = doc.createElement('div');
@@ -328,12 +333,20 @@ export function mountAgeForm(parts: AgeFormParts, start: ConditionForm, onChange
     }
     const label = labelOf(form, LANG);
     if (doc.activeElement !== parts.label) parts.label.value = label;
-    parts.restore.hidden = form.typedLabel === null;
-    parts.labelHelp.textContent = form.typedLabel === null ? T.ui.labelHelpAuto : T.ui.labelHelpTyped;
-    const req = formRequest(form, LANG);
-    if (!req.ok) return showPreviewProblems(req.problems);
+    parts.labelHelp.textContent =
+      form.typedLabel !== null ? T.ui.labelHelpTyped : prefilledLabel(form, LANG) !== null ? T.ui.labelHelpPrefilled : T.ui.labelHelpNeed;
+    // The conditions show as soon as every row is complete, title or not;
+    // what still holds the request back is listed under them.
+    const preview = formPreview(form, LANG);
+    if (preview.conditions === null) return showPreviewProblems(preview.problems);
     parts.preview.classList.remove('invalid');
-    renderConditionLines(parts.preview, describeConditions(req.conditions, LANG));
+    renderConditionLines(parts.preview, describeConditions(preview.conditions, LANG));
+    for (const text of preview.problems) {
+      const p = doc.createElement('p');
+      p.className = 'cond-problem';
+      p.textContent = text;
+      parts.preview.append(p);
+    }
   }
 
   drawBlocks();

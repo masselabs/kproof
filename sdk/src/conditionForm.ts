@@ -57,24 +57,35 @@ export interface Row {
   from: string;
   to: string;
   allowed: number[];
+  /** The preset this row came from, while that preset's rows are all still as it made them. */
+  unit: PresetUnit | null;
+}
+
+/**
+ * One application of a preset: the rows it made share an id. Its rows in the
+ * active block say the preset's name once in the label; `cont` marks the rows
+ * of its later groups (inserted as blocks after), which the first group names.
+ * Changing, replacing or removing any of its rows dissolves the unit: the rest
+ * are said row by row.
+ */
+export interface PresetUnit {
+  id: number;
+  key: PresetKey;
+  cont: boolean;
 }
 
 export interface Block {
   rows: Row[];
-  /** The preset this block holds: set by a preset button, kept while the rows are still exactly the preset's. */
-  preset: PresetKey | null;
-  /** The preset that last filled this block and the rows it put here, kept through hand changes. */
-  origin: { key: PresetKey; rows: Row[] } | null;
-  /** A later group of a preset that is several groups: its first block carries the label part. */
-  presetCont: boolean;
 }
 
 export interface ConditionForm {
   blocks: Block[];
-  /** The block the preset buttons fill. */
-  active: number;
-  /** What the person typed as the label; null while the label follows the blocks. */
+  /** The row the preset buttons fill; its block is the active block. */
+  active: { block: number; row: number };
+  /** What the person typed as the label; null while the label follows the rows. */
   typedLabel: string | null;
+  /** The next preset unit's id. */
+  nextUnit: number;
 }
 
 /** The preset buttons, each by today's date in Korea where it is about age. */
@@ -136,9 +147,9 @@ export const FORM_TEXT = {
     },
     formProblem: { none: '조건을 하나 이상 추가하세요.', tooMany: (max: number) => `조건은 모두 ${max}개까지입니다.` },
     labelProblem: {
-      labelEmpty: '요청 문구를 적으세요.',
-      labelLong: (max: number) => `요청 문구는 ${max}자까지입니다.`,
-      labelControl: '요청 문구에 줄바꿈이나 제어 문자를 넣을 수 없습니다.',
+      labelEmpty: '요청 제목을 적으세요.',
+      labelLong: (max: number) => `요청 제목은 ${max}자까지입니다.`,
+      labelControl: '요청 제목에 줄바꿈이나 제어 문자를 넣을 수 없습니다.',
     },
     invalidRows: (n: number) => `조건 ${n}개를 고치거나 빼야 요청할 수 있습니다.`,
     ui: {
@@ -149,22 +160,23 @@ export const FORM_TEXT = {
       removeRow: '이 조건 빼기',
       removeBlock: '묶음 삭제',
       clearAll: '조건 모두 지우기',
-      restoreLabel: '자동 문구로 되돌리기',
       block: (n: number) => `묶음 ${n}`,
       editing: '편집 중',
       tapToEdit: '눌러서 편집',
-      emptyBlock: '위의 버튼을 누르거나 + 그리고 조건으로 이 묶음에 조건을 넣으세요.',
+      emptyRow: '위의 버튼을 누르거나 값을 적으세요.',
       from: '부터',
       to: '까지',
       pickDigits: '숫자 고르기',
       range: '범위',
       allowed: '허용할 숫자',
-      labelTitle: '앱에 보일 요청 문구',
-      labelHelpAuto: '묶음에 맞춰 자동으로 채워집니다. 직접 고쳐 써도 됩니다.',
-      labelHelpTyped: '직접 쓴 문구입니다. 묶음을 바꿔도 그대로입니다.',
-      labelPlaceholder: '예: 20대 또는 40대',
+      labelTitle: '앱에 보일 요청 제목',
+      labelLimit: (max: number) => `필수, ${max}자 이내`,
+      labelHelpPrefilled: '고른 버튼의 이름을 넣어 두었습니다. 서비스에 맞는 제목으로 고쳐 써도 됩니다.',
+      labelHelpNeed: '요청 화면 맨 위에 보일 짧은 제목을 적으세요. 조건은 그 아래에 하나씩 따로 보입니다.',
+      labelHelpTyped: '직접 쓴 제목입니다. 조건을 바꿔도 그대로입니다.',
+      labelPlaceholder: '예: 1월 생일 이벤트 대상 확인',
       previewTitle: '요청 화면에 보이는 것',
-      presetsHelp: '버튼은 파란 테두리의 편집 중인 묶음에만 들어갑니다. 다른 묶음을 고치려면 그 묶음을 누르세요.',
+      presetsHelp: '버튼은 파란 테두리의 편집 중인 조건 하나에만 들어갑니다. 다른 조건을 고치려면 그 조건을 누르세요.',
     },
   },
   en: {
@@ -193,9 +205,9 @@ export const FORM_TEXT = {
     },
     formProblem: { none: 'Add at least one condition.', tooMany: (max: number) => `Up to ${max} conditions in all.` },
     labelProblem: {
-      labelEmpty: 'Enter the request text.',
-      labelLong: (max: number) => `The request text is up to ${max} characters.`,
-      labelControl: 'The request text cannot hold a line break or control character.',
+      labelEmpty: 'Enter the request title.',
+      labelLong: (max: number) => `The request title is up to ${max} characters.`,
+      labelControl: 'The request title cannot hold a line break or control character.',
     },
     invalidRows: (n: number) => `Fix or remove ${n} condition${n === 1 ? '' : 's'} to send the request.`,
     ui: {
@@ -206,22 +218,23 @@ export const FORM_TEXT = {
       removeRow: 'Remove this condition',
       removeBlock: 'Remove group',
       clearAll: 'Clear all conditions',
-      restoreLabel: 'Back to the automatic text',
       block: (n: number) => `Group ${n}`,
       editing: 'Editing',
       tapToEdit: 'Tap to edit',
-      emptyBlock: 'Press a button above or + And condition to put conditions in this group.',
+      emptyRow: 'Press a button above or enter a value.',
       from: 'from',
       to: 'to',
       pickDigits: 'Pick digits',
       range: 'Range',
       allowed: 'Digits allowed',
-      labelTitle: 'Request text shown in the app',
-      labelHelpAuto: 'Filled in from the groups. You can rewrite it.',
-      labelHelpTyped: 'Your own text. It stays when the groups change.',
-      labelPlaceholder: 'e.g. In their 20s or 40s',
+      labelTitle: 'Request title shown in the app',
+      labelLimit: (max: number) => `required, up to ${max} characters`,
+      labelHelpPrefilled: 'Filled in with the button\'s name. Rewrite it as your service\'s title if you like.',
+      labelHelpNeed: 'Write a short title for the top of the request screen. The conditions are listed under it one by one.',
+      labelHelpTyped: 'Your own title. It stays when the conditions change.',
+      labelPlaceholder: 'e.g. January birthday event check',
       previewTitle: 'What the request screen shows',
-      presetsHelp: 'A button fills only the group being edited (blue border). Tap another group to edit it.',
+      presetsHelp: 'A button fills only the condition being edited (blue border). Tap another condition to edit it.',
     },
   },
 } as const;
@@ -243,10 +256,11 @@ export class FormError extends Error {
 
 export function newRow(what: What = 'monthDay'): Row {
   // The year's last digit starts as a set of digits (even years); others are ranges.
-  return { what, mode: what === 'yearLast' ? 'set' : 'range', from: '', to: '', allowed: [] };
+  return { what, mode: what === 'yearLast' ? 'set' : 'range', from: '', to: '', allowed: [], unit: null };
 }
 
-const emptyBlock = (): Block => ({ rows: [], preset: null, origin: null, presetCont: false });
+/** A block with one empty row: where "+ 또는 묶음 추가" and clear all start. */
+const emptyBlock = (): Block => ({ rows: [newRow()] });
 
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const validMonthDay = (mm: number, dd: number) => mm >= 1 && mm <= 12 && dd >= 1 && dd <= DAYS_IN_MONTH[mm - 1]!;
@@ -355,8 +369,8 @@ export function rowsFromConditions(conditions: readonly BirthCondition[]): Row[]
     const width = WHAT[what].width;
     const row: Row =
       c.kind === 'set'
-        ? { what, mode: 'set', from: '', to: '', allowed: [...c.allowed] }
-        : { what, mode: 'range', from: c.from === '0'.repeat(width) ? '' : c.from, to: c.to === '9'.repeat(width) ? '' : c.to, allowed: [] };
+        ? { what, mode: 'set', from: '', to: '', allowed: [...c.allowed], unit: null }
+        : { what, mode: 'range', from: c.from === '0'.repeat(width) ? '' : c.from, to: c.to === '9'.repeat(width) ? '' : c.to, allowed: [], unit: null };
     const rows = groups.get(c.group) ?? [];
     rows.push(row);
     groups.set(c.group, rows);
@@ -368,29 +382,46 @@ export function rowsFromConditions(conditions: readonly BirthCondition[]): Row[]
 // Operations. Each returns a new form.
 // ---------------------------------------------------------------------------
 
-/** One empty active block; the label follows the blocks. */
+/** One block with one empty row, that row active; the label follows the rows. */
 export function emptyForm(): ConditionForm {
-  return { blocks: [emptyBlock()], active: 0, typedLabel: null };
+  return { blocks: [emptyBlock()], active: { block: 0, row: 0 }, typedLabel: null, nextUnit: 1 };
 }
 
-/** The form a page starts with: one block filled by a preset. */
+/** The form a page starts with: one row filled by a preset. */
 export function startForm(key: PresetKey, on: Date): ConditionForm {
   return applyPreset(emptyForm(), key, on);
 }
 
-/** Clear all: back to one empty active block, the label following the blocks again. */
-export const clearAll = (_form: ConditionForm): ConditionForm => emptyForm();
+/** Clear all conditions: one block with one empty active row. A typed label stays (it is the service's title, not a condition). */
+export const clearAll = (form: ConditionForm): ConditionForm => ({ ...emptyForm(), typedLabel: form.typedLabel, nextUnit: form.nextUnit });
 
-export function activate(form: ConditionForm, block: number): ConditionForm {
-  if (block < 0 || block >= form.blocks.length) throw new Error(`No block ${block}; the form has ${form.blocks.length}.`);
-  return { ...form, active: block };
+function rowAt(form: ConditionForm, block: number, row: number): Row {
+  const r = form.blocks[block]?.rows[row];
+  if (r === undefined) throw new Error(`No row ${row} in block ${block}; the form has ${form.blocks.map((b) => b.rows.length).join('/')} rows by block.`);
+  return r;
 }
 
+/** The row the preset buttons fill. */
+export function activate(form: ConditionForm, block: number, row: number): ConditionForm {
+  rowAt(form, block, row);
+  return { ...form, active: { block, row } };
+}
+
+/** Every row of these units said row by row from now on (one of their rows changed, went or was replaced). */
+function dissolve(blocks: Block[], ids: ReadonlySet<number>): Block[] {
+  if (ids.size === 0) return blocks;
+  return blocks.map((b) => ({ rows: b.rows.map((r) => (r.unit !== null && ids.has(r.unit.id) ? { ...r, unit: null } : r)) }));
+}
+
+const unitsOf = (rows: readonly Row[]) => new Set(rows.flatMap((r) => (r.unit === null ? [] : [r.unit.id])));
+
 /**
- * A preset into the active block only: its rows replace that block's rows.
- * A preset that is several groups fills the active block with its first group
- * and puts the others right after it. Throws FormError('tooMany') when the
- * result would hold more than MAX_CONDITIONS rows (the form is unchanged).
+ * A preset into the active row only. Its first group replaces that row in
+ * place (one row, or several AND rows that form one unit); a preset of several
+ * groups inserts its other groups as blocks right after the active block.
+ * Other rows and blocks are untouched, except that a unit the replaced row
+ * belonged to is dissolved. Throws FormError('tooMany') when the result would
+ * hold more than MAX_CONDITIONS rows (the form is unchanged).
  */
 export function applyPreset(form: ConditionForm, key: PresetKey, on: Date): ConditionForm {
   return fillActive(form, key, rowsFromConditions(lookupPreset(key).make(on)));
@@ -399,61 +430,82 @@ export function applyPreset(form: ConditionForm, key: PresetKey, on: Date): Cond
 /** applyPreset's step with the preset's groups already as rows (exported for its test). */
 export function fillActive(form: ConditionForm, key: PresetKey, groups: Row[][]): ConditionForm {
   if (groups.length === 0) throw new Error(`Preset '${key}' made no conditions.`);
-  const filled: Block[] = groups.map((rows, i) => ({ rows, preset: key, origin: { key, rows }, presetCont: i > 0 }));
-  const blocks = [...form.blocks.slice(0, form.active), ...filled, ...form.blocks.slice(form.active + 1)];
-  const next = { ...form, blocks };
+  const { block, row } = form.active;
+  const replaced = rowAt(form, block, row);
+  const id = form.nextUnit;
+  const tag = (rows: Row[], cont: boolean) => rows.map((r) => ({ ...r, unit: { id, key, cont } }));
+  let blocks = form.blocks.map((b, i) =>
+    i === block ? { rows: [...b.rows.slice(0, row), ...tag(groups[0]!, false), ...b.rows.slice(row + 1)] } : b,
+  );
+  blocks = [...blocks.slice(0, block + 1), ...groups.slice(1).map((g) => ({ rows: tag(g, true) })), ...blocks.slice(block + 1)];
+  blocks = dissolve(blocks, unitsOf([replaced]));
+  const next: ConditionForm = { ...form, blocks, nextUnit: id + 1 };
   if (rowCount(next) > MAX_CONDITIONS) throw new FormError('tooMany');
   return next;
 }
 
-/** A new empty block after the others, made active. Refused at MAX_CONDITIONS rows. */
+/** A new block with one empty row after the others; that row becomes active. Refused at MAX_CONDITIONS rows. */
 export function addBlock(form: ConditionForm): ConditionForm {
   if (rowCount(form) >= MAX_CONDITIONS) throw new FormError('tooMany');
-  return { ...form, blocks: [...form.blocks, emptyBlock()], active: form.blocks.length };
+  return { ...form, blocks: [...form.blocks, emptyBlock()], active: { block: form.blocks.length, row: 0 } };
 }
 
-const sameRows = (a: readonly Row[], b: readonly Row[]) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * A block whose rows were changed by hand. It still counts as its preset when
- * the rows are back to exactly the preset's (a row added and removed again);
- * otherwise it no longer does.
- */
-const changed = (block: Block, rows: Row[]): Block => {
-  const back = block.origin !== null && sameRows(rows, block.origin.rows);
-  return { ...block, rows, preset: back ? block.origin!.key : null };
-};
-
-/** A new row in a block (made active); the block no longer counts as its preset. */
+/** An empty row at the end of a block; it becomes active. Refused at MAX_CONDITIONS rows. */
 export function addRow(form: ConditionForm, block: number, what: What = 'monthDay'): ConditionForm {
   if (rowCount(form) >= MAX_CONDITIONS) throw new FormError('tooMany');
-  const blocks = form.blocks.map((b, i) => (i === block ? changed(b, [...b.rows, newRow(what)]) : b));
-  return { ...form, blocks, active: block };
+  if (form.blocks[block] === undefined) throw new Error(`No block ${block}; the form has ${form.blocks.length}.`);
+  const blocks = form.blocks.map((b, i) => (i === block ? { rows: [...b.rows, newRow(what)] } : b));
+  return { ...form, blocks, active: { block, row: blocks[block]!.rows.length - 1 } };
 }
 
-/** A row changed by hand (the block made active); the block no longer counts as its preset. */
+/** A row changed by hand (it becomes active); its preset unit, if any, is dissolved. */
 export function setRow(form: ConditionForm, block: number, row: number, value: Row): ConditionForm {
-  const blocks = form.blocks.map((b, i) => (i === block ? changed(b, b.rows.map((r, j) => (j === row ? value : r))) : b));
-  return { ...form, blocks, active: block };
-}
-
-/** A row removed; its block stays (empty if it was the last row) and becomes active. */
-export function removeRow(form: ConditionForm, block: number, row: number): ConditionForm {
-  const blocks = form.blocks.map((b, i) => (i === block ? changed(b, b.rows.filter((_, j) => j !== row)) : b));
-  return { ...form, blocks, active: block };
+  const old = rowAt(form, block, row);
+  const blocks = dissolve(
+    form.blocks.map((b, i) => (i === block ? { rows: b.rows.map((r, j) => (j === row ? { ...value, unit: null } : r)) } : b)),
+    unitsOf([old]),
+  );
+  return { ...form, blocks, active: { block, row } };
 }
 
 /**
- * A block removed. The active block stays active when another one goes; when
- * the active one goes, the block now in its place (or the last) becomes active.
- * Removing the only block leaves one empty block.
+ * A row removed; its preset unit, if any, is dissolved. A block left with no
+ * row goes too. When the active row goes, its neighbour in the same block
+ * becomes active (the next, else the previous), else a row of the
+ * neighbouring block; removing the last row of all leaves one empty row.
+ */
+export function removeRow(form: ConditionForm, block: number, row: number): ConditionForm {
+  const old = rowAt(form, block, row);
+  let blocks = dissolve(form.blocks.map((b, i) => (i === block ? { rows: b.rows.filter((_, j) => j !== row) } : b)), unitsOf([old]));
+  const blockGone = blocks[block]!.rows.length === 0;
+  if (blockGone) blocks = blocks.filter((_, i) => i !== block);
+  if (blocks.length === 0) return { ...emptyForm(), typedLabel: form.typedLabel, nextUnit: form.nextUnit };
+  const a = form.active;
+  let active = a;
+  if (a.block === block && a.row === row) {
+    if (!blockGone) active = { block, row: Math.min(row, blocks[block]!.rows.length - 1) };
+    else active = { block: Math.min(block, blocks.length - 1), row: 0 };
+  } else if (a.block === block && a.row > row) active = { block, row: a.row - 1 };
+  else if (blockGone && a.block > block) active = { block: a.block - 1, row: a.row };
+  return { ...form, blocks, active };
+}
+
+/**
+ * A block removed (any preset unit it held is dissolved). The active row stays
+ * active when another block goes; when its block goes, the first row of the
+ * block now in its place (or the last block) becomes active. Removing the only
+ * block leaves one empty row.
  */
 export function removeBlock(form: ConditionForm, block: number): ConditionForm {
-  const blocks = form.blocks.filter((_, i) => i !== block);
-  if (blocks.length === 0) return { ...form, blocks: [emptyBlock()], active: 0 };
+  if (form.blocks[block] === undefined) throw new Error(`No block ${block}; the form has ${form.blocks.length}.`);
+  const blocks = dissolve(
+    form.blocks.filter((_, i) => i !== block),
+    unitsOf(form.blocks[block]!.rows),
+  );
+  if (blocks.length === 0) return { ...emptyForm(), typedLabel: form.typedLabel, nextUnit: form.nextUnit };
   let active = form.active;
-  if (block < form.active) active = form.active - 1;
-  if (block === form.active) active = Math.min(block, blocks.length - 1);
+  if (form.active.block === block) active = { block: Math.min(block, blocks.length - 1), row: 0 };
+  else if (form.active.block > block) active = { block: form.active.block - 1, row: form.active.row };
   return { ...form, blocks, active };
 }
 
@@ -462,38 +514,34 @@ export function typeLabel(form: ConditionForm, text: string): ConditionForm {
   return { ...form, typedLabel: text };
 }
 
-/** Back to the label that follows the blocks. */
-export function restoreLabel(form: ConditionForm): ConditionForm {
-  return { ...form, typedLabel: null };
-}
-
 // ---------------------------------------------------------------------------
 // The label.
 // ---------------------------------------------------------------------------
 
 /**
- * A block's part of the automatic label: its preset's name, or its rows said
- * mechanically in one line (rows joined by 그리고/and); null for an empty
- * block, a block with a row that cannot be asked for, and the later groups of
- * a preset (its first block names it).
+ * The one label the form fills in for the person: when the whole request is
+ * exactly one preset (one block, every row made by that single application of
+ * it), that preset's name. Any other request (two presets, a row made by
+ * hand, more than one block) gets no label: the field waits for the service's
+ * own short title. A condition line never goes into the label; the request
+ * screen lists every condition under it anyway.
  */
-export function blockLabelPart(block: Block, lang: FormLanguage): string | null {
-  if (block.preset !== null) return block.presetCont ? null : FORM_TEXT[lang].presets[block.preset];
-  if (block.rows.length === 0 || block.rows.some((r) => rowProblem(r) !== null)) return null;
-  return block.rows.map((r) => describeCondition(rowCondition(r, 0), lang)).join(` ${FORM_TEXT[lang].ui.and} `);
+export function prefilledLabel(form: ConditionForm, lang: FormLanguage): string | null {
+  if (form.blocks.length !== 1) return null;
+  const rows = form.blocks[0]!.rows;
+  const first = rows[0]?.unit ?? null;
+  if (first === null || first.cont) return null;
+  if (!rows.every((r) => r.unit !== null && r.unit.id === first.id)) return null;
+  return FORM_TEXT[lang].presets[first.key];
 }
 
-/** The label the blocks make: their parts joined by 또는/or. */
-export function autoLabel(form: ConditionForm, lang: FormLanguage): string {
-  return form.blocks
-    .map((b) => blockLabelPart(b, lang))
-    .filter((p): p is string => p !== null)
-    .join(` ${FORM_TEXT[lang].ui.or} `);
-}
-
-/** The label the request carries: what the person typed, else the automatic one. */
+/**
+ * The label the request carries: what the person typed (never overwritten by
+ * a change to the conditions), else the single preset's name while the
+ * request is exactly that preset, else nothing yet.
+ */
 export function labelOf(form: ConditionForm, lang: FormLanguage): string {
-  return form.typedLabel ?? autoLabel(form, lang);
+  return form.typedLabel ?? prefilledLabel(form, lang) ?? '';
 }
 
 /** checkLabel's problem codes as the form's label problems. */
@@ -516,12 +564,28 @@ export function labelProblemText(problem: LabelProblem, lang: FormLanguage): str
   return problem === 'labelLong' ? t.labelLong(MAX_LABEL_LENGTH) : t[problem];
 }
 
-/** The preset the active block holds, for the buttons' highlight. */
+/** The preset the active row belongs to, for the buttons' highlight. */
 export function activePreset(form: ConditionForm): PresetKey | null {
-  return form.blocks[form.active]?.preset ?? null;
+  return form.blocks[form.active.block]?.rows[form.active.row]?.unit?.key ?? null;
 }
 
 /** The request as it stands, or every reason it cannot be sent (in the language given). */
+/**
+ * What to show under the form while it is being filled: the conditions as they
+ * stand whenever every row is complete (even before a label is typed), and
+ * every problem still holding the request back. A missing title never hides
+ * the conditions it would sit above.
+ */
+export function formPreview(
+  form: ConditionForm,
+  lang: FormLanguage,
+): { conditions: BirthCondition[] | null; label: string; problems: string[] } {
+  const req = formRequest(form, lang);
+  if (req.ok) return { conditions: req.conditions, label: req.label, problems: [] };
+  const complete = badRows(form).length === 0 && form.blocks.some((b) => b.rows.length > 0) && rowCount(form) <= MAX_CONDITIONS;
+  return { conditions: complete ? toConditions(form) : null, label: labelOf(form, lang).trim(), problems: req.problems };
+}
+
 export function formRequest(
   form: ConditionForm,
   lang: FormLanguage,
@@ -534,9 +598,8 @@ export function formRequest(
   if (!filled) problems.push(t.formProblem.none);
   if (rowCount(form) > MAX_CONDITIONS) problems.push(t.formProblem.tooMany(MAX_CONDITIONS));
   const label = labelOf(form, lang);
-  // An automatic label is empty only because of the rows above; that reason is already said.
-  const labelFollowsRows = form.typedLabel === null && (bad.length > 0 || !filled);
-  const lp = labelFollowsRows ? null : labelProblem(label);
+  // With a row that cannot be asked for, that row is what to fix first; the label comes after.
+  const lp = form.typedLabel === null && bad.length > 0 ? null : labelProblem(label);
   if (lp !== null) problems.push(labelProblemText(lp, lang));
   if (problems.length > 0) return { ok: false, problems, badRows: bad.length };
   return { ok: true, conditions: toConditions(form), label: checkLabel(label) };

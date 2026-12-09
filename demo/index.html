@@ -36,13 +36,12 @@
           <div class="cond-editor" id="cond-editor"></div>
           <button type="button" class="cond-clear" id="cond-clear"></button>
           <label class="cond-label-field">
-            <small>앱에 보일 요청 문구 (필수, 80자 이내)</small>
-            <input name="label" id="cond-label" maxlength="80" autocomplete="off" placeholder="예: 20대 또는 40대" />
+            <small id="cond-label-title"></small>
+            <input name="label" id="cond-label" maxlength="80" autocomplete="off" />
             <small id="cond-label-help"></small>
           </label>
-          <button type="button" class="cond-restore" id="cond-restore" hidden></button>
           <div class="cond-preview" id="cond-preview" aria-live="polite">
-            <small>앱에는 문구와 함께 아래 조건이 그대로 보입니다</small>
+            <small>앱에는 제목과 함께 아래 조건이 그대로 보입니다</small>
             <div id="cond-preview-body"></div>
           </div>
           <small>나이 버튼은 오늘(한국 날짜) 기준 생년월일로 바뀝니다. 비워 둔 시작·끝은 제한 없음입니다.</small>

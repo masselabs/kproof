@@ -21,10 +21,10 @@ export type { FoundAddress, FoundComplex, Depth, SearchItem, PlaceOption, Search
 export {
   FIRST_BIRTH_DAY, WHAT, WHATS, lookupWhat, PRESETS, lookupPreset, FORM_TEXT, formText, FormError,
   newRow, rowProblem, rowProblemText, rowCount, badRows, toConditions, rowsFromConditions,
-  emptyForm, startForm, clearAll, activate, applyPreset, fillActive, addBlock, addRow, setRow, removeRow, removeBlock, typeLabel, restoreLabel,
-  blockLabelPart, autoLabel, labelOf, labelProblem, labelProblemText, activePreset, formRequest,
+  emptyForm, startForm, clearAll, activate, applyPreset, fillActive, addBlock, addRow, setRow, removeRow, removeBlock, typeLabel,
+  prefilledLabel, labelOf, labelProblem, labelProblemText, activePreset, formRequest, formPreview,
 } from './conditionForm.js';
-export type { FormLanguage, What, Row, Block, ConditionForm, PresetKey, RowProblem, FormProblem, LabelProblem } from './conditionForm.js';
+export type { FormLanguage, What, Row, Block, ConditionForm, PresetKey, PresetUnit, RowProblem, FormProblem, LabelProblem } from './conditionForm.js';
 export { RelayClient, RelayError, TERMINAL, isTerminal } from './relay.js';
 export { checkReturnScheme, detectReturnScheme, MAX_RETURN_SCHEME_LENGTH } from './returnScheme.js';
 export type { CreatedRequest, RelayClientOptions, RelayErrorKind, RequestStatus, Status, Terminal } from './relay.js';

@@ -263,16 +263,18 @@ p.cond-or { margin: 2px 0; justify-self: start; }
 .road-hints[hidden] { display: none; }
 :where(.wrap) .road-hints button { padding: 4px 10px; font-size: 13px; font-weight: 500; background: var(--kp-color-white); color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
 
-/* The age form: one block is being edited (blue border); a bad row is red with its reason. */
-.cond-block { cursor: pointer; transition: border-color .15s, background-color .15s; }
-.cond-block.active { cursor: default; border: 2px solid var(--kp-color-blue); background: var(--kp-color-blue-soft); }
+/* The age form: one condition row is being edited (blue border, "편집 중"); its block is lightly tinted; a bad row is red with its reason. */
+.cond-block { transition: border-color .15s, background-color .15s; }
+.cond-block.active { border-color: var(--kp-color-blue); background: var(--kp-color-blue-soft); }
+.cond-row { cursor: pointer; }
+.cond-row.active { cursor: default; border: 2px solid var(--kp-color-blue); box-shadow: 0 0 0 3px var(--kp-color-blue-soft); }
+.cond-badge { flex: none; font-size: 12px; font-weight: 700; color: var(--kp-color-blue); }
+.cond-badge:empty { display: none; }
 .cond-block-head { display: flex; align-items: center; gap: 8px; }
 .cond-block-head strong { font-size: 13px; }
 .cond-block-state { flex: 1; font-size: 12px; color: var(--kp-color-muted); }
-.cond-block.active .cond-block-state { color: var(--kp-color-blue); font-weight: 700; }
 :where(.wrap) button.cond-block-remove { flex: none; padding: 4px 10px; font-size: 12px; font-weight: 600; background: var(--kp-color-white); color: var(--kp-color-red); border: 1px solid var(--kp-color-line); }
 :where(.wrap) button.cond-block-remove:hover { border-color: var(--kp-color-red); background: var(--kp-color-white); }
-.cond-empty { margin: 0; font-size: 13px; color: var(--kp-color-muted); }
 .cond-row { padding: 10px; border-radius: var(--kp-radius-medium); background: var(--kp-color-white); border: 1px solid var(--kp-color-line); }
 .cond-row.bad { border-color: var(--kp-color-red); background: #fff6f6; }
 .cond-row.bad input { border-color: var(--kp-color-red); }
@@ -281,7 +283,6 @@ p.cond-or { margin: 2px 0; justify-self: start; }
 .cond-why[hidden] { display: none; }
 :where(.wrap) button.cond-clear { justify-self: start; margin-top: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; background: transparent; color: var(--kp-color-red); border: 1px solid var(--kp-color-line); }
 :where(.wrap) button.cond-clear:hover { border-color: var(--kp-color-red); background: transparent; }
-:where(.wrap) button.cond-restore { justify-self: start; margin-top: 6px; padding: 6px 12px; font-size: 13px; font-weight: 600; background: transparent; color: var(--kp-color-blue); border: 1px solid var(--kp-color-blue); }
-:where(.wrap) button.cond-restore[hidden] { display: none; }
 #cond-preview-body.invalid p { margin: 0; }
+#cond-preview-body .cond-problem { margin: 8px 0 0; color: var(--kp-color-red); font-weight: 600; }
 .cond-full { color: var(--kp-color-muted); }

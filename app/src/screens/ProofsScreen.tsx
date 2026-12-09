@@ -16,10 +16,11 @@ import {
   SWIPE_DISTANCE,
   activePreset,
   applyPreset,
+  formPreview,
   formRequest,
   formText,
   labelOf,
-  restoreLabel,
+  prefilledLabel,
   startForm,
   typeLabel,
   FormError,
@@ -70,6 +71,8 @@ export function ProofsScreen() {
   const [ageForm, setAgeForm] = useState<ConditionForm>(() => startForm('adult', new Date()));
   const [ageRefusal, setAgeRefusal] = useState<string | null>(null);
   const age = formRequest(ageForm, lang);
+  // The conditions show as soon as every row is complete, title or not.
+  const agePreview = formPreview(ageForm, lang);
   const changeAge = (next: ConditionForm) => {
     setAgeRefusal(null);
     setAgeForm(next);
@@ -294,7 +297,7 @@ export function ProofsScreen() {
                   )}
                   <View style={styles.labelBox}>
                     <Txt weight="semibold" size={13}>
-                      {T.ui.labelTitle}
+                      {T.ui.labelTitle} ({T.ui.labelLimit(MAX_LABEL_LENGTH)})
                     </Txt>
                     <TextInput
                       value={labelOf(ageForm, lang)}
@@ -306,21 +309,20 @@ export function ProofsScreen() {
                       testID="proofs-age-label"
                     />
                     <Txt size={12} color={colors.muted} testID="proofs-age-label-help">
-                      {ageForm.typedLabel === null ? T.ui.labelHelpAuto : T.ui.labelHelpTyped}
+                      {ageForm.typedLabel !== null ? T.ui.labelHelpTyped : prefilledLabel(ageForm, lang) !== null ? T.ui.labelHelpPrefilled : T.ui.labelHelpNeed}
                     </Txt>
-                    {ageForm.typedLabel === null ? null : (
-                      <OutlineButton label={T.ui.restoreLabel} onPress={() => changeAge(restoreLabel(ageForm))} testID="proofs-age-label-restore" />
-                    )}
                   </View>
-                  {age.ok ? (
+                  {agePreview.conditions === null ? null : (
                     <View style={styles.preview} testID="proofs-age-preview">
                       <Txt weight="semibold" size={13} color={colors.muted}>
                         {T.ui.previewTitle}
                       </Txt>
-                      <Txt weight="bold" size={15}>
-                        {age.label}
-                      </Txt>
-                      {conditionLines(age.conditions).map((lines, g) => (
+                      {agePreview.label === '' ? null : (
+                        <Txt weight="bold" size={15}>
+                          {agePreview.label}
+                        </Txt>
+                      )}
+                      {conditionLines(agePreview.conditions).map((lines, g) => (
                         <View key={g} style={styles.previewGroup}>
                           {g > 0 ? (
                             <Txt weight="bold" size={12} color={colors.blue}>
@@ -336,9 +338,10 @@ export function ProofsScreen() {
                         </View>
                       ))}
                     </View>
-                  ) : (
+                  )}
+                  {agePreview.problems.length === 0 ? null : (
                     <View style={styles.previewGroup} testID="proofs-age-problems">
-                      {age.problems.map((p, i) => (
+                      {agePreview.problems.map((p, i) => (
                         <Txt key={i} weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
                           {p}
                         </Txt>

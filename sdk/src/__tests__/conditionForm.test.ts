@@ -2,15 +2,15 @@
  * The age form the demo page and the app both draw.
  *
  * EDGE-CASE MATRIX → coverage
- *   integrity → a preset fills the active block only; 40대 then a new block 20대 makes two groups and "40대 또는 20대"
- *   integrity → a multi-group preset fills the active block with its first group and inserts the rest after it
- *   state     → editing a row clears that block's preset and its label part becomes the mechanical line
- *   state     → a typed label stops following; restore follows again
- *   state     → remove row / remove block / clear all, and which block is active after each
- *   boundary  → 16 conditions: adding a row, a block or a preset past it is refused, the form unchanged
+ *   integrity → a preset fills only the active row; the user's run (30대, + 그리고, 1월생) gives one block [30대, 1월]; + 또는 + 40대 a second block
+ *   integrity → a preset of several AND rows replaces the active row with its rows in place; a multi-group preset inserts its other groups as blocks after
+ *   state     → activation: add row / add block activate the new row; removing the active row activates its neighbour in the block, else the next block's row
+ *   state     → editing a row of a preset dissolves that preset: highlight and prefilled label go
+ *   label     → prefilled only for exactly one preset; two presets / a hand-made row / two blocks → empty; a typed label survives every condition change
+ *   boundary  → 16 conditions: a row, a block or a preset past it is refused, the form unchanged
  *   boundary  → every row problem: empty digit set, no end, wrong digit count, a value that is no date/month/day, before 1900
- *   integrity → bad rows are counted and the request names how many; empty and too-long labels refused
- *   contract  → the request's conditions are exactly the blocks in order, empty blocks skipped
+ *   integrity → bad rows counted; the request names how many; an empty or over-80 label refused
+ *   contract  → the request's conditions are exactly the blocks in order
  *   N/A authz / network: pure functions
  */
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ import {
   addBlock,
   addRow,
   applyPreset,
-  autoLabel,
+  formPreview,
   badRows,
   clearAll,
   emptyForm,
@@ -31,182 +31,209 @@ import {
   formRequest,
   labelOf,
   newRow,
+  prefilledLabel,
   removeBlock,
   removeRow,
-  restoreLabel,
   rowCount,
   rowProblem,
   setRow,
   startForm,
   toConditions,
   typeLabel,
+  type ConditionForm,
   type Row,
 } from '../conditionForm';
-import { ageBetween } from '../conditions';
+import { ageBetween, bornInMonth } from '../conditions';
 
 const ON = new Date('2026-12-09T03:00:00Z');
 const row = (over: Partial<Row>): Row => ({ ...newRow('monthDay'), ...over });
+const keys = (f: ConditionForm) => f.blocks.map((b) => b.rows.map((r) => r.unit?.key ?? '-'));
+const strip = (cs: { group: number }[]) => cs.map(({ group, ...c }) => c);
 
-describe('presets go into the active block only', () => {
-  it('40대 in the first block, then a new block with 20대: two groups, label "40대 또는 20대"', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = addBlock(f);
-    expect(f.active).toBe(1);
-    f = applyPreset(f, 'twenties', ON);
-    expect(f.blocks.map((b) => b.preset)).toEqual(['forties', 'twenties']);
-    expect(autoLabel(f, 'ko')).toBe('40대 또는 20대');
-    expect(autoLabel(f, 'en')).toBe('In their 40s or In their 20s');
-    const conditions = toConditions(f);
-    expect(conditions.map((c) => c.group)).toEqual([0, 1]);
-    expect(conditions.map(({ group, ...c }) => c)).toEqual([...ageBetween(40, 49, ON), ...ageBetween(20, 29, ON)].map(({ group, ...c }) => c));
-  });
-
-  it('a preset on another block leaves the other blocks exactly as they were', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = addBlock(f);
+describe('a preset goes into the active row only', () => {
+  it("the user's run: 30대, + 그리고 조건, 1월생 → one block [30대, 1월]; + 또는 묶음 추가, 40대 → a second block", () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = addRow(f, 0);
+    expect(f.active).toEqual({ block: 0, row: 1 });
     f = applyPreset(f, 'january', ON);
-    const first = f.blocks[0];
-    f = applyPreset(activate(f, 1), 'evenYear', ON);
-    expect(f.blocks[0]).toBe(first);
-    expect(f.blocks[1]!.preset).toBe('evenYear');
+    expect(keys(f)).toEqual([['thirties', 'january']]);
+    expect(strip(toConditions(f))).toEqual(strip([...ageBetween(30, 39, ON), ...bornInMonth(1)]));
+    expect(toConditions(f).map((c) => c.group)).toEqual([0, 0]);
+    f = addBlock(f);
+    expect(f.active).toEqual({ block: 1, row: 0 });
+    f = applyPreset(f, 'forties', ON);
+    expect(keys(f)).toEqual([['thirties', 'january'], ['forties']]);
+    expect(toConditions(f).map((c) => c.group)).toEqual([0, 0, 1]);
   });
 
-  it('the highlight follows the active block', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = applyPreset(addBlock(f), 'january', ON);
-    expect(activePreset(f)).toBe('january');
-    expect(activePreset(activate(f, 0))).toBe('forties');
-    expect(activePreset(addBlock(f))).toBeNull();
+  it('a preset on another row leaves every other row exactly as it was', () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = applyPreset(addRow(f, 0), 'january', ON);
+    const first = f.blocks[0]!.rows[0];
+    f = applyPreset(f, 'evenYear', ON);
+    expect(f.blocks[0]!.rows[0]).toBe(first);
+    expect(keys(f)).toEqual([['thirties', 'evenYear']]);
   });
 
-  it('a preset of several groups fills the active block with the first and inserts the rest right after; the label names it once', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
+  it('a preset of several AND conditions replaces the active row with its rows in place, as one unit', () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = applyPreset(addRow(addRow(f, 0), 0), 'evenYear', ON); // rows: 30대, empty, 짝수 해 (active 2)
+    f = applyPreset(activate(f, 0, 1), 'twentiesJanuary', ON);
+    expect(keys(f)).toEqual([['thirties', 'twentiesJanuary', 'twentiesJanuary', 'evenYear']]);
+    const unit = f.blocks[0]!.rows[1]!.unit!;
+    expect(f.blocks[0]!.rows[2]!.unit).toEqual(unit);
+  });
+
+  it('a preset of several groups fills the active row with the first and inserts the rest as blocks right after', () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
     f = applyPreset(addBlock(f), 'january', ON);
-    f = activate(f, 0);
-    const groups = [[row({ what: 'month', from: '01', to: '01' })], [row({ what: 'month', from: '12', to: '12' })]];
-    const g = fillActive(f, 'yearEnd', groups);
-    expect(g.blocks.map((b) => [b.preset, b.presetCont, b.rows[0]!.from])).toEqual([
-      ['yearEnd', false, '01'],
-      ['yearEnd', true, '12'],
-      ['january', false, '01'],
+    f = activate(f, 0, 0);
+    const g = fillActive(f, 'yearEnd', [[row({ what: 'month', from: '01', to: '01' })], [row({ what: 'month', from: '12', to: '12' })]]);
+    expect(g.blocks.map((b) => b.rows.map((r) => [r.unit?.key, r.unit?.cont, r.from]))).toEqual([
+      [['yearEnd', false, '01']],
+      [['yearEnd', true, '12']],
+      [['january', false, '01']],
     ]);
-    expect(autoLabel(g, 'ko')).toBe('연말연시생 (12월 25일~1월 5일) 또는 1월생');
     expect(toConditions(g).map((c) => c.group)).toEqual([0, 1, 2]);
     expect(() => fillActive(f, 'yearEnd', [])).toThrow(/made no conditions/);
-    // Every listed preset is one group today.
     expect(PRESETS.every((p) => new Set(p.make(ON).map((c) => c.group)).size === 1)).toBe(true);
   });
 
-  it('startForm fills one block with the preset and follows it in the label', () => {
-    const f = startForm('adult', ON);
-    expect(f.blocks).toHaveLength(1);
-    expect(labelOf(f, 'ko')).toBe('만 19세 이상');
+  it('replacing one row of a multi-row preset dissolves that preset for its other rows', () => {
+    let f = applyPreset(emptyForm(), 'twentiesJanuary', ON);
+    f = applyPreset(activate(f, 0, 1), 'evenYear', ON);
+    expect(keys(f)).toEqual([['-', 'evenYear']]);
   });
-});
 
-describe('the label follows the blocks until typed', () => {
-  it('editing a row by hand clears the preset and the part becomes the mechanical line', () => {
+  it('the highlight follows the active row', () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = applyPreset(addRow(f, 0), 'january', ON);
+    expect(activePreset(f)).toBe('january');
+    expect(activePreset(activate(f, 0, 0))).toBe('thirties');
+    expect(activePreset(addRow(f, 0))).toBeNull();
+    expect(() => activate(f, 3, 0)).toThrow(/No row 0 in block 3/);
+  });
+
+  it('editing a row of a preset by hand dissolves the preset: no highlight, no prefilled label', () => {
     let f = applyPreset(emptyForm(), 'january', ON);
+    expect(labelOf(f, 'ko')).toBe('1월생');
     f = setRow(f, 0, 0, { ...f.blocks[0]!.rows[0]!, to: '02' });
-    expect(f.blocks[0]!.preset).toBeNull();
-    expect(autoLabel(f, 'ko')).toBe('월 01–02');
-    f = addRow(f, 0, 'yearLast');
-    f = setRow(f, 0, 1, { ...f.blocks[0]!.rows[1]!, allowed: [0, 2] });
-    expect(autoLabel(f, 'ko')).toBe('월 01–02 그리고 출생 연도 끝자리 0·2 중 하나');
-  });
-
-  it('a row added to a preset block and removed again gives the block its preset back', () => {
-    let f = applyPreset(emptyForm(), 'twenties', ON);
-    f = addRow(f, 0);
-    expect(f.blocks[0]!.preset).toBeNull();
-    f = removeRow(f, 0, 1);
-    expect(f.blocks[0]!.preset).toBe('twenties');
-    expect(autoLabel(f, 'ko')).toBe('20대');
-  });
-
-  it('with a bad row the request says the row, not also an empty automatic label; a typed empty label is still said', () => {
-    let f = addRow(applyPreset(emptyForm(), 'twenties', ON), 0);
-    const req = formRequest(f, 'ko');
-    expect(req).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.invalidRows(1)] });
-    f = typeLabel(f, ' ');
-    expect(formRequest(f, 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.invalidRows(1), FORM_TEXT.ko.labelProblem.labelEmpty] });
-    expect(formRequest(emptyForm(), 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.formProblem.none] });
-  });
-
-  it('a typed label stops following; restore follows again', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = typeLabel(f, '우리 이벤트');
-    f = applyPreset(addBlock(f), 'twenties', ON);
-    expect(labelOf(f, 'ko')).toBe('우리 이벤트');
-    expect(labelOf(restoreLabel(f), 'ko')).toBe('40대 또는 20대');
-  });
-
-  it('a block with a bad row or no rows says nothing in the label', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = addRow(addBlock(f), 1);
-    expect(autoLabel(f, 'ko')).toBe('40대');
-  });
-});
-
-describe('removing', () => {
-  const three = () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = applyPreset(addBlock(f), 'twenties', ON);
-    return applyPreset(addBlock(f), 'january', ON);
-  };
-
-  it('removing a row keeps its block (empty if it was the last), makes it active, clears its preset', () => {
-    let f = three();
-    f = removeRow(f, 0, 0);
-    expect(f.blocks).toHaveLength(3);
-    expect(f.blocks[0]!.rows).toEqual([]);
-    expect(f.active).toBe(0);
-    expect(autoLabel(f, 'ko')).toBe('20대 또는 1월생');
-  });
-
-  it('removing the active block activates the block now in its place, or the last', () => {
-    let f = activate(three(), 1);
-    f = removeBlock(f, 1);
-    expect(f.blocks.map((b) => b.preset)).toEqual(['forties', 'january']);
-    expect(f.active).toBe(1);
-    f = removeBlock(f, 1);
-    expect(f.active).toBe(0);
-  });
-
-  it('removing a block before the active one keeps the same block active', () => {
-    const f = removeBlock(three(), 0);
-    expect(f.blocks[f.active]!.preset).toBe('january');
-  });
-
-  it('removing the only block leaves one empty active block', () => {
-    const f = removeBlock(applyPreset(emptyForm(), 'adult', ON), 0);
-    expect(f).toEqual({ ...emptyForm(), typedLabel: null });
-  });
-
-  it('clear all: one empty active block, the label following again', () => {
-    const f = clearAll(typeLabel(three(), 'x'));
-    expect(f).toEqual(emptyForm());
+    expect(activePreset(f)).toBeNull();
     expect(labelOf(f, 'ko')).toBe('');
   });
 });
 
-describe('the 16-condition cap', () => {
-  const sixteen = () => {
-    let f = emptyForm();
-    f = applyPreset(f, 'twentiesJanuary', ON); // 2 rows
-    for (let i = 0; i < 14; i++) f = addRow(f, 0, 'yearLast');
-    return f;
+describe('the label is the service\'s title: prefilled only for exactly one preset', () => {
+  it('one preset (one row or several AND rows of it) → its name; startForm too', () => {
+    expect(labelOf(startForm('adult', ON), 'ko')).toBe('만 19세 이상');
+    expect(prefilledLabel(applyPreset(emptyForm(), 'twentiesJanuary', ON), 'ko')).toBe('20대이면서 1월생');
+    expect(prefilledLabel(applyPreset(emptyForm(), 'twentiesJanuary', ON), 'en')).toBe('In their 20s and born in January');
+  });
+
+  it('two presets in one block → empty', () => {
+    const f = applyPreset(addRow(applyPreset(emptyForm(), 'thirties', ON), 0), 'january', ON);
+    expect(labelOf(f, 'ko')).toBe('');
+  });
+
+  it('two blocks → empty, even with presets only', () => {
+    const f = applyPreset(addBlock(applyPreset(emptyForm(), 'thirties', ON)), 'forties', ON);
+    expect(labelOf(f, 'ko')).toBe('');
+  });
+
+  it('a hand-made row → empty', () => {
+    const f = setRow(emptyForm(), 0, 0, row({ what: 'month', from: '01', to: '01' }));
+    expect(labelOf(f, 'ko')).toBe('');
+    expect(formRequest(f, 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.labelProblem.labelEmpty] });
+  });
+
+  it('the untouched prefill is cleared when a second preset is added, and comes back when it is one preset again', () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = applyPreset(addRow(f, 0), 'january', ON);
+    expect(labelOf(f, 'ko')).toBe('');
+    f = removeRow(f, 0, 1);
+    expect(labelOf(f, 'ko')).toBe('30대');
+  });
+
+  it('a typed label survives every condition change, clear all included; an empty typed label stays empty', () => {
+    let f = typeLabel(applyPreset(emptyForm(), 'thirties', ON), '1월 생일 이벤트 대상 확인');
+    f = applyPreset(addRow(f, 0), 'january', ON);
+    f = applyPreset(addBlock(f), 'forties', ON);
+    f = removeBlock(f, 0);
+    f = clearAll(f);
+    expect(labelOf(f, 'ko')).toBe('1월 생일 이벤트 대상 확인');
+    expect(labelOf(typeLabel(applyPreset(emptyForm(), 'adult', ON), ''), 'ko')).toBe('');
+  });
+
+  it('an empty or over-80 typed label is refused; a row to fix is said before the label', () => {
+    const f = applyPreset(addBlock(applyPreset(emptyForm(), 'thirties', ON)), 'forties', ON);
+    expect(formRequest(f, 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.labelProblem.labelEmpty] });
+    expect(formRequest(typeLabel(f, '가'.repeat(81)), 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.labelProblem.labelLong(80)] });
+    expect(formRequest(typeLabel(f, '30대 또는 40대 이벤트'), 'ko')).toMatchObject({ ok: true, label: '30대 또는 40대 이벤트' });
+    expect(formRequest(addRow(f, 0), 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.invalidRows(1)] });
+  });
+});
+
+describe('adding, removing and which row is active', () => {
+  const two = () => {
+    let f = applyPreset(emptyForm(), 'thirties', ON);
+    f = applyPreset(addRow(f, 0), 'january', ON); // block 0: 30대, 1월생
+    return applyPreset(addBlock(f), 'forties', ON); // block 1: 40대 (active 1,0)
   };
 
+  it('removing the active row activates the next row in its block, else the previous', () => {
+    let f = activate(two(), 0, 0);
+    f = removeRow(f, 0, 0);
+    expect(keys(f)).toEqual([['january'], ['forties']]);
+    expect(f.active).toEqual({ block: 0, row: 0 });
+    f = removeRow(addRow(f, 0), 0, 1); // the new last row, active → previous
+    expect(f.active).toEqual({ block: 0, row: 0 });
+  });
+
+  it('removing the last row of a block removes the block and activates the neighbouring block\'s row', () => {
+    let f = two();
+    f = removeRow(f, 1, 0);
+    expect(f.blocks).toHaveLength(1);
+    expect(f.active).toEqual({ block: 0, row: 0 });
+    f = activate(two(), 0, 1);
+    f = removeRow(removeRow(f, 0, 1), 0, 0); // block 0 goes; the active row was in it
+    expect(keys(f)).toEqual([['forties']]);
+    expect(f.active).toEqual({ block: 0, row: 0 });
+  });
+
+  it('removing a row before the active one keeps the same row active', () => {
+    const f = removeRow(activate(two(), 0, 1), 0, 0);
+    expect(f.blocks[f.active.block]!.rows[f.active.row]!.unit!.key).toBe('january');
+  });
+
+  it('removing a block before the active one keeps the same row active; removing the active block activates its neighbour', () => {
+    let f = removeBlock(two(), 0);
+    expect(f.blocks[f.active.block]!.rows[f.active.row]!.unit!.key).toBe('forties');
+    f = removeBlock(activate(two(), 1, 0), 1);
+    expect(f.active).toEqual({ block: 0, row: 0 });
+  });
+
+  it('removing everything leaves one empty active row; clear all the same', () => {
+    let f = removeRow(applyPreset(emptyForm(), 'adult', ON), 0, 0);
+    expect(f.blocks).toEqual(emptyForm().blocks);
+    expect(f.active).toEqual({ block: 0, row: 0 });
+    f = removeBlock(applyPreset(emptyForm(), 'adult', ON), 0);
+    expect(f.blocks).toEqual(emptyForm().blocks);
+    expect(clearAll(two()).blocks).toEqual(emptyForm().blocks);
+  });
+});
+
+describe('the 16-condition cap', () => {
   it('adding a row, a block or a preset past 16 is refused and the form is unchanged', () => {
-    const f = sixteen();
+    let f = applyPreset(emptyForm(), 'twentiesJanuary', ON); // 2 rows
+    for (let i = 0; i < 14; i++) f = addRow(f, 0, 'yearLast');
     expect(rowCount(f)).toBe(16);
     expect(() => addRow(f, 0)).toThrow(FormError);
     expect(() => addBlock(f)).toThrow(FormError);
-    const g = removeRow(f, 0, 15);
-    const withEmpty = addBlock(g);
-    expect(() => applyPreset(withEmpty, 'twentiesJanuary', ON)).toThrow(FormError);
-    expect(rowCount(withEmpty)).toBe(15);
+    // Replacing one row with a preset of two rows: 16 → 17, refused; at 15 rows → 16, allowed.
+    const g = activate(f, 0, 14);
+    expect(() => applyPreset(g, 'twentiesJanuary', ON)).toThrow(FormError);
+    expect(rowCount(g)).toBe(16);
+    expect(rowCount(applyPreset(activate(removeRow(f, 0, 15), 0, 14), 'twentiesJanuary', ON))).toBe(16);
   });
 });
 
@@ -240,29 +267,43 @@ describe('rows that cannot be asked for', () => {
   it('bad rows are listed by place and the request names how many', () => {
     let f = applyPreset(emptyForm(), 'forties', ON);
     f = addRow(f, 0, 'month');
-    f = addRow(addBlock(f), 1, 'yearLast');
+    f = addBlock(f);
+    f = setRow(f, 1, 0, { ...newRow('yearLast') });
     expect(badRows(f)).toEqual([
       { block: 0, row: 1, problem: 'needEnd' },
       { block: 1, row: 0, problem: 'needDigits' },
     ]);
     const req = formRequest(f, 'ko');
-    expect(req.ok).toBe(false);
-    if (!req.ok) {
-      expect(req.badRows).toBe(2);
-      expect(req.problems[0]).toBe(FORM_TEXT.ko.invalidRows(2));
-    }
+    expect(req).toMatchObject({ ok: false, badRows: 2, problems: [FORM_TEXT.ko.invalidRows(2)] });
     expect(() => toConditions(f)).toThrow(FormError);
   });
+});
 
-  it('the request: conditions in block order, empty blocks skipped, the label checked', () => {
-    let f = applyPreset(emptyForm(), 'forties', ON);
-    f = addBlock(f); // empty, skipped
-    f = applyPreset(addBlock(f), 'january', ON);
-    const req = formRequest(f, 'ko');
-    expect(req).toMatchObject({ ok: true, label: '40대 또는 1월생' });
-    if (req.ok) expect(req.conditions.map((c) => c.group)).toEqual([0, 1]);
-    expect(formRequest(typeLabel(f, '   '), 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.labelProblem.labelEmpty] });
-    expect(formRequest(typeLabel(f, '가'.repeat(81)), 'ko')).toMatchObject({ ok: false, problems: [FORM_TEXT.ko.labelProblem.labelLong(80)] });
-    expect(formRequest(emptyForm(), 'ko')).toMatchObject({ ok: false });
+describe('formPreview: the conditions show before the title is typed', () => {
+  it('two presets, no title: both conditions are shown and the missing title is the only problem', () => {
+    let f = startForm('thirties', ON);
+    f = addRow(f, 0);
+    f = applyPreset(f, 'january', ON);
+    const p = formPreview(f, 'ko');
+    expect(p.conditions).toHaveLength(2);
+    expect(p.label).toBe('');
+    expect(p.problems).toEqual(['요청 제목을 적으세요.']);
+  });
+
+  it('a typed title: conditions and title, no problem', () => {
+    let f = startForm('thirties', ON);
+    f = addRow(f, 0);
+    f = applyPreset(f, 'january', ON);
+    f = typeLabel(f, '이벤트 대상 확인');
+    expect(formPreview(f, 'ko')).toMatchObject({ label: '이벤트 대상 확인', problems: [] });
+    expect(formPreview(f, 'ko').conditions).toHaveLength(2);
+  });
+
+  it('an incomplete row: no conditions shown, the row problem is listed', () => {
+    let f = startForm('thirties', ON);
+    f = addRow(f, 0);
+    const p = formPreview(f, 'ko');
+    expect(p.conditions).toBeNull();
+    expect(p.problems.join(' ')).toContain('조건 1개를 고치거나 빼야');
   });
 });
