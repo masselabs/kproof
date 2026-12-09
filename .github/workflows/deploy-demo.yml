@@ -5,7 +5,10 @@
 # fronts kproof-server (Cloud Run domain mappings are not offered in
 # asia-northeast3): stg-demo.koreanproof.com is a host rule on
 # kproof-stg-urlmap -> kproof-demo-stg-be -> serverless NEG
-# kproof-demo-stg-neg -> service kproof-demo-staging.
+# kproof-demo-stg-neg -> service kproof-demo-staging; demo.koreanproof.com the
+# same on kproof-prod-urlmap -> kproof-demo-prod-be -> kproof-demo-prod-neg ->
+# kproof-demo-production, created by kproof-server scripts/production-infra.sh
+# (up/down with the production server).
 #
 # Identity: WIF provider github-kproof (admits only masselabs/kproof) ->
 # kproof-deployer; the service runs as kproof-demo-<environment>, which holds
@@ -29,6 +32,7 @@ on:
         type: choice
         options:
           - staging
+          - production
 
 permissions:
   contents: read
@@ -70,7 +74,8 @@ jobs:
         run: |
           case "$DEPLOY_ENV" in
             staging) API_URL=https://stg-api.koreanproof.com; PAGE_URL=https://stg-demo.koreanproof.com ;;
-            *) echo "Unknown environment '$DEPLOY_ENV'. Known: staging." >&2; exit 1 ;;
+            production) API_URL=https://api.koreanproof.com; PAGE_URL=https://demo.koreanproof.com ;;
+            *) echo "Unknown environment '$DEPLOY_ENV'. Known: staging, production." >&2; exit 1 ;;
           esac
           {
             echo "SERVICE=kproof-demo-${DEPLOY_ENV}"

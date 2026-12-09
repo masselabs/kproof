@@ -4,7 +4,7 @@ import { CIRCUITS, InputError, NETWORKS, RelayError, type CircuitId } from '@kpr
 import { STATUS_TEXT, contractVerdict, renderResult, seconds, statusText, verdictOf } from '../view';
 import { createVerifier, type Step, type Verification } from '../verification';
 import { verifierContract } from '../contract';
-import { CHECK_LABEL, checkLabel, describeError } from '../messages';
+import { APP_ERROR, CHECK_LABEL, checkLabel, describeError } from '../messages';
 import { CHOICES, lookupChoice } from '../choices';
 
 const RID = '30924642-c99c-4349-b0bb-09e5641fe281';
@@ -250,7 +250,7 @@ describe('words', () => {
 
   it.each([
     [new InputError('scope', 'empty', 'x'), '서비스 범위(scope)를 입력하세요.'],
-    [new InputError('regions', 'empty', 'x'), '지역을 입력하세요.'],
+    [new InputError('regions', 'empty', 'x'), '확인할 곳을 검색해 추가하세요.'],
     [new InputError('scope', 'too_long', 'x'), '서비스 범위(scope)는 256자 이하여야 합니다.'],
     [new InputError('scope', 'control_characters', 'x'), '서비스 범위(scope)에 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.'],
     [new InputError('birthRange', 'out_of_range', 'x'), '출생일 범위의 시작일이 끝일보다 늦습니다.'],
@@ -272,5 +272,51 @@ describe('words', () => {
   it('has a choice for each SDK circuit and refuses others by name', () => {
     expect(Object.keys(CHOICES)).toEqual(['mdl_kr_ownership', 'mdl_kr_age', 'mdl_kr_region']);
     for (const id of ['coinbase_attestation', 'toString', '__proto__']) expect(() => lookupChoice(id)).toThrow(/Unknown circuit/);
+  });
+});
+
+/**
+ * An app answer of E2002 is "the condition is not met", distinct from a
+ * decline and from a failed app.
+ *
+ * EDGE-CASE MATRIX → coverage
+ *   integrity → E2002 on 'error' reads 조건 불충족, title and reason row
+ *   contract  → 'cancelled' still reads as the person's decline, even carrying E2002
+ *   boundary  → error with no code / another code / an inherited key name → the generic failure
+ *   hostile   → the app's error text is placed as text (renderResult uses textContent), and an E2002 row does not echo it
+ */
+describe('a request whose condition the ID does not meet', () => {
+  const unmet: RequestStatus = { requestId: RID, status: 'error', errorCode: 'E2002', error: 'The ID does not meet the condition the service asked for, so no proof was made.' };
+
+  it('reads 조건 불충족, not the generic failure or a decline', () => {
+    expect(statusText(unmet)).toBe(APP_ERROR.E2002.status);
+    expect(statusText(unmet)).toMatch(/^조건 불충족: /);
+    expect(statusText(unmet)).not.toBe(STATUS_TEXT.error);
+    expect(statusText(unmet)).not.toBe(STATUS_TEXT.cancelled);
+  });
+
+  it('shows it in the result block with the code and its label', () => {
+    const box = renderResult(document, unmet);
+    expect(box.querySelector('.result-title')!.textContent).toBe(APP_ERROR.E2002.status);
+    expect(box.textContent).toContain('E2002 · 조건 불충족');
+  });
+
+  it.each([
+    ['no code', { requestId: RID, status: 'error' as const }],
+    ['another code', { requestId: RID, status: 'error' as const, errorCode: 'E2004', error: 'NoirError' }],
+    ['an inherited key', { requestId: RID, status: 'error' as const, errorCode: 'toString' }],
+    ['__proto__', { requestId: RID, status: 'error' as const, errorCode: '__proto__' }],
+  ])('%s stays the generic failure', (_n, s) => {
+    expect(statusText(s)).toBe(STATUS_TEXT.error);
+  });
+
+  it('a decline stays a decline', () => {
+    expect(statusText({ requestId: RID, status: 'cancelled', errorCode: 'E2002' } as RequestStatus)).toBe(STATUS_TEXT.cancelled);
+  });
+
+  it('another code keeps the app text, placed as text', () => {
+    const box = renderResult(document, { requestId: RID, status: 'error', errorCode: 'E2004', error: '<img src=x onerror=alert(1)>' });
+    expect(box.querySelector('img')).toBeNull();
+    expect(box.textContent).toContain('E2004 <img src=x onerror=alert(1)>');
   });
 });

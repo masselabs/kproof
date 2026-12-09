@@ -20,7 +20,7 @@ const FIELD: Record<InputField, FieldWords> = {
 };
 
 const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string> = {
-  empty: (f) => `${f.object} 입력하세요.`,
+  empty: (f, field) => (field === 'regions' ? '확인할 곳을 검색해 추가하세요.' : `${f.object} 입력하세요.`),
   too_long: (f, field) => (field === 'regions' ? '지역·동·단지 이름은 각각 64바이트(한글 21자), 아파트 동은 32바이트 이하여야 합니다.' : `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`),
   control_characters: (f) => `${f.at} 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.`,
   not_an_integer: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
@@ -65,4 +65,25 @@ export function checkLabel(name: Check['name']): string {
   const label = CHECK_LABEL[name];
   if (label === undefined) throw new Error(`No label for check '${String(name)}'`);
   return label;
+}
+
+/**
+ * App answers that mean something other than "the app could not make a proof".
+ * The app sends E2002 when the ID it proved with does not meet the request's
+ * condition (birth range or area): the person approved, the circuit refused,
+ * and nothing about the ID is in the answer. Any other code is the generic
+ * failure; the code itself is shown beside it.
+ */
+interface AppErrorWords {
+  label: string;
+  status: string;
+}
+
+export const APP_ERROR = {
+  E2002: { label: '조건 불충족', status: '조건 불충족: 서비스가 요청한 조건에 맞지 않아 증명이 만들어지지 않았습니다.' },
+} as const satisfies Readonly<Record<string, AppErrorWords>>;
+
+/** The row for an app error code, or undefined for a code with its own words nowhere (shown as the generic failure). */
+export function appError(code: string | undefined): AppErrorWords | undefined {
+  return code !== undefined && Object.hasOwn(APP_ERROR, code) ? (APP_ERROR as Readonly<Record<string, AppErrorWords>>)[code] : undefined;
 }

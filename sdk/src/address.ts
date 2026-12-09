@@ -9,7 +9,7 @@
  * an eup/myeon area. The search result gives each piece separately; this puts
  * them where the ID's address has them.
  */
-import { InputError, checkRegions, type RegionArea } from './requests.js';
+import { InputError, checkRegions, regionLabel, type RegionArea } from './requests.js';
 
 /** One search result, as the address search returns it (field names are the service's own). */
 export interface FoundAddress {
@@ -79,4 +79,148 @@ export function complexFromAddress(found: FoundAddress): FoundComplex {
     .map((s) => s.trim())
     .filter((s) => s.length > 0 && !/[\s(),/]/.test(s));
   return { region: region!, buildings: [...new Set(buildings)] };
+}
+
+// ---------------------------------------------------------------------------
+// Picking places from an address search: depths, grouping, paging, and the
+// search call itself (fetch injected). Shared by the demo and the app.
+// ---------------------------------------------------------------------------
+
+/** How far a picked address is checked: si/do, si/gun/gu, eup/myeon/dong, the complex, or a building in it. */
+export const DEPTHS = ['sido', 'sigungu', 'eupmyeondong', 'complex', 'building'] as const;
+export type Depth = (typeof DEPTHS)[number];
+
+export function lookupDepth(raw: string): Depth {
+  if (!(DEPTHS as readonly string[]).includes(raw)) throw new Error(`Unknown depth '${raw}'. Known: ${DEPTHS.join(', ')}.`);
+  return raw as Depth;
+}
+
+/** One search result as the server returns it. */
+export interface SearchItem extends FoundAddress {
+  roadAddress: string;
+  isApartment: boolean;
+}
+
+/**
+ * The region-request area a picked address makes at a depth. An eup/myeon is
+ * one of the area's words; a dong is the legal dong beside it. A building
+ * must be one the search listed for that complex.
+ */
+export function regionAtDepth(item: FoundAddress, depth: Depth, building?: string): RegionArea {
+  const sido = item.sido.trim();
+  const sigungu = item.sigungu.trim().split(/\s+/).join(' ');
+  const emd = item.eupmyeondong.trim();
+  switch (depth) {
+    case 'sido':
+      return { area: sido };
+    case 'sigungu':
+      return { area: `${sido} ${sigungu}` };
+    case 'eupmyeondong':
+      return /[읍면]$/.test(emd) ? { area: `${sido} ${sigungu} ${emd}` } : { area: `${sido} ${sigungu}`, dong: emd };
+    case 'complex':
+      return complexFromAddress(item).region;
+    case 'building': {
+      const found = complexFromAddress(item);
+      if (building === undefined || !found.buildings.includes(building)) {
+        throw new InputError('regions', 'malformed', `'${building ?? ''}' is not a building of this complex`);
+      }
+      return { ...found.region, building };
+    }
+  }
+}
+
+export type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+/** Why the server would not search: the word itself (the person can change it), or anything else. */
+export type SearchRefusal = 'too_broad' | 'too_many' | 'keyword' | 'rate_limited' | 'failed';
+
+export class SearchError extends Error {
+  constructor(readonly refusal: SearchRefusal, status: number) {
+    super(`address search answered HTTP ${status} (${refusal})`);
+    this.name = 'SearchError';
+  }
+}
+
+const WORD_REFUSALS = ['too_broad', 'too_many', 'keyword'] as const;
+
+/** Searches the server; a refusal is a SearchError naming why. */
+export async function searchAddresses(apiUrl: string, q: string, fetchFn: FetchLike, page = 1): Promise<{ total: number; items: SearchItem[] }> {
+  const res = await fetchFn(`${apiUrl}/api/address/search?q=${encodeURIComponent(q)}&page=${page}`);
+  if (!res.ok) {
+    if (res.status === 429) throw new SearchError('rate_limited', 429);
+    if (res.status === 400) {
+      const body = (await res.json().catch(() => ({}))) as { reason?: unknown };
+      const reason = (WORD_REFUSALS as readonly unknown[]).includes(body.reason) ? (body.reason as SearchRefusal) : 'keyword';
+      throw new SearchError(reason, 400);
+    }
+    throw new SearchError('failed', res.status);
+  }
+  const body = (await res.json()) as { items?: unknown; total?: unknown };
+  if (!Array.isArray(body.items) || typeof body.total !== 'number') throw new Error('address search answered without items');
+  return { total: body.total, items: body.items as SearchItem[] };
+}
+
+/** Search results grouped by what they become at a depth: one row per distinct place. */
+export interface PlaceOption {
+  /** The place as a person reads it at this depth, "경기도 성남시 정자동". */
+  label: string;
+  /** A search result that makes it (any one: they all make the same area). */
+  item: SearchItem;
+  /** The request area it makes at this depth (at the building depth, without the building yet). */
+  region: RegionArea;
+  /** At the building depth, the buildings of that complex; otherwise empty. */
+  buildings: string[];
+}
+
+/**
+ * Collapses search results to the places they name at a depth: every
+ * building in one legal dong is the same "경기도 성남시 정자동", and only
+ * distinct places are offered (a same-named dong in another si/gun/gu stays
+ * apart, its label says where). Results that cannot be a place at this depth,
+ * such as a non-apartment at the complex depth, are left out.
+ */
+export function placeOptions(items: readonly SearchItem[], depth: Depth): PlaceOption[] {
+  const out = new Map<string, PlaceOption>();
+  const add = (region: RegionArea, item: SearchItem, buildings: string[]) => {
+    const label = regionLabel(region);
+    const seen = out.get(label);
+    if (seen) {
+      for (const b of buildings) if (!seen.buildings.includes(b)) seen.buildings.push(b);
+    } else {
+      out.set(label, { label, item, region, buildings: [...buildings] });
+    }
+  };
+  for (const item of items) {
+    try {
+      if (depth === 'building') {
+        const found = complexFromAddress(item);
+        add(found.region, item, found.buildings);
+      } else {
+        const region = regionAtDepth(item, depth);
+        // A city with administrative gu ("성남시 분당구") is also offered whole ("성남시").
+        const words = region.area.split(' ');
+        if (depth === 'sigungu' && words.length === 3) add({ area: words.slice(0, 2).join(' ') }, item, []);
+        add(region, item, []);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return [...out.values()];
+}
+
+/** Results per page and the last page the server serves (kproof-server address PAGE_MAX). */
+export const PER_PAGE = 10;
+export const MAX_PAGE = 50;
+
+/** How many pages a search has, as far as the server will page. */
+export function pageCount(total: number): number {
+  return Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / PER_PAGE)));
+}
+
+/** The page numbers to show: at most `width` of them, the current one inside the run. */
+export function pageNumbers(current: number, pages: number, width = 10): number[] {
+  const start = Math.max(1, Math.min(current - Math.floor(width / 2), pages - width + 1));
+  const end = Math.min(pages, start + width - 1);
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }

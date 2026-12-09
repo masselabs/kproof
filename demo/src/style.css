@@ -172,7 +172,12 @@ h2 { font-size: 22px; margin: 0 0 var(--kp-space-3); }
 .range-row { display: flex; align-items: center; gap: 8px; }
 .range-row input { flex: 1; min-width: 0; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.preset { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line, #d0d4dc); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+:where(.wrap) button.preset { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--kp-color-blue); background: transparent; color: var(--kp-color-blue); font-size: 13px; }
+:where(.wrap) button.preset:hover { background: var(--kp-color-blue-soft); }
+:where(.wrap) button.preset.on { background: var(--kp-color-blue); color: var(--kp-color-white); }
+.range-row .date-end { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.range-row .date-end small { color: var(--kp-color-muted); }
+.birth-summary { margin: 8px 0 4px; font-weight: 700; color: var(--kp-color-ink); }
 
 .region-search .depths { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 10px; }
 .region-search .search-row { display: flex; gap: 8px; }
@@ -181,3 +186,25 @@ h2 { font-size: 22px; margin: 0 0 var(--kp-space-3); }
 .region-search .search-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .region-search .search-results li span { flex: 1 1 220px; }
 .region-search .search-error { color: var(--kp-color-red); font-weight: 600; margin: 6px 0 0; }
+.region-search .picked-title { display: block; margin-top: 14px; font-weight: 600; }
+.region-search .picked { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 6px; }
+.region-search .picked li { display: flex; align-items: center; gap: 8px; }
+.region-search .picked li span { flex: 1; }
+.region-search .picked li.empty, .region-search .picked li.invalid span { color: var(--kp-color-red); }
+.region-search .picked li.empty { color: inherit; opacity: 0.6; }
+
+/* An element the script hides stays hidden whatever display a rule gives it. */
+:where(.wrap) [hidden] { display: none !important; }
+/* Choice rows: each radio beside its label, not above it. */
+.depths label, #birth-mode label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.depths input[type="radio"], #birth-mode input[type="radio"] { width: auto; margin: 0; }
+/* Only the chosen preset is bold. */
+:where(.wrap) button.preset { font-weight: 500; }
+:where(.wrap) button.preset.on { font-weight: 700; }
+
+.field-help { margin: 4px 0 10px; color: var(--kp-color-ink); font-size: 14px; line-height: 1.5; }
+
+.pager { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+:where(.wrap) .pager button { padding: 6px 12px; min-width: 40px; font-weight: 500; background: transparent; color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
+:where(.wrap) .pager button[aria-current="page"] { background: var(--kp-color-blue); color: var(--kp-color-white); border-color: var(--kp-color-blue); font-weight: 700; }
+:where(.wrap) .pager button:disabled { opacity: .4; cursor: default; }

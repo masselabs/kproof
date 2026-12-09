@@ -5,7 +5,7 @@
  * become markup.
  */
 import type { RequestStatus } from '@kproof/sdk';
-import { checkLabel } from './messages';
+import { appError, checkLabel } from './messages';
 import type { Verification } from './verification';
 
 export const STATUS_TEXT: Readonly<Record<RequestStatus['status'], string>> = {
@@ -20,6 +20,8 @@ export const STATUS_TEXT: Readonly<Record<RequestStatus['status'], string>> = {
 export function statusText(s: RequestStatus): string {
   const text = STATUS_TEXT[s.status];
   if (text === undefined) throw new Error(`Unknown status '${String(s.status)}'`);
+  // An unmet condition is its own outcome, not a failed app or a decline.
+  if (s.status === 'error') return appError(s.errorCode)?.status ?? text;
   return text;
 }
 
@@ -148,7 +150,8 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
       }
     }
   } else if (s.error || s.errorCode) {
-    box.append(rows(doc, [['사유', [s.errorCode, s.error].filter(Boolean).join(' ')]]));
+    const known = s.status === 'error' ? appError(s.errorCode) : undefined;
+    box.append(rows(doc, [['사유', known ? `${s.errorCode} · ${known.label}` : [s.errorCode, s.error].filter(Boolean).join(' ')]]));
   }
   return box;
 }

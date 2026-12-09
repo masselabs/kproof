@@ -29,31 +29,35 @@
         </fieldset>
 
         <div class="field" id="field-birthRange" hidden>
-          <span>출생일 범위 (YYYYMMDD, 한쪽은 비워도 됩니다)</span>
-          <div class="range-row">
-            <input name="birthFrom" inputmode="numeric" autocomplete="off" placeholder="시작일" aria-label="출생일 시작" />
-            <span>~</span>
-            <input name="birthTo" inputmode="numeric" autocomplete="off" placeholder="끝일" aria-label="출생일 끝" />
-          </div>
+          <span>생년월일 범위</span>
           <div class="presets" id="birth-presets"></div>
+          <div class="range-row">
+            <label class="date-end"><small>생년월일 (이날부터)</small><input type="date" name="birthFrom" min="1900-01-01" aria-label="생년월일 범위 시작" /></label>
+            <span>~</span>
+            <label class="date-end"><small>생년월일 (이날까지)</small><input type="date" name="birthTo" min="1900-01-01" aria-label="생년월일 범위 끝" /></label>
+          </div>
+          <p class="birth-summary" id="birth-summary"></p>
           <small id="birth-range-note"></small>
         </div>
 
-        <label class="field" id="field-regions" hidden>
-          <span>지역 (한 줄에 한 곳, 최대 16곳)</span>
-          <textarea name="regions" rows="4" autocomplete="off" spellcheck="false">경기도</textarea>
-          <small>한 줄에 <code>지역 / 법정동 / 아파트 단지 / 아파트 동</code>, 뒤쪽은 생략할 수 있습니다. 예: 경기도 · 경기도 성남시 / 정자동 · 경기도 성남시 분당구 / 정자동 / 가상마을 아파트 / 101동 · 읍·면 단지는 동을 비웁니다: 경기도 가상군 가상읍 / / 가상아파트. 호수는 확인하지 않습니다. 모든 줄이 같은 항목을 적어야 합니다.</small>
-        </label>
-
-        <div class="field region-search" id="region-search" hidden>
-          <span>주소로 찾아 추가</span>
+        <div class="field region-search" id="field-regions" hidden>
+          <span>거주 지역</span>
+          <p class="field-help">어디까지 확인할지 고르고, 주소나 아파트 이름을 검색해 <b>확인할 곳</b>에 추가하세요. 한 곳만 추가하면 그곳에 사는지 확인합니다. <b>여러 곳을 추가하면 그중 한 곳에 사는지만</b> 확인하고, 어느 곳인지는 서비스가 알 수 없습니다. 예: 분당구와 수정구를 추가하면 "둘 중 한 곳에 산다"만 증명됩니다.</p>
           <div class="depths" id="region-depths" role="radiogroup" aria-label="확인 범위"></div>
-          <div class="search-row">
-            <input id="region-q" type="search" placeholder="아파트 이름이나 도로명주소" autocomplete="off" maxlength="60" />
+          <div class="search-row" id="region-sido" hidden>
+            <select id="region-sido-select" aria-label="시·도"></select>
+            <button type="button" id="region-sido-add">추가</button>
+          </div>
+          <div class="search-row" id="region-search-row">
+            <input id="region-q" type="search" placeholder="예: 정자동, 판교역로 235, 래미안" autocomplete="off" maxlength="60" />
             <button type="button" id="region-search-go">검색</button>
           </div>
           <p class="search-error" id="region-search-error" hidden></p>
           <ul class="search-results" id="region-results"></ul>
+          <nav class="pager" id="region-pager" aria-label="검색 결과 페이지" hidden></nav>
+          <span class="picked-title">확인할 곳</span>
+          <ul class="picked" id="region-picked"></ul>
+          <small>최대 16곳까지 추가할 수 있습니다. 호수는 확인하지 않습니다. 확인 범위를 바꾸면 추가한 곳이 비워집니다.</small>
         </div>
 
         <label class="field">

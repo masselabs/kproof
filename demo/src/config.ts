@@ -23,6 +23,7 @@ export interface DemoConfig {
 export const ENVIRONMENTS = {
   local: { badge: '로컬', verify: 'staging' },
   staging: { badge: '스테이징', verify: 'staging' },
+  production: { badge: '운영', verify: 'production' },
 } as const;
 export type DemoEnv = keyof typeof ENVIRONMENTS;
 

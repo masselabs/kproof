@@ -6,8 +6,11 @@ export {
   birthRangeForAge, birthRangeForYear, birthRangeForYearAge, koreanDate,
 } from './requests.js';
 export type { BirthRange, InputField, InputProblem, RegionArea, RequestValues, SiDo } from './requests.js';
-export { complexFromAddress } from './address.js';
-export type { FoundAddress, FoundComplex } from './address.js';
+export {
+  complexFromAddress, regionAtDepth, placeOptions, lookupDepth, pageCount, pageNumbers, searchAddresses, SearchError,
+  DEPTHS, PER_PAGE, MAX_PAGE,
+} from './address.js';
+export type { FoundAddress, FoundComplex, Depth, SearchItem, PlaceOption, SearchRefusal, FetchLike as AddressFetch } from './address.js';
 export { RelayClient, RelayError, TERMINAL, isTerminal } from './relay.js';
 export type { CreatedRequest, RelayClientOptions, RelayErrorKind, RequestStatus, Status, Terminal } from './relay.js';
 export { checkAnswer, verifyAnswer, verifyOnChain, encodeVerifyCall, scopeHash, regionEntryHash, regionSetHash, regionSetBytes, koreanYear, readBytes } from './verify.js';
