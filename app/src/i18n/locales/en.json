@@ -81,6 +81,21 @@
     "tryInApp": "Try it in the app",
     "starting": "Creating request…",
     "ageOption": "{{age}}+",
+    "agePresets": {"adult": "19 or older", "minor": "Under 19", "twenties": "In their 20s", "thirties": "In their 30s", "forties": "In their 40s", "upTo20s": "29 or younger", "upTo30s": "39 or younger", "senior": "65 or older"},
+    "admits": {"before": "Born on or before {{date}}", "after": "Born on or after {{date}}", "between": "Born between {{from}} and {{to}}"},
+    "depths": {"sido": "Province/city", "sigungu": "City/county/district", "eupmyeondong": "Town/neighbourhood", "complex": "Apartment complex", "building": "Building in a complex"},
+    "regionHelp": "Choose how far to check, then search for an address or apartment complex and add it to the places to check. With several places, the proof says only that you live in one of them, not which.",
+    "searchPlaceholder": "A neighbourhood, road or apartment complex name",
+    "search": "Search",
+    "searchEmpty": "No results.",
+    "searchNone": "Nothing in these results can be added at this level.",
+    "add": "Add",
+    "remove": "Remove",
+    "places": "Places to check",
+    "placesEmpty": "None yet. Add one from the search results.",
+    "placesLimit": "Up to {{max}} places. Changing the level clears them.",
+    "prev": "Previous",
+    "next": "Next",
     "inAppNote": "\"Try it in the app\" creates a real request, just like the demo site, proves it in this app, and then shows the proof being verified on chain."
   },
   "request": {
@@ -96,7 +111,8 @@
     },
     "ageBasis": "Age is your age today, from your date of birth.",
     "useCard": "Prove with your {{card}}",
-    "change": "Change",
+    "chooseCard": "ID to prove with",
+    "addOther": "Add another ID",
     "sends": "What they receive",
     "sendsFact": {
       "mdl_kr_ownership": "One fact: you hold a valid mobile ID",
@@ -112,8 +128,9 @@
     "approvePasscode": "Confirm with passcode and prove",
     "decline": "Decline",
     "noCardTitle": "No ID for this proof",
-    "noCardBody": "Add an ID first. Otherwise this request is answered with a decline.",
-    "cannotTitle": "This ID can't prove it",
+    "noCardBody": "Add an ID and you come back to this request to prove it.",
+    "reimportTitle": "This ID has to be added again",
+    "reimport": "Add this ID again",
     "goAdd": "Add an ID"
   },
   "cannot": {
@@ -218,6 +235,7 @@
       "expired": "Timed out"
     },
     "what": {
+      "older": "A record from an earlier version",
       "mdl_kr_ownership": "Identity",
       "mdl_kr_age": "{{range}}",
       "mdl_kr_region": "Lives in {{region}}"
@@ -324,7 +342,7 @@
     "E1007": {"title": "Already answered", "body": "This request has already been answered. To try again, ask the service for a new request."},
     "E1008": {"title": "Not a KProof proof request QR code", "body": "Point the camera at the proof request QR code shown by the service."},
     "E2001": {"title": "No ID", "body": "Add the ID needed for this proof first."},
-    "E2002": {"title": "Can't prove this", "body": "The details on this ID can't prove what was asked."},
+    "E2002": {"title": "The condition isn't met", "body": "The birth date or address on this ID does not meet the condition the service asked for, so no proof was made. The service has been told the condition was not met."},
     "E2003": {"title": "Couldn't prepare the proof circuit", "body": "The app's circuit files couldn't be prepared, or they don't match the expected files. Restart the app and try again. If it keeps happening, reinstall the app."},
     "E2004": {"title": "Couldn't create the proof", "body": "Computing the proof on this phone failed."},
     "E2005": {"title": "Bring your ID in again", "body": "The saved ID details can't be used for a proof. Delete the ID and bring it in again."},
@@ -332,6 +350,11 @@
     "E3002": {"title": "The server didn't accept the answer", "body": "The relay server refused this answer."},
     "E3003": {"title": "Server problem", "body": "The relay server returned an error. Your answer may not have reached the service."},
     "E3004": {"title": "Couldn't open the page", "body": "The browser could not open this page. Try again in a moment."},
+    "E3005": {"title": "The search is too broad", "body": "A province or city name alone cannot be searched. Add a neighbourhood or road name in it."},
+    "E3006": {"title": "Too many results", "body": "Add a neighbourhood or road name to narrow the search."},
+    "E3007": {"title": "Nothing can be found with this search", "body": "Search again with a neighbourhood, road or apartment complex name."},
+    "E3008": {"title": "Too many searches for now", "body": "Try again in a minute."},
+    "E3009": {"title": "The address search did not work", "body": "Try again in a moment."},
     "E4001": {"title": "Identity not confirmed", "body": "The biometric or passcode check was canceled or failed."},
     "E4002": {"title": "Device lock required", "body": "KProof protects your ID with biometrics or your device passcode. Turn on Face ID, fingerprint or a passcode in your phone's settings, then open the app again."},
     "E4003": {"title": "Can't read your saved ID", "body": "Your biometrics changed or the saved data is damaged. Bring in your ID again."},

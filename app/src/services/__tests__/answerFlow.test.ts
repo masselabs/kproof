@@ -1,7 +1,7 @@
 import {AppError} from '../../errors';
 import {PACKAGED_CIRCUIT_FILES} from '../../config/circuits';
 import type {ProofRequest} from '../../domain/request';
-import {approveAndProve, decline, type AnswerFlowDeps} from '../answerFlow';
+import {approveAndProve, decline, UNMET_CONDITION_TEXT, type AnswerFlowDeps} from '../answerFlow';
 import {readHistory} from '../history';
 import {createAnsweredStore} from '../answeredStore';
 import {resetClaimsForTests} from '../relayAnswer';
@@ -174,11 +174,53 @@ describe('approveAndProve', () => {
     expect(posts).toHaveLength(0);
   });
 
-  test('a card that cannot satisfy the request sends nothing (E2002)', async () => {
-    const {deps, posts} = setup();
-    const r = await approveAndProve(deps, {...request, inputs: {circuitId: 'mdl_kr_age', scope: 'd', birthTo: '19861027'}}, 'comrc_v1_5', () => undefined);
-    expect(r).toMatchObject({answered: false, code: 'E2002'});
-    expect(posts).toHaveLength(0);
+  // The request's condition is the circuit's to decide: the card is proved
+  // with, and the service is told when the condition is not met.
+  describe('a card that does not meet the request\'s condition', () => {
+    // Born 19900101: a range ending 1986 excludes it; the card's address is 경기도 성남시.
+    const tooYoung = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '19861027'}};
+    const elsewhere = {...request, circuitId: 'mdl_kr_region' as const, inputs: {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '서울특별시'}]}};
+    const failingProver = (deps: AnswerFlowDeps) => {
+      deps.prover.generate = () => {
+        throw new Error('Cannot satisfy constraint');
+      };
+    };
+
+    test.each([['age', tooYoung], ['region', elsewhere]])('%s: proves, and the failure answers error E2002 with fixed text', async (_name, req) => {
+      const {deps, posts, kv, order} = setup();
+      failingProver(deps);
+      const r = await approveAndProve(deps, req, 'comrc_v1_5', () => undefined);
+      expect(r).toMatchObject({ok: false, answered: true, code: 'E2002'});
+      expect(order).toContain('auth');
+      expect(posts.map((p) => p.status)).toEqual(['generating', 'error']);
+      expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2002', error: UNMET_CONDITION_TEXT});
+      // Neither the birth date nor the address reaches the relay.
+      const sent = JSON.stringify(posts);
+      for (const secret of ['19900101', '경기도', '성남시', '홍길동']) expect(sent).not.toContain(secret);
+      expect((await readHistory(kv))[0]).toMatchObject({result: 'failed', errorCode: 'E2002'});
+    });
+
+    test('a prover failure on a card that does meet the condition stays E2004', async () => {
+      const {deps, posts} = setup();
+      failingProver(deps);
+      const meets = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '20071208'}};
+      const r = await approveAndProve(deps, meets, 'comrc_v1_5', () => undefined);
+      expect(r).toMatchObject({answered: true, code: 'E2004'});
+      expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2004'});
+    });
+
+    test('the circuit has the last word: a proof that does verify is sent as completed', async () => {
+      const {deps, posts} = setup();
+      const r = await approveAndProve(deps, tooYoung, 'comrc_v1_5', () => undefined);
+      expect(r).toMatchObject({ok: true});
+      expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
+    });
+
+    test('decline still answers cancelled', async () => {
+      const {deps, posts} = setup();
+      await decline(deps, tooYoung, 'The person declined the request', 'comrc_v1_5');
+      expect(posts.map((p) => p.status)).toEqual(['cancelled']);
+    });
   });
 
   test('with a valid verification, a card whose own ci-slot material is missing, unknown or no longer selected proves with the verification\'s material', async () => {

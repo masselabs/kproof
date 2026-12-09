@@ -177,6 +177,24 @@ function checkInputs(circuitId: CircuitId, raw: unknown, topLevelScope: unknown)
   }
 }
 
+/**
+ * Inputs read back from storage (a history record), checked against today's
+ * rules: the inputs, or null when they were written by an earlier version in
+ * a shape this version does not take (a region request with `targetRegion`
+ * before 2026-12-08, an age request with `ageThreshold` before the birth
+ * range). Never throws: a stored record is history, not a request to act on.
+ */
+export function currentInputs(raw: unknown): RequestInputs | null {
+  if (!isPlainObject(raw)) return null;
+  const {circuitId, ...rest} = raw;
+  if (circuitId !== 'mdl_kr_ownership' && circuitId !== 'mdl_kr_age' && circuitId !== 'mdl_kr_region') return null;
+  try {
+    return checkInputs(circuitId, rest, undefined);
+  } catch {
+    return null;
+  }
+}
+
 /** Parse a `kproof://proof-request?data=...` URL. Throws AppError with the code to show. */
 export function parseProofRequestUrl(url: string, env: EnvRow): ProofRequest {
   const prefix = `${APP_SCHEME}://${REQUEST_ROUTE}?`;

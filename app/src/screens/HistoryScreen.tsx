@@ -4,14 +4,14 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useFocusEffect} from '@react-navigation/native';
 import {useTranslation} from 'react-i18next';
 import {kv} from '../app/deps';
-import {readHistory, type HistoryRecord} from '../services/history';
+import {readHistory, type HistoryEntry} from '../services/history';
 import {Txt} from '../ui/components';
 import {cardColor, cardPlain, serviceName, shortStamp, shortWhat} from '../ui/describe';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
 
 export function HistoryScreen() {
   const {t} = useTranslation();
-  const [rows, setRows] = useState<HistoryRecord[]>([]);
+  const [rows, setRows] = useState<HistoryEntry[]>([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -47,7 +47,7 @@ export function HistoryScreen() {
               <View style={[styles.bar, {backgroundColor: item.card ? cardColor(item.card) : colors.faint}]} />
               <View style={styles.flex}>
                 <Txt weight="bold" size={15}>
-                  {shortWhat(item.inputs)}
+                  {item.inputs === null ? t('history.what.older') : shortWhat(item.inputs)}
                 </Txt>
                 <Txt size={13} color={colors.muted} numberOfLines={1}>
                   {`${serviceName(item.dappName)}${item.card ? ` · ${cardPlain(item.card)}` : ''}`}

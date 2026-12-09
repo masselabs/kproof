@@ -1,7 +1,10 @@
 /**
- * Can this card prove what the request asks? Checked BEFORE proving, with the
- * same arithmetic the circuits use, so a request the card cannot satisfy is
- * explained to the person instead of failing inside the prover.
+ * Can this card prove what the request asks? The same arithmetic the circuits
+ * use. A request's condition (birth range, area) is NOT checked before
+ * proving: the person approves, the circuit decides, and the service is told
+ * either way. These predicates name the cause after a proof fails
+ * (services/answerFlow.ts: an unmet condition answers E2002), and they decide
+ * the flows that do have to come first: a card that must be imported again.
  */
 import type {RequestInputs} from './request';
 import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from './regions';
@@ -17,6 +20,14 @@ import {importedHere, type StoredCard} from '../services/importCard';
  */
 export type Infeasible = 'noNullifierSource' | 'importAgain' | 'birthOutside' | 'noAddress' | 'noDong' | 'noComplex' | 'noBuilding' | 'regionDiffers';
 export type Feasibility = {ok: true} | {ok: false; why: Infeasible; reason: string};
+
+/** The reasons that are the request's condition not being met, rather than a step the person still has to take. */
+const UNMET_CONDITIONS: ReadonlySet<Infeasible> = new Set<Infeasible>(['birthOutside', 'noAddress', 'noDong', 'noComplex', 'noBuilding', 'regionDiffers']);
+
+/** True when the card cannot answer only because it does not meet the request's condition. */
+export function isUnmetCondition(f: Feasibility): boolean {
+  return !f.ok && UNMET_CONDITIONS.has(f.why);
+}
 
 
 /**

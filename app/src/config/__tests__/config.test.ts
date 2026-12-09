@@ -29,7 +29,7 @@ describe('environment table', () => {
     expect(identityRow(row).serverOrigin).toBe('https://api.koreanproof.com');
     expect(row.idImport.android).toEqual({idAppScheme: 'mobileid', idAppPackage: 'kr.go.mobileid', walletScheme: null, walletPackage: null});
     expect(row.idImport.ios).toEqual({idAppScheme: 'MobileID'});
-    expect(row.demoUrl).toBeNull();
+    expect(row.demoUrl).toBe('https://demo.koreanproof.com');
     // No production row may reach a staging host or the test build of the ID app.
     expect(JSON.stringify(row)).not.toMatch(/stg-|\.tbe|tMobileID|localhost/);
   });
@@ -54,7 +54,7 @@ describe('environment table', () => {
   test('the demo site: staging links its own, development and production have none, and every link is an https origin', () => {
     expect(getEnv('staging').demoUrl).toBe('https://stg-demo.koreanproof.com');
     expect(getEnv('development').demoUrl).toBeNull();
-    expect(getEnv('production').demoUrl).toBeNull();
+    expect(getEnv('production').demoUrl).toBe('https://demo.koreanproof.com');
     for (const row of Object.values(ENV)) {
       if (row.demoUrl === null) continue;
       expect(row.demoUrl).toMatch(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/);

@@ -12,7 +12,8 @@ export type TabParamList = {
 
 export type RootStackParamList = {
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
-  AddId: undefined;
+  /** With `replace`, that already-imported card type is offered again (re-import replaces the stored card). */
+  AddId: {replace: CardTypeKey} | undefined;
   SettingsLanguage: undefined;
   Demo: undefined;
   Scan: undefined;

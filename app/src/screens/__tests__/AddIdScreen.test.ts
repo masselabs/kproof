@@ -42,7 +42,8 @@ jest.mock('react-native', () => {
 });
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
-jest.mock('@react-navigation/native', () => ({useNavigation: () => ({goBack: mockGoBack})}));
+let mockRouteParams: {replace: string} | undefined;
+jest.mock('@react-navigation/native', () => ({useNavigation: () => ({goBack: mockGoBack}), useRoute: () => ({params: mockRouteParams})}));
 jest.mock('../../config/buildEnv', () => {
   const actual = jest.requireActual('../../config/env');
   return {
@@ -140,6 +141,7 @@ beforeEach(async () => {
   mockDeps = null;
   mockWrites = [];
   mockGoBack.mockReset();
+  mockRouteParams = undefined;
   session.clearError();
   session.unlocked({v: 1, cards: []});
   await i18n.changeLanguage('ko');
@@ -200,6 +202,17 @@ describe('a type already stored', () => {
       await openButton(root).props.onPress();
     });
     expect(srv.calls).toHaveLength(0);
+  });
+
+  it('opened to add a stored card again (replace), that type is offered and already chosen', async () => {
+    const {srv} = wire(TWO_TYPES, 'comrc_v1_5');
+    session.unlocked({v: 1, cards: [STORED('comrc_v1_5')]});
+    mockRouteParams = {replace: 'comrc_v1_5'};
+    const root = await render();
+    expect(row(root, 'comrc_v1_5').props.disabled).toBe(false);
+    expect(row(root, 'comrc_v1_5').props.accessibilityState.selected).toBe(true);
+    expect(openButton(root).props.disabled).toBe(false);
+    void srv;
   });
 
   it('leaves the other type importable, and both end up stored', async () => {

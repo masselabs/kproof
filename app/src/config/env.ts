@@ -142,8 +142,7 @@ export const ENV = {
   },
   production: {
     relays: [{protocol: 'https:', host: 'api.koreanproof.com', port: ''}],
-    // No production demo site.
-    demoUrl: null,
+    demoUrl: 'https://demo.koreanproof.com',
     idImport: {serverOrigin: 'https://api.koreanproof.com', services: PRODUCTION_SERVICES, ...RELEASED_ID_APP, ciSlotPrecedence: PRODUCTION_CI_SLOT},
     identity: {serverOrigin: 'https://api.koreanproof.com'},
   },

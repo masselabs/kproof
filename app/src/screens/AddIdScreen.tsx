@@ -1,7 +1,8 @@
 import React, {useRef, useState} from 'react';
 import {ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
+import {useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
+import type {RootStackParamList} from '../navigation/types';
 import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {currentEnv} from '../config/buildEnv';
@@ -25,13 +26,16 @@ export function AddIdScreen() {
   const nav = useNavigation();
   const vault = useSession((s) => s.vault);
   const [running, setRunning] = useState(false);
-  const [choice, setChoice] = useState<CardTypeKey | null>(null);
+  // Opened to import a stored card again (request screen, importAgain): that
+  // type is offered and chosen; the import replaces the stored card.
+  const replace = useRoute<RouteProp<RootStackParamList, 'AddId'>>().params?.replace ?? null;
+  const [choice, setChoice] = useState<CardTypeKey | null>(replace);
   const abort = useRef<AbortController | null>(null);
   // Only card types this environment has a service code for are offered. A
   // type already in the vault is shown but cannot be picked: replacing it
   // means deleting it first, so a stored card never changes by accident.
   const offered = importableCards(currentEnv().idImport);
-  const added = (key: CardTypeKey) => vault?.cards.some((c) => c.type === key) === true;
+  const added = (key: CardTypeKey) => key !== replace && vault?.cards.some((c) => c.type === key) === true;
   const allAdded = offered.every(added);
   // A pick made before that type arrived in the vault no longer counts.
   const picked = choice !== null && !added(choice) ? choice : null;

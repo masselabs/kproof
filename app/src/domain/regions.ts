@@ -49,7 +49,7 @@ function readable(address: string): string {
  * The address's first `level` words joined by one space -- what the region
  * circuit's `address_prefix` (mdl/kr-common) extracts. Null when the address
  * has fewer words or the joined words exceed 64 bytes (the circuit fails on
- * both). Mirrored so the app can tell the person before proving.
+ * both). Mirrored so the app can name the cause when a proof fails (E2002).
  */
 export function addressPrefix(address: string, level: number): string | null {
   if (!Number.isInteger(level) || level < 1 || level > 4) throw new Error(`region level must be 1 to 4, got ${level}`);

@@ -7,7 +7,7 @@ import {AppError, toAppError, type ErrorCode} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 import type {ProofRequest} from '../domain/request';
 import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
-import {canProve} from '../domain/predicates';
+import {canProve, isUnmetCondition} from '../domain/predicates';
 import {ciSlotForProof, CiSlotError, type CiSlotSource, type ProofSlot} from '../domain/ciSlot';
 import {identityGate} from '../domain/identityStatement';
 import {ensureCircuitFiles, type CircuitStorage} from './circuitFiles';
@@ -39,6 +39,9 @@ export interface AnswerFlowDeps {
   /** This build's identity server (config/env.ts identity.serverOrigin): a verification from another counts as none. */
   identityOrigin: string;
 }
+
+/** What the service reads in an E2002 answer: the same words for every unmet condition. */
+export const UNMET_CONDITION_TEXT = "The ID does not meet the condition the service asked for, so no proof was made.";
 
 export type FlowResult =
   | {ok: true; provingMs: number; verifyMs: number}
@@ -173,9 +176,11 @@ async function approveOnce(
     const e = toAppError(err, 'E2005');
     return {ok: false, answered: false, code: e.code, detail: e.detail};
   }
+  // The request's condition is left to the circuit; only a card that cannot
+  // answer anything (no ci slot) stops here.
   const feasible = canProve(secrets, request.inputs);
-  if (!feasible.ok) {
-    return {ok: false, answered: false, code: 'E2002', detail: feasible.reason};
+  if (!feasible.ok && !isUnmetCondition(feasible)) {
+    return {ok: false, answered: false, code: 'E2005', detail: feasible.reason};
   }
 
   // 2. From here on the relay hears about it, and gets one terminal answer.
@@ -234,6 +239,13 @@ async function approveOnce(
     publicInputs = split.publicInputs.map(bufferToHex);
     deps.log(`[prove] ${request.circuitId}: ${split.proof.byteLength} bytes, ${n} public inputs, ${provingMs} ms; verified on the phone in ${verifyMs} ms`);
   } catch (err) {
+    // A proof that failed for a card that does not meet the request's
+    // condition is that answer, told to the service as E2002 with fixed text:
+    // never the birth date or the address, nor which part did not match.
+    if (isUnmetCondition(feasible)) {
+      deps.log(`[prove] ${request.circuitId}: the card does not meet the request's condition (${!feasible.ok ? feasible.reason : ''})`);
+      return fail(new AppError('E2002', UNMET_CONDITION_TEXT));
+    }
     return fail(toAppError(err, 'E2004'));
   }
 

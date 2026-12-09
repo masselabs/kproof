@@ -6,11 +6,13 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {answerFlowDeps, kv} from '../app/deps';
-import {requestFeasibility} from '../domain/predicates';
+import {isUnmetCondition, requestFeasibility} from '../domain/predicates';
+import {currentEnv} from '../config/buildEnv';
+import {importableCards} from '../config/env';
 import {identityGate} from '../domain/identityStatement';
 import {decline} from '../services/answerFlow';
 import {outcomeErrorCode} from '../services/relayAnswer';
-import {initialCard, nextCard, readPrefs} from '../state/prefs';
+import {initialCard, readPrefs} from '../state/prefs';
 import {session, useSession} from '../state/session';
 import type {RootStackParamList} from '../navigation/types';
 import {Chip, Icon, Panel, PrimaryButton, Symbol, TextButton, Txt} from '../ui/components';
@@ -40,8 +42,18 @@ export function RequestScreen() {
     }, []),
   );
 
+  // The card types seen by the previous run below, so a type that arrives
+  // while this request is open (imported from here) becomes the one used.
+  const seen = useRef<{requestId: string; types: readonly CardTypeKey[]} | null>(null);
   useEffect(() => {
     if (!request) return;
+    const before = seen.current?.requestId === request.requestId ? seen.current.types : null;
+    seen.current = {requestId: request.requestId, types: imported};
+    const arrived = before === null ? undefined : imported.find((k) => !before.includes(k));
+    if (arrived !== undefined) {
+      setCard(arrived);
+      return;
+    }
     readPrefs(kv)
       .catch(() => ({}))
       .then((prefs) => setCard(initialCard(prefs, request.circuitId, imported)));
@@ -59,7 +71,13 @@ export function RequestScreen() {
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
   const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now, answerFlowDeps.identityOrigin);
-  const feasibility = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs);
+  const checked = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs);
+  // The request's condition is the circuit's to decide while proving (and the
+  // service is told if it is not met); only a step the person still has to
+  // take -- importing this card again -- holds the approve button here.
+  const blocked = checked !== null && !checked.ok && !isUnmetCondition(checked) ? checked : null;
+  // Card types this environment can import that are not on the phone yet.
+  const importable = importableCards(currentEnv().idImport).filter((k) => !imported.includes(k));
 
   const onDecline = async (reason: string) => {
     setBusy(true);
@@ -117,30 +135,38 @@ export function RequestScreen() {
             </Txt>
           </Panel>
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            style={[styles.box, styles.cardPick]}
-            onPress={() => setCard(nextCard(card, imported))}>
-            <View style={styles.cardPickLeft}>
-              <View style={[styles.cardSwatch, {backgroundColor: cardColor(card)}]} />
-              <Txt weight="semibold" size={15}>
-                {t('request.useCard', {card: cardName(card)})}
-              </Txt>
-            </View>
-            {imported.length > 1 ? (
-              <Txt weight="semibold" size={14} color={colors.blue}>
-                {t('request.change')}
-              </Txt>
+          <View style={styles.box}>
+            <Txt weight="bold" size={14} color={colors.muted}>
+              {t('request.chooseCard')}
+            </Txt>
+            {imported.map((k) => (
+              <Pressable
+                key={k}
+                testID={`use-card-${k}`}
+                accessibilityRole="radio"
+                accessibilityState={{selected: k === card}}
+                style={[styles.cardPick, k === card && styles.cardPickOn]}
+                onPress={() => setCard(k)}>
+                <View style={styles.cardPickLeft}>
+                  <View style={[styles.cardSwatch, {backgroundColor: cardColor(k)}]} />
+                  <Txt weight={k === card ? 'bold' : 'regular'} size={15}>
+                    {t('request.useCard', {card: cardName(k)})}
+                  </Txt>
+                </View>
+              </Pressable>
+            ))}
+            {importable.length > 0 ? (
+              <TextButton testID="add-other-card" label={t('request.addOther')} color={colors.blue} onPress={() => nav.navigate('AddId')} />
             ) : null}
-          </Pressable>
+          </View>
         )}
 
-        {feasibility !== null && !feasibility.ok ? (
+        {blocked !== null ? (
           <Panel style={[styles.box, styles.warn]}>
             <Txt weight="bold" size={15} color={colors.red}>
-              {t('request.cannotTitle')}
+              {t('request.reimportTitle')}
             </Txt>
-            <Txt size={14}>{cannotText(feasibility.why, request.inputs)}</Txt>
+            <Txt size={14}>{cannotText(blocked.why, request.inputs)}</Txt>
           </Panel>
         ) : null}
 
@@ -188,13 +214,15 @@ export function RequestScreen() {
 
       <View style={styles.footer}>
         {card === null ? (
-          <PrimaryButton label={t('request.goAdd')} onPress={() => nav.navigate('AddId')} />
+          <PrimaryButton testID="go-add" label={t('request.goAdd')} onPress={() => nav.navigate('AddId')} />
+        ) : blocked !== null && blocked.why === 'importAgain' ? (
+          <PrimaryButton testID="reimport" label={t('request.reimport')} onPress={() => nav.navigate('AddId', {replace: card})} />
         ) : (
           <PrimaryButton
             testID="approve"
             label={approveLabel}
             icon={<Icon name="face" size={20} color={colors.white} />}
-            disabled={busy || feasibility === null || !feasibility.ok}
+            disabled={busy || checked === null || blocked !== null}
             onPress={() => {
               if (approving.current) return;
               approving.current = true;
@@ -239,7 +267,8 @@ const styles = StyleSheet.create({
   question: {lineHeight: 38},
   box: {backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 16, gap: 10},
   warn: {borderColor: colors.red},
-  cardPick: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  cardPick: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12},
+  cardPickOn: {borderColor: colors.blue, borderWidth: 2},
   cardPickLeft: {flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1},
   cardSwatch: {width: 28, height: 18, borderRadius: 3},
   line: {flexDirection: 'row', gap: 10, alignItems: 'flex-start'},
