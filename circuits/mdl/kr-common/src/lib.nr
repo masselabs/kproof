@@ -1,4 +1,4 @@
-// ZKProofport: Korea Mobile ID (mDL) common helpers. v4.
+// ZKProofport: Korea Mobile ID (mDL) common helpers. v4 (age conditions v7).
 //
 // Shared by mdl_kr_ownership, mdl_kr_age, and mdl_kr_region.
 //
@@ -116,22 +116,141 @@ pub fn verify_nullifier(ci: [u8; 88], scope: [u8; 32], nullifier: [u8; 32]) {
     assert(nullifier == expected, "nullifier mismatch");
 }
 
-// Birth-date predicate: birth_from <= birth <= birth_to, all as the number
-// YYYYMMDD. A service asks for any age question as a birth-date range it
-// computes itself (international age at a date, a birth year, a span of
-// dates), so the circuit needs no clock. An open end is 0 / 99999999. Every
-// byte of `birth` must be an ASCII digit: a non-digit would make the number
-// meaningless and could land inside any range.
-pub fn assert_birth_in_range(birth: [u8; 8], birth_from: u32, birth_to: u32) {
-    let mut value: u32 = 0;
+// Birth-date conditions (mdl_kr_age v7; design docs/age-conditions-design.md
+// in kproof-dev).
+//
+// The holder's birth date is the ID's eight ASCII digits YYYYMMDD, positions
+// 0..7 (0-3 year, 4-5 month, 6-7 day). Every byte must be a digit: a non-digit
+// would make the value meaningless and could land inside any condition.
+//
+// A request is up to 16 conditions, each 12 bytes:
+//   [0] kind   0 unused (all 12 bytes zero), 1 range, 2 digit set
+//   [1] mask   bit i selects digit position i; the selected digits, in
+//              position order, read as one number v
+//   [2] group  0..15
+//   [3] 0      reserved
+//   [4..8]  from, u32 big-endian
+//   [8..12] to,   u32 big-endian
+// range:     from, to < 10^(selected digits); from <= to holds when
+//            from <= v <= to, from > to (wrapping, e.g. month-day 1225..0105)
+//            when v >= from or v <= to.
+// digit set: one digit selected; from is a bitmap of the allowed digits
+//            (1 <= from < 1024), to = 0; holds when bit v of from is set.
+// Used conditions come first; an unused slot is all zero and no used slot
+// follows one. The birth date passes when some group has at least one used
+// condition and every used condition in it holds (AND inside a group, OR
+// across groups). Any other value of any field fails the proof. The circuit
+// reads no clock: an age is a date range the service computes itself.
+global CONDITION_SLOTS: u32 = 16;
+global CONDITION_BYTES: u32 = 12;
+global GROUPS: u32 = 16;
+
+fn birth_digits(birth: [u8; 8]) -> [u32; 8] {
+    let mut digits: [u32; 8] = [0; 8];
     for i in 0..8 {
         let ch = birth[i];
         assert((ch >= 0x30) & (ch <= 0x39), "birth date is not eight digits");
-        value = value * 10 + (ch as u32) - 0x30;
+        digits[i] = (ch as u32) - 0x30;
     }
-    assert(birth_from <= birth_to, "birth range is empty");
-    assert(value >= birth_from, "born before the range");
-    assert(value <= birth_to, "born after the range");
+    digits
+}
+
+fn be_u32(slot: [u8; 12], at: u32) -> u32 {
+    let mut v: u32 = 0;
+    for i in 0..4 {
+        v = v * 256 + (slot[at + i] as u32);
+    }
+    v
+}
+
+// Whether one used condition holds for the birth digits; a malformed field
+// fails the proof here.
+fn condition_holds(slot: [u8; 12], digits: [u32; 8]) -> bool {
+    let kind = slot[0];
+    let mask = slot[1];
+    let from = be_u32(slot, 4);
+    let to = be_u32(slot, 8);
+    assert((kind == 1) | (kind == 2), "malformed condition: kind");
+    assert(mask != 0, "malformed condition: no digit selected");
+    assert(slot[2] < (GROUPS as u8), "malformed condition: group");
+    assert(slot[3] == 0, "malformed condition: reserved byte");
+
+    let mut v: u32 = 0;
+    let mut count: u32 = 0;
+    // 10^count, kept as u64 so 10^8 fits beside every u32 bound.
+    let mut limit: u64 = 1;
+    for i in 0..8 {
+        if ((mask >> (i as u8)) & 1) == 1 {
+            v = v * 10 + digits[i];
+            count += 1;
+            limit *= 10;
+        }
+    }
+
+    let mut holds = false;
+    if kind == 1 {
+        assert((from as u64) < limit, "malformed condition: from has more digits than selected");
+        assert((to as u64) < limit, "malformed condition: to has more digits than selected");
+        if from <= to {
+            holds = (v >= from) & (v <= to);
+        } else {
+            holds = (v >= from) | (v <= to);
+        }
+    } else {
+        assert(count == 1, "malformed condition: a digit set selects one digit");
+        assert((from >= 1) & (from < 1024), "malformed condition: digit set bitmap");
+        assert(to == 0, "malformed condition: digit set has a to");
+        let mut bit: u32 = from;
+        for d in 0..10 {
+            if v == d {
+                holds = (bit % 2) == 1;
+            }
+            bit = bit / 2;
+        }
+    }
+    holds
+}
+
+pub fn assert_birth_conditions(birth: [u8; 8], conditions: [[u8; 12]; 16]) {
+    let digits = birth_digits(birth);
+    let mut unused_seen = false;
+    let mut used: u32 = 0;
+    let mut group_used: [bool; 16] = [false; 16];
+    let mut group_holds: [bool; 16] = [true; 16];
+    for k in 0..CONDITION_SLOTS {
+        let slot = conditions[k];
+        if slot[0] == 0 {
+            for b in 0..CONDITION_BYTES {
+                assert(slot[b] == 0, "malformed condition: an unused slot is not all zero");
+            }
+            unused_seen = true;
+        } else {
+            assert(!unused_seen, "malformed condition: a used slot after an unused one");
+            let holds = condition_holds(slot, digits);
+            let g = slot[2] as u32;
+            group_used[g] = true;
+            group_holds[g] = group_holds[g] & holds;
+            used += 1;
+        }
+    }
+    assert(used > 0, "no condition");
+    let mut any = false;
+    for g in 0..GROUPS {
+        any = any | (group_used[g] & group_holds[g]);
+    }
+    assert(any, "the birth date meets no group of conditions");
+}
+
+// condition_set = keccak256(slot_1 || ... || slot_16), 192 bytes, in the
+// order the service gave the conditions, unused slots last and all zero.
+pub fn condition_set_hash(conditions: [[u8; 12]; 16]) -> [u8; 32] {
+    let mut flat: [u8; 192] = [0u8; 192];
+    for k in 0..16 {
+        for b in 0..12 {
+            flat[k * 12 + b] = conditions[k][b];
+        }
+    }
+    keccak256(flat, 192)
 }
 
 // ---------------------------------------------------------------------------

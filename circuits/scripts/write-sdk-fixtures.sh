@@ -7,8 +7,9 @@
 #
 # Needs the circuit built first (scripts/build.sh <dir>): its compiled .json
 # and target/vk/vk. Prover.toml is gitignored (it holds test identity data);
-# the age fixture's must set birth_from = 19850101 and birth_to = 19851231
-# (gen.mjs's defaults), which the SDK's tests read back from the proof.
+# the age fixture's must be gen.mjs's default conditions (v7: one range on all
+# eight digits, 19850101..19851231, group 0), whose condition_set the SDK's
+# tests recompute and read back from the proof.
 #
 # Each proof is checked with `bb verify -t evm` against the same vk before it
 # is copied, so a fixture that does not verify is never written. The files are

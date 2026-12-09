@@ -15,8 +15,18 @@
 //                                 Used by D1 re-login determinism test to prove
 //                                 that nullifier is independent of signal_hash.
 //   --flags 0x0F                  ownership: disclose_flags
-//   --birth-from YYYYMMDD         age: earliest birth date (default 19850101; 0 = open)
-//   --birth-to YYYYMMDD           age: latest birth date (default 19851231; 99999999 = open)
+//   --conditions "<c>;<c>;..."    age (v7): the service's conditions, in order, each
+//                                 range:<digits>:<from>:<to>:<group> or
+//                                 set:<digits>:<d>.<d>...:<group>
+//                                 <digits> is an 8-character pattern over YYYYMMDD
+//                                 with '_' for a position not selected (`____MMDD`,
+//                                 `___Y____`), or one of YYYYMMDD YYYY MMDD MM DD.
+//                                 from/to are the digits as written ("0130").
+//                                 Default "range:YYYYMMDD:19850101:19851231:0".
+//   --conditions-raw "<kind>,<mask>,<group>,<reserved>,<from>,<to>;..."
+//                                 age: slots as raw numbers, unchecked (malformed
+//                                 cases); a slot "0,0,0,0,0,0" is an unused one
+//   --corrupt-set                 age: randomize the public condition_set
 //   --regions "<area>[:<dong>[:<complex>[:<building>]]];..."  region: the
 //                                 service's list, e.g.
 //                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동",
@@ -30,7 +40,7 @@
 //                                 (default: derived from the list) — negative tests
 //   --prover-regions "..."        region: a different list in the private input than
 //                                 the one committed publicly — negative tests
-//   --corrupt-set                 region: randomize the public region_set
+//   --corrupt-set                 region / age: randomize the public set hash
 //   --address-override <STR>      replace demo address (test leading space / empty)
 //   --out-dir <DIR>               write Prover.toml there (default: the circuit's directory)
 //
@@ -102,8 +112,8 @@ const WITH_DONG_OVERRIDE = typeof args['with-dong'] === 'string' ? args['with-do
 const WITH_COMPLEX_OVERRIDE = typeof args['with-complex'] === 'string' ? args['with-complex'] === '1' : null;
 const WITH_BUILDING_OVERRIDE = typeof args['with-building'] === 'string' ? args['with-building'] === '1' : null;
 const CORRUPT_SET = args['corrupt-set'] === true;
-const BIRTH_FROM  = parseInt(typeof args['birth-from'] === 'string' ? args['birth-from'] : '19850101', 10);
-const BIRTH_TO    = parseInt(typeof args['birth-to']   === 'string' ? args['birth-to']   : '19851231', 10);
+const CONDITIONS_ARG = typeof args['conditions'] === 'string' ? args['conditions'] : 'range:YYYYMMDD:19850101:19851231:0';
+const CONDITIONS_RAW = typeof args['conditions-raw'] === 'string' ? args['conditions-raw'] : null;
 
 // INERT in v4 — accepted for CLI compatibility + D1 regression guard.
 // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
@@ -122,7 +132,7 @@ const ANON_WITH_NONZERO     = args['anon-with-nonzero']     === true;
 const NONANON_WITH_ZERO     = args['nonanon-with-zero']     === true;
 const BIRTH_NONDIGIT        = args['birth-nondigit']        === true;
 const CORRUPT_BIRTH         = args['corrupt-birth']         === true;
-// Corrupt the year digits (bytes 0-3) of birth_date so assert_age fails.
+// Corrupt the first year digit (byte 0) of birth_date so a year condition fails.
 // --corrupt-birth only mutates byte 7 (the last day digit).
 const CORRUPT_BIRTH_YEAR    = args['corrupt-birth-year']    === true;
 const CORRUPT_ADDRESS       = args['corrupt-address']       === true;
@@ -263,6 +273,43 @@ if (CORRUPT_SCOPE) scope = randomBytes(32);
 let region_set = k256(Buffer.concat(regionEntries));
 if (CORRUPT_SET) region_set = randomBytes(32);
 
+// Age conditions (v7), exactly as the SDK encodes them: 16 slots of 12 bytes
+// [kind, mask, group, 0, from u32 BE, to u32 BE], used ones first in the
+// order given, the rest zero; condition_set = keccak256 of the 192 bytes.
+const DIGIT_PATTERNS = { YYYYMMDD: 'YYYYMMDD', YYYY: 'YYYY____', MMDD: '____MMDD', MM: '____MM__', DD: '______DD' };
+const maskOf = (pattern) => {
+  const p = pattern.length === 8 ? pattern : DIGIT_PATTERNS[pattern];
+  if (p === undefined) throw new Error(`Unknown digits '${pattern}'. Known: ${Object.keys(DIGIT_PATTERNS).join(', ')} or an 8-character pattern with '_'.`);
+  let mask = 0;
+  for (let i = 0; i < 8; i++) if (p[i] !== '_') mask |= 1 << i;
+  return mask;
+};
+const slotOf = (kind, mask, group, reserved, from, to) => {
+  const s = Buffer.alloc(12);
+  s[0] = kind; s[1] = mask; s[2] = group; s[3] = reserved;
+  s.writeUInt32BE(from >>> 0, 4); s.writeUInt32BE(to >>> 0, 8);
+  return s;
+};
+const parseConditions = (spec) => spec.split(';').filter((c) => c.length > 0).map((c) => {
+  const [kind, digits, a, b, g] = c.split(':');
+  if (kind === 'range') return slotOf(1, maskOf(digits), parseInt(g, 10), 0, parseInt(a, 10), parseInt(b, 10));
+  if (kind === 'set') {
+    const bitmap = a.split('.').reduce((m, d) => m | (1 << parseInt(d, 10)), 0);
+    return slotOf(2, maskOf(digits), parseInt(b, 10), 0, bitmap, 0);
+  }
+  throw new Error(`Unknown condition kind '${kind}'. Known: range, set.`);
+});
+const parseRawConditions = (spec) => spec.split(';').filter((c) => c.length > 0).map((c) => {
+  const n = c.split(',').map((x) => Number(x));
+  if (n.length !== 6 || n.some((x) => !Number.isInteger(x) || x < 0)) throw new Error(`raw condition '${c}' is not six whole numbers`);
+  return slotOf(n[0], n[1], n[2], n[3], n[4], n[5]);
+});
+const conditionSlots = CONDITIONS_RAW !== null ? parseRawConditions(CONDITIONS_RAW) : parseConditions(CONDITIONS_ARG);
+if (conditionSlots.length > 16) throw new Error(`at most 16 conditions, got ${conditionSlots.length}`);
+while (conditionSlots.length < 16) conditionSlots.push(Buffer.alloc(12));
+let condition_set = k256(Buffer.concat(conditionSlots));
+if (CORRUPT_SET) condition_set = randomBytes(32);
+
 const disclose_flags = parseInt(FLAGS_HEX, 16);
 // owner_commit computed OFF-CIRCUIT from expected values.
 // Buffer layout (89 bytes): name(64) || telno(16) || birth(8) || sex(1).
@@ -293,7 +340,7 @@ if (CORRUPT_BIRTH) {
 }
 if (CORRUPT_BIRTH_YEAR) {
   // Flips the first year digit (byte 0: '1' -> '2'), so birth_year becomes
-  // 2985 and assert_age fails with "Birth year exceeds current year".
+  // 2985 and a condition on the year no longer holds.
   outBirth = Buffer.from(birth);
   outBirth[0] = outBirth[0] === 0x31 ? 0x32 : 0x31; // '1' <-> '2'
 }
@@ -343,8 +390,7 @@ if (CIRCUIT === 'ownership') {
   lines.push(`disclose_flags    = ${disclose_flags}`);
   lines.push(`owner_commit      = ${tomlArray(owner_commit)}`);
 } else if (CIRCUIT === 'age') {
-  lines.push(`birth_from        = ${BIRTH_FROM}`);
-  lines.push(`birth_to          = ${BIRTH_TO}`);
+  lines.push(`condition_set     = ${tomlArray(condition_set)}`);
 } else if (CIRCUIT === 'region') {
   lines.push(`region_set        = ${tomlArray(region_set)}`);
 }
@@ -367,6 +413,7 @@ if (CIRCUIT === 'ownership') {
   // lines.push(`address     = ${tomlArray(outAddress)}`);
 } else if (CIRCUIT === 'age') {
   lines.push(`birth_date  = ${tomlArray(outBirth)}`);
+  lines.push(`conditions  = [${conditionSlots.map(tomlArray).join(', ')}]`);
   // address not needed in v4 age
   // TODO(HS256): Re-enable address when derive_self_id_20 is re-enabled.
   // lines.push(`address     = ${tomlArray(outAddress)}`);
@@ -404,7 +451,8 @@ if (CIRCUIT === 'ownership') {
   console.log('  disclose_flags   = 0x' + disclose_flags.toString(16).padStart(2, '0'));
   console.log('  owner_commit     = 0x' + owner_commit.toString('hex'));
 } else if (CIRCUIT === 'age') {
-  console.log('  birth range      =', BIRTH_FROM, '..', BIRTH_TO);
+  console.log('  condition_set    = 0x' + condition_set.toString('hex'));
+  console.log('  conditions       =', conditionSlots.filter((s) => s[0] !== 0 || s.some((b) => b !== 0)).map((s) => s.toString('hex')).join(' '));
 } else if (CIRCUIT === 'region') {
   console.log('  region_set       = 0x' + region_set.toString('hex'));
   console.log('  level            =', regionLevel, ' with_dong =', regionWithDong,
