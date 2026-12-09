@@ -7,7 +7,7 @@ import {memoryKv} from '../../testing/memoryKv';
 const request: ProofRequest = {
   requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
   circuitId: 'mdl_kr_age',
-  inputs: {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'},
+  inputs: {circuitId: 'mdl_kr_age', scope: 's', label: '조건', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071208', group: 0}]},
   callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
   createdAt: '2026-10-27T00:00:00.000Z',
 };

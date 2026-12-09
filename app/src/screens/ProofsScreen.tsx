@@ -7,7 +7,10 @@ import {CIRCUIT_IDS, type CircuitId} from '../config/circuits';
 import {
   DEPTHS,
   RelayError,
-  birthRangeForAge,
+  InputError,
+  checkConditions,
+  checkLabel,
+  MAX_LABEL_LENGTH,
   complexesWithoutBuildings,
   roadSearches,
   PLACES_PER_VIEW,
@@ -15,7 +18,7 @@ import {
   pageCount,
   placeOptions,
   regionLabel,
-  type BirthRange,
+  type BirthCondition,
   type Depth,
   type RegionArea,
   type SearchItem,
@@ -30,48 +33,40 @@ import {searchPage, searchPlaces} from '../services/placeSearch';
 import {initialCard, nextCard, readPrefs, writePrefs, type CardPrefs} from '../state/prefs';
 import {session, useSession} from '../state/session';
 import {Icon, OutlineButton, Panel, Txt} from '../ui/components';
-import {cardColor, cardPlain, regionName} from '../ui/describe';
-import {DateField, ymdToDate} from '../ui/DateField';
+import {cardColor, cardPlain, conditionLines, regionName} from '../ui/describe';
+import {ConditionEditor} from '../ui/ConditionEditor';
+import {FormError, PRESETS, WHAT, fromConditions, toConditions, type Blocks, type PresetKey} from '../domain/conditionForm';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
-
-/** The age conditions offered for an in-app proof, the same as the demo page's. */
-export const AGE_PRESETS = [
-  {key: 'adult', ages: {minAge: 19}},
-  {key: 'minor', ages: {maxAge: 18}},
-  {key: 'twenties', ages: {minAge: 20, maxAge: 29}},
-  {key: 'thirties', ages: {minAge: 30, maxAge: 39}},
-  {key: 'forties', ages: {minAge: 40, maxAge: 49}},
-  {key: 'upTo20s', ages: {maxAge: 29}},
-  {key: 'upTo30s', ages: {maxAge: 39}},
-  {key: 'senior', ages: {minAge: 65}},
-] as const;
-export type AgePresetKey = (typeof AGE_PRESETS)[number]['key'];
 
 /** Up to this many places in one region request (the SDK's MAX_REGIONS). */
 export const MAX_PLACES = 16;
 /** How far a sideways swipe on the results must travel to turn them. */
 const SWIPE_DISTANCE = 50;
 
-const dots = (ymd: string) => `${ymd.slice(0, 4)}.${ymd.slice(4, 6)}.${ymd.slice(6, 8)}`;
-
-/** Who a birth range admits, as one line. */
-export function admitsText(range: BirthRange): string {
+/**
+ * The age card's request as it stands: the conditions and the label, or why
+ * it cannot be asked for (a message in the app's language).
+ */
+export function ageAsk(blocks: Blocks, label: string): {ok: true; conditions: BirthCondition[]; label: string} | {ok: false; problem: string} {
   const t = i18n.t.bind(i18n);
-  const {birthFrom: from, birthTo: to} = range;
-  if (from !== undefined && to !== undefined) return t('proofs.admits.between', {from: dots(from), to: dots(to)});
-  if (to !== undefined) return t('proofs.admits.before', {date: dots(to)});
-  if (from !== undefined) return t('proofs.admits.after', {date: dots(from)});
-  return t('proofs.admits.none');
-}
-
-/** The first day a birth range may name (the SDK refuses earlier). */
-const FIRST_BIRTH_DAY = new Date(1900, 0, 1);
-
-/** Why a hand-set birth range cannot be asked for, or null when it can. */
-export function birthRangeProblem(range: BirthRange): 'none' | 'order' | null {
-  if (range.birthFrom === undefined && range.birthTo === undefined) return 'none';
-  if (range.birthFrom !== undefined && range.birthTo !== undefined && range.birthFrom > range.birthTo) return 'order';
-  return null;
+  let conditions: BirthCondition[];
+  try {
+    // The rows, then the SDK's own rules over the result (the same ones the request is built with).
+    conditions = checkConditions(toConditions(blocks));
+  } catch (err) {
+    if (err instanceof FormError) {
+      const width = err.what === undefined ? 0 : WHAT[err.what].width;
+      return {ok: false, problem: t(`proofs.cond.error.${err.key}`, {what: err.what === undefined ? '' : t(`proofs.cond.what.${err.what}`), width})};
+    }
+    if (err instanceof InputError) return {ok: false, problem: t('proofs.cond.error.malformed', {detail: err.message})};
+    throw err;
+  }
+  try {
+    return {ok: true, conditions, label: checkLabel(label)};
+  } catch (err) {
+    if (err instanceof InputError) return {ok: false, problem: t(err.problem === 'too_long' ? 'proofs.cond.error.labelLong' : 'proofs.cond.error.labelEmpty', {max: MAX_LABEL_LENGTH})};
+    throw err;
+  }
 }
 
 function relayErrorCode(err: unknown): AppError {
@@ -88,22 +83,24 @@ export function ProofsScreen() {
   const vault = useSession((s) => s.vault);
   const imported = (vault?.cards ?? []).map((c) => c.type);
   const [prefs, setPrefs] = useState<CardPrefs>({});
-  // A preset fills both ends; changing an end by hand leaves no preset chosen.
-  const [agePreset, setAgePreset] = useState<AgePresetKey | null>('adult');
-  const [ageRange, setAgeRange] = useState<BirthRange>(() => birthRangeForAge({minAge: 19}, new Date()));
-  const ageProblem = birthRangeProblem(ageRange);
-  const choosePreset = (key: AgePresetKey) => {
+  // The age question, as on the demo page: a preset fills the condition rows
+  // and the label; changing a row by hand leaves no preset chosen. The label
+  // is what the person reads on the request screen, above every condition.
+  const [agePreset, setAgePreset] = useState<PresetKey | null>('adult');
+  const [ageBlocks, setAgeBlocks] = useState<Blocks>(() => fromConditions(PRESETS[0].make()));
+  const [ageLabel, setAgeLabel] = useState<string>(() => i18n.t('proofs.agePresets.adult'));
+  const age = ageAsk(ageBlocks, ageLabel);
+  const choosePreset = (key: PresetKey) => {
+    const preset = PRESETS.find((p) => p.key === key);
+    if (preset === undefined) throw new Error(`Unknown age preset '${key}'. Known: ${PRESETS.map((p) => p.key).join(', ')}.`);
     setAgePreset(key);
-    setAgeRange(birthRangeForAge(AGE_PRESETS.find((p) => p.key === key)!.ages, new Date()));
+    setAgeBlocks(fromConditions(preset.make()));
+    setAgeLabel(t(`proofs.agePresets.${key}`));
   };
-  const setEnd = (end: 'birthFrom' | 'birthTo', ymd: string | undefined) => {
+  const editBlocks = (blocks: Blocks) => {
     setAgePreset(null);
-    const next: BirthRange = {...ageRange};
-    if (ymd === undefined) delete next[end];
-    else next[end] = ymd;
-    setAgeRange(next);
+    setAgeBlocks(blocks);
   };
-  const today = new Date();
   // The region: how far to check, the places picked (fixed at that depth), and
   // the search. Nothing here is taken from the person's ID.
   const [depth, setDepth] = useState<Depth>('complex');
@@ -289,7 +286,7 @@ export function ProofsScreen() {
               {circuit === 'mdl_kr_age' ? (
                 <View style={styles.block}>
                   <View style={styles.options}>
-                    {AGE_PRESETS.map((p) => (
+                    {PRESETS.map((p) => (
                       <Pressable
                         key={p.key}
                         accessibilityRole="radio"
@@ -304,32 +301,53 @@ export function ProofsScreen() {
                       </Pressable>
                     ))}
                   </View>
-                  <View style={styles.dates}>
-                    <DateField
-                      label={t('proofs.birthFrom')}
-                      value={ageRange.birthFrom}
-                      onChange={(ymd) => setEnd('birthFrom', ymd)}
-                      minimum={FIRST_BIRTH_DAY}
-                      maximum={today}
-                      start={ageRange.birthTo === undefined ? new Date(today.getFullYear() - 30, 0, 1) : ymdToDate(ageRange.birthTo)}
-                      testID="proofs-birth-from"
-                    />
-                    <Txt size={15} color={colors.muted}>
-                      ~
+                  <ConditionEditor blocks={ageBlocks} onChange={editBlocks} />
+                  <View style={styles.labelBox}>
+                    <Txt weight="semibold" size={13}>
+                      {t('proofs.cond.labelTitle')}
                     </Txt>
-                    <DateField
-                      label={t('proofs.birthTo')}
-                      value={ageRange.birthTo}
-                      onChange={(ymd) => setEnd('birthTo', ymd)}
-                      minimum={FIRST_BIRTH_DAY}
-                      maximum={today}
-                      start={ageRange.birthFrom === undefined ? today : ymdToDate(ageRange.birthFrom)}
-                      testID="proofs-birth-to"
+                    <TextInput
+                      value={ageLabel}
+                      onChangeText={setAgeLabel}
+                      maxLength={MAX_LABEL_LENGTH}
+                      placeholder={t('proofs.cond.labelPlaceholder')}
+                      placeholderTextColor={colors.faint}
+                      style={styles.searchInput}
+                      testID="proofs-age-label"
                     />
+                    <Txt size={12} color={colors.muted}>
+                      {t('proofs.cond.labelHelp', {max: MAX_LABEL_LENGTH})}
+                    </Txt>
                   </View>
-                  <Txt weight="semibold" size={13} color={ageProblem === null ? colors.ink : colors.red} testID="proofs-age-admits">
-                    {ageProblem === 'order' ? t('proofs.birthOrder') : admitsText(ageRange)}
-                  </Txt>
+                  {age.ok ? (
+                    <View style={styles.preview} testID="proofs-age-preview">
+                      <Txt weight="semibold" size={13} color={colors.muted}>
+                        {t('proofs.cond.previewTitle')}
+                      </Txt>
+                      <Txt weight="bold" size={15}>
+                        {age.label}
+                      </Txt>
+                      {conditionLines(age.conditions).map((lines, g) => (
+                        <View key={g} style={styles.previewGroup}>
+                          {g > 0 ? (
+                            <Txt weight="bold" size={12} color={colors.blue}>
+                              {t('request.conditionsOr')}
+                            </Txt>
+                          ) : null}
+                          {lines.map((line, i) => (
+                            <Txt key={i} size={13} testID="proofs-age-line">
+                              {i === 0 ? '• ' : `${t('request.conditionsAnd')} `}
+                              {line}
+                            </Txt>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Txt weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
+                      {age.problem}
+                    </Txt>
+                  )}
                 </View>
               ) : null}
               {circuit === 'mdl_kr_region' ? (
@@ -515,13 +533,16 @@ export function ProofsScreen() {
                   label={starting === circuit ? t('proofs.starting') : t('proofs.tryInApp')}
                   // A region proof needs at least one place to ask about.
                   // A region proof needs a place; an age proof a range the SDK accepts.
-                  disabled={(circuit === 'mdl_kr_region' && places.length === 0) || (circuit === 'mdl_kr_age' && ageProblem !== null)}
+                  disabled={(circuit === 'mdl_kr_region' && places.length === 0) || (circuit === 'mdl_kr_age' && !age.ok)}
                   testID={`proofs-try-${circuit}`}
                   onPress={() => {
                     if (starting !== null) return;
                     if (circuit === 'mdl_kr_ownership') void startInApp({circuitId: circuit});
                     // International age today, as a birth-date range (the circuit reads no clock).
-                    else if (circuit === 'mdl_kr_age') void startInApp({circuitId: circuit, ...ageRange});
+                    else if (circuit === 'mdl_kr_age') {
+                      if (!age.ok) session.showError('E1005', age.problem);
+                      else void startInApp({circuitId: circuit, label: age.label, conditions: age.conditions});
+                    }
                     else if (places.length === 0) session.showError('E1005', 'add a place first');
                     else void startInApp({circuitId: circuit, regions: places});
                   }}
@@ -574,7 +595,9 @@ const styles = StyleSheet.create({
   arrow: {width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white},
   arrowOff: {opacity: 0.35},
   roads: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6},
-  dates: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  labelBox: {gap: 6},
+  preview: {gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.blueTint},
+  previewGroup: {gap: 2},
   roadChip: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white},
   flex: {flex: 1, minWidth: 140},
   option: {minHeight: 36, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.paper},

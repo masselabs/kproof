@@ -1,12 +1,13 @@
 import QRCode from 'qrcode';
 import './tokens.css';
 import './style.css';
-import { RelayClient, SI_DO, regionLabel, birthRangeForAge, type RegionArea, birthRangeForYear, buildInputs, verifyAnswer, type BirthRange, type CircuitId } from '@kproof/sdk';
+import { RelayClient, SI_DO, regionLabel, type RegionArea, buildInputs, verifyAnswer, describeConditions, checkConditions, type BirthCondition, type CircuitId } from '@kproof/sdk';
 import { DEPTH_LABELS } from './addressSearch';
 import { DEPTHS, PLACES_PER_VIEW, SearchError, complexesWithoutBuildings, roadSearches, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
-import { describeBirthRange, pickerToYmd, ymdToPicker } from './birthField';
+import { FormError, PRESETS, fromConditions, toConditions, type Blocks } from './conditionForm';
+import { mountConditionEditor } from './conditionEditor';
 import { ENVIRONMENTS, loadConfig } from './config';
 import { describeError } from './messages';
 import { createVerifier } from './verification';
@@ -49,40 +50,55 @@ startShell(document, window, {
   },
 });
 
-// The age condition is a birth-date range. The buttons fill it from today's
-// date in Korea (만 19세 이상 = born on or before this day 19 years ago); the
-// sentence under it says who the range admits.
-const birthFrom = form.elements.namedItem('birthFrom') as HTMLInputElement;
-const birthTo = form.elements.namedItem('birthTo') as HTMLInputElement;
+// The age question: birth-date conditions in blocks (AND inside, OR across),
+// a label the service writes, and the conditions in plain words as the app
+// will show them. The buttons fill all three from today's date in Korea;
+// changing a condition by hand clears the button, never the label.
 const presetBox = el<HTMLDivElement>('birth-presets');
-const birthSummary = el<HTMLParagraphElement>('birth-summary');
-let presetLabel: string | null = null;
+const labelInput = el<HTMLInputElement>('cond-label');
+const preview = el<HTMLDivElement>('cond-preview-body');
 
-function birthRange(): BirthRange {
-  return { birthFrom: pickerToYmd(birthFrom.value), birthTo: pickerToYmd(birthTo.value) };
+/** The conditions as lines, groups split by 또는; the error in place of them when the rows cannot be read. */
+function renderConditions(target: HTMLElement, conditions: readonly BirthCondition[]): void {
+  target.replaceChildren();
+  describeConditions(conditions, 'ko').forEach((lines, gi) => {
+    if (gi > 0) {
+      const or = document.createElement('p');
+      or.className = 'cond-or';
+      or.textContent = '또는';
+      target.append(or);
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'cond-lines';
+    for (const line of lines) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      ul.append(li);
+    }
+    target.append(ul);
+  });
 }
-function showBirth(): void {
-  const sentence = describeBirthRange(birthRange());
-  birthSummary.textContent = presetLabel === null ? sentence : `${presetLabel}: ${sentence}`;
+
+function showPreview(blocks: Blocks): void {
+  try {
+    renderConditions(preview, checkConditions(toConditions(blocks)));
+    preview.classList.remove('invalid');
+  } catch (err) {
+    preview.textContent = err instanceof FormError ? err.message : describeError(err);
+    preview.classList.add('invalid');
+  }
 }
-const PRESETS: ReadonlyArray<[string, () => BirthRange]> = [
-  ['만 19세 이상', () => birthRangeForAge({ minAge: 19 }, new Date())],
-  ['만 19세 미만', () => birthRangeForAge({ maxAge: 18 }, new Date())],
-  ['20대', () => birthRangeForAge({ minAge: 20, maxAge: 29 }, new Date())],
-  ['30대', () => birthRangeForAge({ minAge: 30, maxAge: 39 }, new Date())],
-  ['40대', () => birthRangeForAge({ minAge: 40, maxAge: 49 }, new Date())],
-  ['20대 이하', () => birthRangeForAge({ maxAge: 29 }, new Date())],
-  ['30대 이하', () => birthRangeForAge({ maxAge: 39 }, new Date())],
-  ['만 65세 이상', () => birthRangeForAge({ minAge: 65 }, new Date())],
-  ['1985년생', () => birthRangeForYear(1985)],
-];
-function applyPreset(label: string, make: () => BirthRange, button: HTMLButtonElement): void {
-  const range = make();
-  birthFrom.value = ymdToPicker(range.birthFrom);
-  birthTo.value = ymdToPicker(range.birthTo);
-  presetLabel = label;
+
+const editor = mountConditionEditor(el('cond-editor'), (blocks) => {
+  for (const b of Array.from(presetBox.querySelectorAll('button'))) b.classList.remove('on');
+  showPreview(blocks);
+});
+
+function applyPreset(label: string, make: () => BirthCondition[], button: HTMLButtonElement): void {
+  editor.set(fromConditions(make()));
+  labelInput.value = label;
   for (const b of Array.from(presetBox.querySelectorAll('button'))) b.classList.toggle('on', b === button);
-  showBirth();
+  showPreview(editor.get());
 }
 for (const [label, make] of PRESETS) {
   const b = document.createElement('button');
@@ -92,15 +108,7 @@ for (const [label, make] of PRESETS) {
   b.addEventListener('click', () => applyPreset(label, make, b));
   presetBox.append(b);
 }
-for (const input of [birthFrom, birthTo]) {
-  input.addEventListener('input', () => {
-    presetLabel = null;
-    for (const b of Array.from(presetBox.querySelectorAll('button'))) b.classList.remove('on');
-    showBirth();
-  });
-}
 applyPreset(PRESETS[0]![0], PRESETS[0]![1], presetBox.querySelector('button')!);
-el('birth-range-note').textContent = '나이 버튼은 오늘(한국 날짜) 기준 생년월일 범위로 바뀝니다. 생년월일 자체는 서비스에 가지 않습니다.';
 
 let selected: CircuitId = 'mdl_kr_age';
 for (const [id, spec] of Object.entries(CHOICES) as Array<[CircuitId, typeof CHOICES[CircuitId]]>) {
@@ -434,7 +442,7 @@ renderPicked();
 
 function showFields(): void {
   const spec = lookupChoice(selected);
-  for (const field of ['birthRange', 'regions'] as const) {
+  for (const field of ['conditions', 'regions'] as const) {
     el(`field-${field}`).hidden = !spec.fields.includes(field);
   }
 }
@@ -454,8 +462,13 @@ function formValues() {
     const v = get(name).trim();
     return v.length === 0 ? undefined : v;
   };
-  const range: BirthRange = selected === 'mdl_kr_age' ? birthRange() : {};
-  return { scope: get('scope'), birthFrom: range.birthFrom, birthTo: range.birthTo, regions: selected === 'mdl_kr_region' ? [...picked] : undefined };
+  const age = selected === 'mdl_kr_age';
+  return {
+    scope: get('scope'),
+    label: age ? labelInput.value : undefined,
+    conditions: age ? toConditions(editor.get()) : undefined,
+    regions: selected === 'mdl_kr_region' ? [...picked] : undefined,
+  };
 }
 
 function showFormError(message: string): void {
@@ -481,7 +494,7 @@ form.addEventListener('submit', async (e) => {
   try {
     inputs = buildInputs(selected, formValues());
   } catch (err) {
-    showFormError(describeError(err));
+    showFormError(err instanceof FormError ? err.message : describeError(err));
     return;
   }
 
@@ -494,6 +507,7 @@ form.addEventListener('submit', async (e) => {
     await QRCode.toCanvas(qr, created.deepLink, { width: 220, margin: 1, errorCorrectionLevel: 'L' });
     openApp.href = created.deepLink;
     requestIdText.textContent = created.requestId;
+    showRequestWhat(circuitId, inputs);
     verifier.cancel();
     result.hidden = true;
     result.replaceChildren();
@@ -518,6 +532,20 @@ form.addEventListener('submit', async (e) => {
     submit.textContent = '증명 요청 만들기';
   }
 });
+
+/** What the request asks, as the app shows it: the label, then every condition. */
+function showRequestWhat(circuitId: CircuitId, inputs: Record<string, unknown>): void {
+  const box = el<HTMLDivElement>('request-what');
+  box.replaceChildren();
+  box.hidden = circuitId !== 'mdl_kr_age';
+  if (box.hidden) return;
+  const label = document.createElement('p');
+  label.className = 'request-label';
+  label.textContent = String(inputs.label);
+  const body = document.createElement('div');
+  renderConditions(body, checkConditions(inputs.conditions));
+  box.append(label, body);
+}
 
 el<HTMLButtonElement>('reset').addEventListener('click', () => {
   stopWatching?.();

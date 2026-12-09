@@ -5,7 +5,14 @@ import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from 
 import {canProve, requestFeasibility, slotForRequestCheck} from '../predicates';
 import {identitySlot} from '../ciSlot';
 import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from '../regions';
-import {regionSetBytes, regionSetHash} from '@kproof/sdk';
+import * as fs from 'fs';
+import * as path from 'path';
+import {conditionSetBytes, conditionSetHash, regionSetBytes, regionSetHash, type BirthCondition} from '@kproof/sdk';
+
+/** A whole-date range condition; '00000000' / '99999999' are the open ends. */
+const dates = (from: string, to: string, group = 0): BirthCondition => ({kind: 'range', digits: 'YYYYMMDD', from, to, group});
+/** An age request asking these conditions. */
+const ageOf = (...conditions: BirthCondition[]) => ({circuitId: 'mdl_kr_age' as const, scope: 's', label: '조건', conditions});
 
 const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
 const card: CardSecrets = {
@@ -26,12 +33,13 @@ describe('circuit inputs', () => {
 
   test('flat lengths match the main() signatures', () => {
     expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'})).toHaveLength(FLAT_LENGTH.mdl_kr_ownership);
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'})).toHaveLength(FLAT_LENGTH.mdl_kr_age);
+    expect(buildCircuitInputs(card, ageOf(dates('00000000', '20071208')))).toHaveLength(FLAT_LENGTH.mdl_kr_age);
     expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]})).toHaveLength(
       FLAT_LENGTH.mdl_kr_region,
     );
+    // age: scope 32, nullifier 32, condition_set 32, ci 88, birth_date 8, conditions 16 x 12
     // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, with_complex 1, with_building 1, regions 16 x 32
-    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 162, mdl_kr_region: 956});
+    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 384, mdl_kr_region: 956});
   });
 
   test('nullifier = keccak(keccak(ci slot, 88 bytes) || keccak(scope))', () => {
@@ -44,17 +52,19 @@ describe('circuit inputs', () => {
   });
 
   test('field order per circuit', () => {
-    const age = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'});
+    const conditions: BirthCondition[] = [dates('00000000', '20071208'), {kind: 'set', digits: '___Y', allowed: [7, 1], group: 1}];
+    const age = buildCircuitInputs(card, ageOf(...conditions));
     const base = nullifierParts(card.ciSlot, 's');
     expect(toBytes(age.slice(0, 32))).toEqual(base.scope);
     expect(toBytes(age.slice(32, 64))).toEqual(base.nullifier);
-    expect(age.slice(64, 66)).toEqual(['0', '20071208']); // open start is 0
-    const both = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthFrom: '20070101', birthTo: '20071231'});
-    expect(both.slice(64, 66)).toEqual(['20070101', '20071231']);
-    const onlyFrom = buildCircuitInputs(card, {circuitId: 'mdl_kr_age', scope: 's', birthFrom: '20070101'});
-    expect(onlyFrom.slice(64, 66)).toEqual(['20070101', '99999999']); // open end is 99999999
-    expect(toBytes(age.slice(66, 154))).toEqual(base.ci);
-    expect(String.fromCharCode(...toBytes(age.slice(154)))).toBe('20070315');
+    expect(toBytes(age.slice(64, 96))).toEqual(conditionSetHash(conditions));
+    expect(toBytes(age.slice(96, 184))).toEqual(base.ci);
+    expect(String.fromCharCode(...toBytes(age.slice(184, 192)))).toBe('20070315');
+    expect(toBytes(age.slice(192))).toEqual(conditionSetBytes(conditions));
+    // The slots as the circuit reads them: kind, mask, group, 0, from, to (big-endian).
+    expect(age.slice(192, 204)).toEqual(['1', '255', '0', '0', '0', '0', '0', '0', '1', '50', '67', '40']);
+    expect(age.slice(204, 216)).toEqual(['2', '8', '1', '0', '0', '0', '0', '130', '0', '0', '0', '0']);
+    expect(age.slice(216).every((v) => v === '0')).toBe(true);
 
     const own = buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'});
     expect(own[64]).toBe('0'); // disclose_flags: anonymous
@@ -88,10 +98,31 @@ describe('circuit inputs', () => {
 
   test('oversized fields and a missing address are refused', () => {
     for (const n of [0, 87, 89, 176]) {
-      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20250101'})).toThrow(/88/);
+      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, ageOf(dates('00000000', '20250101')))).toThrow(/88/);
     }
     const noAddress = {...card, address: undefined};
     expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]})).toThrow(/address/);
+  });
+
+  // sdk/fixtures/mdl_age is a real v7 proof (circuits/scripts/write-sdk-fixtures.sh,
+  // gen.mjs defaults): its public inputs must be what this builder writes for the
+  // same holder, scope and conditions, byte for byte.
+  test('the age inputs equal the real proof fixture', () => {
+    const file = path.resolve(__dirname, '../../../../sdk/fixtures/mdl_age/public_inputs');
+    const raw = fs.readFileSync(file);
+    expect(raw.length).toBe(96 * 32);
+    const fields = Array.from({length: 96}, (_, i) => raw.subarray(i * 32, i * 32 + 32));
+    // Every public input is one byte in a 32-byte field.
+    expect(fields.every((f) => f.subarray(0, 31).every((b) => b === 0))).toBe(true);
+    const published = fields.map((f) => String(f[31]));
+    const holder: CardSecrets = {
+      ciSlot: utf8Encode('S1Byb29mIHN5bnRoZXRpYyB0ZXN0IENJIC0gbm90IGEgcmVhbCBwZXJzb24gLSAwMTIzNDU2Nzg5Li4uLi4uLg=='),
+      name: '',
+      birth: '19850615',
+    };
+    const flat = buildCircuitInputs(holder, {circuitId: 'mdl_kr_age', scope: 'openstoa:login:v1', label: '1985년생', conditions: [dates('19850101', '19851231')]});
+    expect(flat.slice(0, 96)).toEqual(published);
+    expect(flat.slice(192, 204)).toEqual(['1', '255', '0', '0', '1', '46', '227', '117', '1', '46', '231', '223']);
   });
 });
 
@@ -114,8 +145,8 @@ describe('feasibility before proving', () => {
 
   test('deferring to the verification still checks what the card itself decides (age)', () => {
     const card2 = {...realCard, ciSlot: 'identity' as const};
-    expect(canProve(card2, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20071208'}).ok).toBe(true);
-    expect(canProve(card2, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20070314'})).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(canProve(card2, ageOf(dates('00000000', '20071208'))).ok).toBe(true);
+    expect(canProve(card2, ageOf(dates('00000000', '20070314')))).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
   test('the request screen: a card from another server must be imported again, before anything else', () => {
@@ -129,24 +160,38 @@ describe('feasibility before proving', () => {
     const {importedFrom: _drop, ...legacy} = stored;
     expect(requestFeasibility(legacy, needed, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
     // A card from here still answers to what the card itself decides.
-    expect(requestFeasibility(stored, needed, here, {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20070314'})).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(requestFeasibility(stored, needed, here, ageOf(dates('00000000', '20070314')))).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
   test('nothing to fill the slot is still refused', () => {
     expect(canProve(realCard, ownership)).toMatchObject({ok: false, why: 'noNullifierSource'});
   });
 
-  // The same boundaries as circuits/mdl/kr-age/scripts/post-build.sh, for a card born 2007-03-15.
-  test('age: the birth date inside the requested range, ends included', () => {
-    const range = (birthFrom?: string, birthTo?: string) => ({circuitId: 'mdl_kr_age' as const, scope: 's', ...(birthFrom && {birthFrom}), ...(birthTo && {birthTo})});
-    expect(canProve(card, range('20070101', '20071231')).ok).toBe(true);
-    expect(canProve(card, range('20070315', '20070315')).ok).toBe(true);
-    expect(canProve(card, range('20070315')).ok).toBe(true);
-    expect(canProve(card, range(undefined, '20070315')).ok).toBe(true);
-    expect(canProve(card, range('20070316'))).toMatchObject({ok: false, why: 'birthOutside'});
-    expect(canProve(card, range(undefined, '20070314'))).toMatchObject({ok: false, why: 'birthOutside'});
-    expect(canProve({...card, birth: '2007031'}, range('20070101'))).toMatchObject({ok: false, why: 'birthOutside'});
-    expect(canProve({...card, birth: '2007-03-'}, range('20070101'))).toMatchObject({ok: false, why: 'birthOutside'});
+  // The same rule as circuits/mdl/kr-age (some group whose conditions all hold), for a card born 2007-03-15.
+  test('age: the card birth date against the conditions, as the circuit decides', () => {
+    const out = {ok: false, why: 'birthOutside'};
+    expect(canProve(card, ageOf(dates('20070101', '20071231'))).ok).toBe(true);
+    expect(canProve(card, ageOf(dates('20070315', '20070315'))).ok).toBe(true);
+    expect(canProve(card, ageOf(dates('20070315', '99999999'))).ok).toBe(true);
+    expect(canProve(card, ageOf(dates('00000000', '20070315'))).ok).toBe(true);
+    expect(canProve(card, ageOf(dates('20070316', '99999999')))).toMatchObject(out);
+    expect(canProve(card, ageOf(dates('00000000', '20070314')))).toMatchObject(out);
+    // Month-day, wrapping across the year end: 03.15 is inside 12.25-03.15 and outside 12.25-03.14.
+    const md = (from: string, to: string, group = 0): BirthCondition => ({kind: 'range', digits: 'MMDD', from, to, group});
+    expect(canProve(card, ageOf(md('1225', '0315'))).ok).toBe(true);
+    expect(canProve(card, ageOf(md('1225', '0314')))).toMatchObject(out);
+    // The year's last digit 7 as a set.
+    const last = (allowed: number[], group = 0): BirthCondition => ({kind: 'set', digits: '___Y', allowed, group});
+    expect(canProve(card, ageOf(last([1, 3, 5, 7, 9]))).ok).toBe(true);
+    expect(canProve(card, ageOf(last([0, 2, 4, 6, 8])))).toMatchObject(out);
+    // AND in a group: both must hold; OR across groups: one group is enough.
+    expect(canProve(card, ageOf(last([7]), md('0301', '0331')))).toMatchObject({ok: true});
+    expect(canProve(card, ageOf(last([7]), md('0101', '0131')))).toMatchObject(out);
+    expect(canProve(card, ageOf(md('0101', '0131', 0), md('0301', '0331', 1))).ok).toBe(true);
+    expect(canProve(card, ageOf(md('0101', '0131', 0), last([0], 1)))).toMatchObject(out);
+    // Not eight digits: the circuit refuses it, so does the check.
+    expect(canProve({...card, birth: '2007031'}, ageOf(dates('20070101', '99999999')))).toMatchObject(out);
+    expect(canProve({...card, birth: '2007-03-'}, ageOf(dates('20070101', '99999999')))).toMatchObject(out);
   });
 
   test('region: the leading words of the address, and the legal dong, against the listed areas', () => {
@@ -253,7 +298,7 @@ describe('feasibility before proving', () => {
     const noSlot = {...card, ciSlot: undefined};
     const requests: RequestInputs[] = [
       {circuitId: 'mdl_kr_ownership', scope: 's'},
-      {circuitId: 'mdl_kr_age', scope: 's', birthTo: '20250101'},
+      ageOf(dates('00000000', '20250101')),
       {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]},
     ];
     for (const request of requests) {

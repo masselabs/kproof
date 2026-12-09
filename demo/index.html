@@ -28,16 +28,20 @@
           <legend>무엇을 증명받을까요?</legend>
         </fieldset>
 
-        <div class="field" id="field-birthRange" hidden>
-          <span>생년월일 범위</span>
+        <div class="field" id="field-conditions" hidden>
+          <span>생년월일 조건</span>
+          <p class="field-help">버튼으로 시작하거나 조건을 직접 만드세요. 한 묶음 안의 조건은 <b>모두</b> 맞아야 하고(그리고), 묶음이 여럿이면 <b>그중 하나</b>만 맞으면 됩니다(또는). 생년월일 자체는 서비스에 가지 않습니다.</p>
           <div class="presets" id="birth-presets"></div>
-          <div class="range-row">
-            <label class="date-end"><small>생년월일 (이날부터)</small><input type="date" name="birthFrom" min="1900-01-01" aria-label="생년월일 범위 시작" /></label>
-            <span>~</span>
-            <label class="date-end"><small>생년월일 (이날까지)</small><input type="date" name="birthTo" min="1900-01-01" aria-label="생년월일 범위 끝" /></label>
+          <div class="cond-editor" id="cond-editor"></div>
+          <label class="cond-label-field">
+            <small>앱에 보일 요청 문구 (필수, 80자 이내)</small>
+            <input name="label" id="cond-label" maxlength="80" autocomplete="off" placeholder="예: 만 19세 이상" />
+          </label>
+          <div class="cond-preview" id="cond-preview" aria-live="polite">
+            <small>앱에는 문구와 함께 아래 조건이 그대로 보입니다</small>
+            <div id="cond-preview-body"></div>
           </div>
-          <p class="birth-summary" id="birth-summary"></p>
-          <small id="birth-range-note"></small>
+          <small>나이 버튼은 오늘(한국 날짜) 기준 생년월일로 바뀝니다. 비워 둔 시작·끝은 제한 없음입니다.</small>
         </div>
 
         <div class="field region-search" id="field-regions" hidden>
@@ -87,6 +91,7 @@
             <a class="button secondary" id="open-app" href="#">KProof 앱에서 열기</a>
             <p class="status" id="status"></p>
             <p class="note">KProof 앱은 테스트 중입니다.</p>
+            <div class="request-what" id="request-what" hidden></div>
             <dl class="meta">
               <dt>요청 ID</dt><dd id="request-id"></dd>
             </dl>

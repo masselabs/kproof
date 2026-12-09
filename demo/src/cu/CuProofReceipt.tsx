@@ -175,7 +175,7 @@ export default function CuProofReceipt({
                 <dd>{t('요청 ID · 회로 · 상태')}</dd>
               </div>
             </dl>
-            <p>{t('공개 입력에는 요청 범위 해시, nullifier, 생년월일 범위의 시작일과 끝일이 포함됩니다.')}</p>
+            <p>{t('공개 입력에는 요청 범위 해시, nullifier, 생년월일 조건의 해시가 포함됩니다.')}</p>
           </section>
           <section className="cu-private-data">
             <h3>

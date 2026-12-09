@@ -3,7 +3,7 @@
 **English** | [한국어](README.ko.md)
 
 A static page that plays the part of a service asking for a Korea Mobile ID
-proof, built on `@kproof/sdk` (`../sdk`). It picks a question (ID ownership, minimum age, or si/do of residence),
+proof, built on `@kproof/sdk` (`../sdk`). It picks a question (ID ownership, birth-date conditions with a label the app shows, or place of residence),
 asks kproof-server's relay for a request, shows the deep link as a QR code and
 a button, and waits for the KProof app's answer over Socket.IO, polling as a
 fallback. When an answer arrives, the page verifies it twice and shows each
@@ -24,7 +24,7 @@ shows an unknown-tab panel naming it, never another tab. Switching tabs keeps
 each tab's state and the address, and Back/Forward return to the previous tab.
 
 The CU checkout (`src/cu/`, React, loaded on first open) sells one age-19+ item:
-it asks for an `mdl_kr_age` proof of international age 19 or over (`birthRangeForAge({ minAge: 19 })`) and a fresh scope
+it asks for an `mdl_kr_age` proof of international age 19 or over (`ageAtLeast(19, today)`, with a label) and a fresh scope
 (`kproof-demo:cu:checkout:<uuid>`), shows the QR and the app link, and opens the
 received proof two seconds after it arrives. The buyer then verifies it
 on-chain (which completes a dKRW payment receipt, presentation only: no wallet,

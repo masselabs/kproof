@@ -223,6 +223,62 @@ describe('the request screen and the request condition', () => {
 });
 
 /**
+ * An age request: the service's label as the headline, and under it every
+ * condition written out by the SDK, groups joined by 또는. The label is the
+ * service's own words; the lines are what is actually asked.
+ *   integrity → every condition is shown, none hidden behind the label
+ *   boundary  → an 80-character label and 16 conditions (16 groups) are all on screen
+ *   hostile   → a label of markup is shown as text
+ */
+describe('an age request on the request screen', () => {
+  const lineTexts = (root: ReactTestRenderer) =>
+    root.root.findAll((n) => n.props.testID === 'request-condition-line' && isHost(n, 'Text')).map((n) => n.children.filter((c) => typeof c === 'string').join(''));
+  const age = (label: string, conditions: unknown[]): ProofRequest => ({
+    ...REQUEST,
+    circuitId: 'mdl_kr_age',
+    inputs: {circuitId: 'mdl_kr_age', scope: 's', label, conditions} as never,
+  });
+
+  it('shows the label large and every condition line under it, groups joined by 또는', async () => {
+    session.setPendingRequest(
+      age('20대 1월생 이벤트', [
+        {kind: 'range', digits: 'YYYYMMDD', from: '19961210', to: '20061209', group: 0},
+        {kind: 'range', digits: 'MM', from: '01', to: '01', group: 0},
+        {kind: 'set', digits: '___Y', allowed: [0, 2, 4, 6, 8], group: 1},
+      ]),
+    );
+    const screen = await render(RequestScreen);
+    const all = shownText(screen);
+    expect(all).toContain('20대 1월생 이벤트');
+    expect(lineTexts(screen)).toEqual(['생년월일 1996.12.10–2006.12.09', '월 01', '출생 연도 끝자리 0·2·4·6·8 중 하나']);
+    expect(screen.root.findAll((n) => n.props.testID === 'request-condition-or' && isHost(n, 'Text'))).toHaveLength(1);
+    expect(all).toContain('그리고');
+    await act(async () => screen.unmount());
+  });
+
+  it('an 80-character label and 16 conditions are all on screen', async () => {
+    const label = '가나다라마바사아자차'.repeat(8);
+    const conditions = Array.from({length: 16}, (_, i) => ({kind: 'range', digits: 'DD', from: String(i + 1).padStart(2, '0'), to: String(i + 1).padStart(2, '0'), group: i}));
+    session.setPendingRequest(age(label, conditions));
+    const screen = await render(RequestScreen);
+    expect(shownText(screen)).toContain(label);
+    expect(lineTexts(screen)).toHaveLength(16);
+    expect(lineTexts(screen)[15]).toBe('일 16');
+    expect(screen.root.findAll((n) => n.props.testID === 'request-condition-or' && isHost(n, 'Text'))).toHaveLength(15);
+    await act(async () => screen.unmount());
+  });
+
+  it('a label of markup is shown as text', async () => {
+    const hostile = '<b>만 19세</b> & \'; DROP';
+    session.setPendingRequest(age(hostile, [{kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071209', group: 0}]));
+    const screen = await render(RequestScreen);
+    expect(screen.root.findAll((n) => isHost(n, 'Text') && n.children.includes(hostile))).toHaveLength(1);
+    expect(lineTexts(screen)).toEqual(['생년월일 2007.12.09 이하']);
+    await act(async () => screen.unmount());
+  });
+});
+
+/**
  * Going back to the app that asked after the person declines.
  *
  * EDGE-CASE MATRIX → coverage

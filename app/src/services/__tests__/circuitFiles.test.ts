@@ -102,11 +102,11 @@ describe('circuit files from the app package', () => {
     const paths = await ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet);
     expect(paths).toEqual({
       json: `${BUNDLE}/mdl_kr_age.json`,
-      srs: `${IOS_COPY}/mdl_kr_ownership_age.srs`,
+      srs: `${IOS_COPY}/mdl_kr_age.srs`,
       vk: `${BUNDLE}/mdl_kr_age.vk`,
     });
-    expect(f.copies).toEqual(['mdl_kr_ownership_age.srs']);
-    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(f.copies).toEqual(['mdl_kr_age.srs']);
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_age.srs'));
     expect(f.hashes).toEqual(expect.arrayContaining([paths.json, paths.vk, `${paths.srs}.partial`]));
   });
 
@@ -143,13 +143,13 @@ describe('circuit files from the app package', () => {
 
   test.each(['ios', 'android'] as const)('%s: a reference string missing from the package is E2003 naming the file', async (platform) => {
     const f = fake(platform);
-    f.pkg.delete('mdl_kr_ownership_age.srs');
-    f.files.delete(`${BUNDLE}/mdl_kr_ownership_age.srs`);
-    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet));
+    f.pkg.delete('mdl_kr_age.srs');
+    f.files.delete(`${BUNDLE}/mdl_kr_age.srs`);
+    const err = await failure(ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet));
     expect(err.code).toBe('E2003');
-    expect(err.detail).toBe('circuit file mdl_kr_ownership_age.srs is not in the app package');
-    // Nothing is left under the shared reference string's name; files checked before it may stay (they are correct copies).
-    expect([...f.files.keys()].filter((p) => p.includes('mdl_kr_ownership_age.srs'))).toEqual([]);
+    expect(err.detail).toBe('circuit file mdl_kr_age.srs is not in the app package');
+    // Nothing is left under the reference string's name; files checked before it may stay (they are correct copies).
+    expect([...f.files.keys()].filter((p) => p.includes('mdl_kr_age.srs'))).toEqual([]);
   });
 
   test('Android: an asset that exists but cannot be opened is E2003 naming the file, and leaves nothing behind', async () => {
@@ -211,23 +211,26 @@ describe('circuit files from the app package', () => {
     f.copies.length = 0;
     const logs: string[] = [];
     await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', (m) => logs.push(m));
-    expect(f.copies).toEqual(['mdl_kr_ownership_age.srs']);
-    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(f.copies).toEqual(['mdl_kr_ownership.srs']);
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership.srs'));
     expect(logs.join('\n')).toMatch(/copy digest truncated is not the pinned/);
   });
 
-  test.each(['ios', 'android'] as const)('%s: ownership and age share one reference string, copied once even when both ask at once', async (platform) => {
+  // Since age v7 (2^17 against ownership's 2^16) every circuit has its own
+  // reference string; two circuits asking at once each copy their own, once.
+  test.each(['ios', 'android'] as const)('%s: each circuit has its own reference string, copied once even when two ask at once', async (platform) => {
     const f = fake(platform);
-    const [own, age] = await Promise.all([
+    const [own, age, again] = await Promise.all([
       ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet),
       ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet),
+      ensureCircuitFiles(f.storage, 'mdl_kr_age', quiet),
     ]);
-    expect(own.srs).toBe(age.srs);
-    expect(own.json).not.toBe(age.json);
-    expect(own.vk).not.toBe(age.vk);
-    expect(f.copies.filter((n) => n === 'mdl_kr_ownership_age.srs')).toHaveLength(1);
-    expect(artifactsFor('mdl_kr_ownership').srs).toBe(artifactsFor('mdl_kr_age').srs);
-    expect(artifactsFor('mdl_kr_region').srs).not.toBe(artifactsFor('mdl_kr_age').srs);
+    expect(own.srs).not.toBe(age.srs);
+    expect(again.srs).toBe(age.srs);
+    expect(f.copies.filter((n) => n === 'mdl_kr_age.srs')).toHaveLength(1);
+    expect(f.copies.filter((n) => n === 'mdl_kr_ownership.srs')).toHaveLength(1);
+    const srs = CIRCUIT_IDS.map((id) => artifactsFor(id).srs.name);
+    expect(new Set(srs).size).toBe(CIRCUIT_IDS.length);
   });
 
   test('unknown circuit ids throw naming the known ones', async () => {
@@ -244,8 +247,8 @@ describe('circuit files from the app package', () => {
       const a = artifactsFor(id);
       for (const file of [a.json, a.srs, a.vk]) expect(names.has(file.name)).toBe(true);
     }
-    // Three circuits, three files each, one reference string shared: eight files.
-    expect(PACKAGED_CIRCUIT_FILES).toHaveLength(8);
+    // Three circuits, three files each: nine files.
+    expect(PACKAGED_CIRCUIT_FILES).toHaveLength(9);
   });
 });
 
@@ -307,7 +310,7 @@ describe('old downloaded circuit files', () => {
     expect(f.unlinked).toEqual([]);
 
     // The new location is untouched by the cleanup.
-    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership_age.srs'));
+    expect(f.files.get(paths.srs)).toBe(pinned('mdl_kr_ownership.srs'));
     expect(f.files.get(`${f.storage.copyDir}/bn254-crs/bn254_g1.dat`)).toBe('points');
     f.copies.length = 0;
     await ensureCircuitFiles(f.storage, 'mdl_kr_ownership', quiet);

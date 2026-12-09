@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NETWORKS, checkAnswer, scopeHash, type RelayClientOptions, type RequestStatus } from '@kproof/sdk';
+import { NETWORKS, ageAtLeast, checkAnswer, conditionSetHash, scopeHash, type RelayClientOptions, type RequestStatus } from '@kproof/sdk';
 import CuDemo from '../cu/CuDemo';
 import { cuVerifierContract, type CuEnv } from '../cu/env';
 import { CU_LANGUAGE_STORAGE_KEY } from '../cu/i18n';
@@ -34,13 +34,15 @@ let host: HTMLDivElement;
 let root: Root;
 let update: (status: RequestStatus) => void;
 const word = (value: number) => '0x' + value.toString(16).padStart(64, '0');
-function answer(scope: string): RequestStatus {
+// International age 19 or older on 2026-10-29: born on or before 2007-10-29.
+const born = (from: string, to: string) => [{ kind: 'range' as const, digits: 'YYYYMMDD', from, to, group: 0 }];
+function answer(scope: string, conditions = born('00000000', '20071029')): RequestStatus {
   return {
     requestId: 'cu-request',
     status: 'completed',
     circuit: 'mdl_kr_age',
     proof: '0x1234',
-    publicInputs: [...Array.from(scopeHash(scope), word), ...Array(32).fill(word(0)), word(0), word(20071029)],
+    publicInputs: [...Array.from(scopeHash(scope), word), ...Array(32).fill(word(0)), ...Array.from(conditionSetHash(conditions), word)],
   };
 }
 async function click(label: string) {
@@ -112,7 +114,11 @@ describe('CU optional proof verification', () => {
     await click('성인인증 및 결제 시작');
     expect(external.create).toHaveBeenCalledWith(
       'mdl_kr_age',
-      { scope: expect.stringMatching(/^kproof-demo:cu:checkout:/), birthTo: '20071029' },
+      {
+        scope: expect.stringMatching(/^kproof-demo:cu:checkout:/),
+        label: '만 19세 조건',
+        conditions: [{ kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071029', group: 0 }],
+      },
       expect.stringContaining('CU')
     );
     expect(host.querySelector('a.cu-primary')?.getAttribute('href')).toMatch(/^kproof:/);
@@ -123,7 +129,7 @@ describe('CU optional proof verification', () => {
     expect(modal().hasAttribute('open')).toBe(true);
     expect(status()).toContain('처리 방식 선택');
     expect(modal().textContent).toContain('2 bytes');
-    expect(modal().textContent).toContain('검증용 공개 입력 66개');
+    expect(modal().textContent).toContain('검증용 공개 입력 96개');
     expect(JSON.parse(modal().querySelector('pre')!.textContent!)).toEqual(
       answer(external.create.mock.calls[0]![1].scope)
     );
@@ -214,9 +220,9 @@ describe('CU optional proof verification', () => {
     'rejects a mismatched %s before invoking either verifier',
     async (fault) => {
       await click('성인인증 및 결제 시작');
-      const result = answer(fault === 'scope' ? 'another-checkout' : external.create.mock.calls[0]![1].scope);
-      if (fault === 'range end') result.publicInputs![65] = word(20071030);
-      if (fault === 'range start') result.publicInputs![64] = word(19000101);
+      const scope = fault === 'scope' ? 'another-checkout' : external.create.mock.calls[0]![1].scope;
+      const conditions = { 'range end': born('00000000', '20071030'), 'range start': born('19000101', '20071029') }[fault as string];
+      const result = answer(scope, conditions);
       if (fault === 'circuit') result.circuit = 'mdl_kr_ownership';
       await deliver(result);
       await click('온체인 검증 및 결제 실행');
@@ -327,7 +333,7 @@ describe('CU optional proof verification', () => {
     const result = answer('test');
     result.publicInputs = ['0x01'];
     expect(
-      checkAnswer({ circuitId: 'mdl_kr_age', inputs: { scope: 'test', birthTo: '20071029' } }, result, {
+      checkAnswer({ circuitId: 'mdl_kr_age', inputs: { scope: 'test', label: '만 19세 조건', conditions: ageAtLeast(19, new Date('2026-10-29T00:00:00+09:00')) } }, result, {
         environment: 'staging',
       }).valid
     ).toBe(false);

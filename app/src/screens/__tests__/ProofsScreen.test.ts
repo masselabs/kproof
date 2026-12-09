@@ -3,9 +3,10 @@
  * React Native, the server and the in-app request stood in for.
  *
  * EDGE-CASE MATRIX → coverage
- *   integrity → each age preset makes the request's birth range (birthRangeForAge today); the line under it says who it admits
- *   integrity → a range set by hand (iOS sheet done / Android dialog set) goes into the request exactly; cancel and dismiss change nothing
- *   boundary  → first after last refused in red; same day at both ends allowed; one end open allowed; both open refused; picker bounded 1900-01-01..today
+ *   integrity → each age preset asks exactly the SDK helper's conditions with its label
+ *   integrity → rows edited by hand (dates, digits, digit sets; AND rows, OR blocks) go into the request exactly; cancel and dismiss change nothing
+ *   boundary  → 16 conditions at most (add buttons off, reason shown); empty label, 81 characters, empty digit set, no condition refused with a reason
+ *   contract  → the preview shows the label and every condition line the request screen will show
  *   integrity → the in-app request carries exactly the picked places, in order
  *   contract  → a search result becomes a place at the chosen depth; the same place twice is one place
  *   boundary  → 16 places at most (17 si/do offered); add is off at 16
@@ -69,7 +70,9 @@ jest.mock('../../services/inAppProof', () => ({
   },
 }));
 
-import {birthRangeForAge} from '@kproof/sdk';
+import {ageAtLeast, ageAtMost, ageBetween, allOf, bornInMonth, yearLastDigitIn, type BirthCondition} from '@kproof/sdk';
+import {ageAsk} from '../ProofsScreen';
+import {fromConditions} from '../../domain/conditionForm';
 import i18n from '../../i18n';
 import {session} from '../../state/session';
 import {ProofsScreen} from '../ProofsScreen';
@@ -126,120 +129,159 @@ beforeEach(async () => {
   await i18n.changeLanguage('ko');
 });
 
-describe('age', () => {
-  it.each([
-    ['adult', {minAge: 19}],
-    ['minor', {maxAge: 18}],
-    ['twenties', {minAge: 20, maxAge: 29}],
-    ['upTo30s', {maxAge: 39}],
-    ['senior', {minAge: 65}],
-  ] as const)('the %s preset asks for its birth range and says who it admits', async (key, ages) => {
-    const root = await render();
-    await press(root, `proofs-age-${key}`);
-    expect(byId(root, `proofs-age-${key}`)!.props.accessibilityState).toEqual({selected: true});
-    const range = birthRangeForAge(ages, new Date());
-    const admits = textOf(byId(root, 'proofs-age-admits')!.parent!);
-    for (const end of [range.birthFrom, range.birthTo]) {
-      if (end !== undefined) expect(admits).toContain(`${end.slice(0, 4)}.${end.slice(4, 6)}.${end.slice(6, 8)}`);
-    }
-    await press(root, 'proofs-try-mdl_kr_age');
-    expect(mockAsks).toEqual([{circuitId: 'mdl_kr_age', ...range}]);
-  });
-});
-
-describe('age, set by hand', () => {
-  const dots = (ymd: string) => `${ymd.slice(0, 4)}.${ymd.slice(4, 6)}.${ymd.slice(6, 8)}`;
-  const fieldText = (root: ReactTestRenderer, id: string) => textOf(byId(root, id)!);
+describe('age: presets, the condition editor, the label', () => {
+  const lines = (root: ReactTestRenderer) =>
+    root.root.findAll((n) => n.props.testID === 'proofs-age-line' && isHost(n, 'Text')).map((n) => n.children.filter((c) => typeof c === 'string').join(''));
   const modalOpen = (root: ReactTestRenderer, id: string) =>
     root.root.findAll((n) => isHost(n, 'Modal')).some((m) => m.props.visible === true && m.findAll((c) => c.props.testID === `${id}-picker`).length > 0);
-  // Turn the iOS wheel to a day, then press done (or cancel).
   async function pickIos(root: ReactTestRenderer, id: string, date: Date, finish: 'done' | 'cancel' = 'done') {
     await press(root, id);
     expect(modalOpen(root, id)).toBe(true);
     const picker = root.root.findAll((n) => n.props.testID === `${id}-picker` && isHost(n, 'DateTimePicker'))[0]!;
     await act(async () => picker.props.onChange({type: 'set'}, date));
     await press(root, `${id}-${finish}`);
-    expect(modalOpen(root, id)).toBe(false);
   }
+  async function typeIn(root: ReactTestRenderer, id: string, text: string) {
+    await act(async () => {
+      byId(root, id)!.props.onChangeText(text);
+    });
+  }
+  const asked = () => mockAsks[mockAsks.length - 1] as {circuitId: string; label: string; conditions: BirthCondition[]};
   afterEach(() => {
     mockPlatform.OS = 'ios';
     mockAndroidOpen.mockReset();
   });
 
-  it('a preset fills both fields; a field it leaves open says no limit', async () => {
+  it.each([
+    ['adult', '만 19세 이상', () => ageAtLeast(19, new Date())],
+    ['minor', '만 19세 미만', () => ageAtMost(18, new Date())],
+    ['twenties', '20대', () => ageBetween(20, 29, new Date())],
+    ['upTo30s', '30대 이하', () => ageAtMost(39, new Date())],
+    ['january', '1월생', () => bornInMonth(1)],
+    ['evenYear', '짝수 해 출생', () => yearLastDigitIn([0, 2, 4, 6, 8])],
+    ['twentiesJanuary', '20대이면서 1월생', () => allOf(ageBetween(20, 29, new Date()), bornInMonth(1))],
+  ] as const)('the %s preset asks exactly its conditions with its label', async (key, label, make) => {
     const root = await render();
-    await press(root, 'proofs-age-twenties');
-    const range = birthRangeForAge({minAge: 20, maxAge: 29}, new Date());
-    expect(fieldText(root, 'proofs-birth-from')).toContain(dots(range.birthFrom!));
-    expect(fieldText(root, 'proofs-birth-to')).toContain(dots(range.birthTo!));
-    await press(root, 'proofs-age-adult');
-    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
-    expect(byId(root, 'proofs-birth-from-clear')).toBeUndefined();
-  });
-
-  it('on iOS a date picked and done sets that end, clears the preset, and goes into the request exactly', async () => {
-    const root = await render();
-    await press(root, 'proofs-age-twenties');
-    await pickIos(root, 'proofs-birth-from', new Date(1990, 2, 5));
-    await pickIos(root, 'proofs-birth-to', new Date(1999, 11, 31));
-    expect(fieldText(root, 'proofs-birth-from')).toContain('1990.03.05');
-    for (const key of ['adult', 'twenties']) expect(byId(root, `proofs-age-${key}`)!.props.accessibilityState).toEqual({selected: false});
-    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('1990.03.05부터 1999.12.31 사이에 태어난 사람');
+    await press(root, `proofs-age-${key}`);
+    expect(byId(root, `proofs-age-${key}`)!.props.accessibilityState).toEqual({selected: true});
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe(label);
     await press(root, 'proofs-try-mdl_kr_age');
-    expect(mockAsks).toEqual([{circuitId: 'mdl_kr_age', birthFrom: '19900305', birthTo: '19991231'}]);
+    expect(asked()).toEqual({circuitId: 'mdl_kr_age', label, conditions: make()});
   });
 
-  it('on iOS cancel leaves the end and the preset as they were', async () => {
+  it('the preview shows the label and every condition line, groups joined by 또는', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twentiesJanuary');
+    const preview = textOf(byId(root, 'proofs-age-preview')!);
+    expect(preview).toContain('20대이면서 1월생');
+    expect(lines(root)).toHaveLength(2);
+    expect(lines(root)[1]).toBe('그리고 월 01');
+    await press(root, 'proofs-age-yearEnd');
+    expect(lines(root)).toEqual(['• 월·일 12.25–01.05 (해를 넘김)']);
+  });
+
+  it('on iOS a whole-date row picked by hand changes that end, clears the preset, and goes into the request', async () => {
     const root = await render();
     await press(root, 'proofs-age-twenties');
-    const before = fieldText(root, 'proofs-birth-from');
-    await pickIos(root, 'proofs-birth-from', new Date(1950, 0, 1), 'cancel');
-    expect(fieldText(root, 'proofs-birth-from')).toBe(before);
+    await pickIos(root, 'cond-0-0-from', new Date(1990, 2, 5));
+    await pickIos(root, 'cond-0-0-to', new Date(1999, 11, 31));
+    expect(textOf(byId(root, 'cond-0-0-from')!)).toContain('1990.03.05');
+    expect(byId(root, 'proofs-age-twenties')!.props.accessibilityState).toEqual({selected: false});
+    await typeIn(root, 'proofs-age-label', '1990년대생 이벤트');
+    await press(root, 'proofs-try-mdl_kr_age');
+    expect(asked()).toEqual({circuitId: 'mdl_kr_age', label: '1990년대생 이벤트', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '19900305', to: '19991231', group: 0}]});
+  });
+
+  it('on iOS cancel leaves the end as it was', async () => {
+    const root = await render();
+    await press(root, 'proofs-age-twenties');
+    const before = textOf(byId(root, 'cond-0-0-from')!);
+    await pickIos(root, 'cond-0-0-from', new Date(1950, 0, 1), 'cancel');
+    expect(textOf(byId(root, 'cond-0-0-from')!)).toBe(before);
     expect(byId(root, 'proofs-age-twenties')!.props.accessibilityState).toEqual({selected: true});
   });
 
   it('on Android the system date dialog opens within 1900-01-01..today; set changes the end, dismissed does not', async () => {
     mockPlatform.OS = 'android';
     const root = await render();
-    await press(root, 'proofs-birth-from');
+    await press(root, 'cond-0-0-from');
     expect(mockAndroidOpen).toHaveBeenCalledTimes(1);
     const opts = mockAndroidOpen.mock.calls[0]![0] as {mode: string; minimumDate: Date; maximumDate: Date; onChange: (e: {type: string}, d?: Date) => void};
     expect(opts.mode).toBe('date');
     expect(opts.minimumDate).toEqual(new Date(1900, 0, 1));
     expect(opts.maximumDate.getTime()).toBeLessThanOrEqual(Date.now());
     await act(async () => opts.onChange({type: 'dismissed'}, undefined));
-    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
+    expect(textOf(byId(root, 'cond-0-0-from')!)).toContain('제한 없음');
     await act(async () => opts.onChange({type: 'set'}, new Date(1980, 6, 1)));
-    expect(fieldText(root, 'proofs-birth-from')).toContain('1980.07.01');
-    // No iOS sheet on Android.
+    expect(textOf(byId(root, 'cond-0-0-from')!)).toContain('1980.07.01');
     expect(root.root.findAll((n) => isHost(n, 'Modal'))).toHaveLength(0);
   });
 
-  it('a first date after the last is said in red and cannot be asked for', async () => {
+  it('the editor: AND inside a block, OR as a new block, and the request carries exactly those groups', async () => {
     const root = await render();
-    await press(root, 'proofs-age-twenties');
-    await pickIos(root, 'proofs-birth-from', new Date(2005, 0, 1));
-    await pickIos(root, 'proofs-birth-to', new Date(2000, 0, 1));
-    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('시작일이 끝일보다 늦습니다');
-    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
-    // The same day at both ends is one day, and allowed.
-    await pickIos(root, 'proofs-birth-to', new Date(2005, 0, 1));
-    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('2005.01.01부터 2005.01.01 사이에 태어난 사람');
-    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(false);
+    await press(root, 'proofs-age-january');
+    // Block 0: month 01 AND a year's last digit in 0, 2.
+    await press(root, 'cond-add-and-0');
+    await press(root, 'cond-0-1-what-yearLast');
+    await press(root, 'cond-0-1-digit-2');
+    await press(root, 'cond-0-1-digit-0');
+    // Block 1: month-day 12.25-01.05 (wrapping).
+    await press(root, 'cond-add-or');
+    await press(root, 'cond-1-0-what-monthDay');
+    await typeIn(root, 'cond-1-0-from', '1225');
+    await typeIn(root, 'cond-1-0-to', '01x05');
+    expect(byId(root, 'cond-1-0-to')!.props.value).toBe('0105');
+    expect(root.root.findAll((n) => n.props.testID === 'cond-or' && isHost(n, 'Text'))).toHaveLength(1);
+    await typeIn(root, 'proofs-age-label', '짝수 해 1월생 또는 연말연시생');
+    await press(root, 'proofs-try-mdl_kr_age');
+    expect(asked()).toEqual({
+      circuitId: 'mdl_kr_age',
+      label: '짝수 해 1월생 또는 연말연시생',
+      conditions: [
+        {kind: 'range', digits: 'MM', from: '01', to: '01', group: 0},
+        {kind: 'set', digits: '___Y', allowed: [0, 2], group: 0},
+        {kind: 'range', digits: 'MMDD', from: '1225', to: '0105', group: 1},
+      ],
+    });
+    // Removing the only row of block 1 removes the block.
+    await press(root, 'cond-1-0-remove');
+    expect(root.root.findAll((n) => n.props.testID === 'cond-or' && isHost(n, 'Text'))).toHaveLength(0);
   });
 
-  it('clearing an end leaves an open range; clearing both asks for a date and cannot be asked for', async () => {
+  it('16 conditions at most: the add buttons turn off and say why', async () => {
     const root = await render();
-    await press(root, 'proofs-age-twenties');
-    await press(root, 'proofs-birth-from-clear');
-    expect(fieldText(root, 'proofs-birth-from')).toContain('제한 없음');
-    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('또는 그 전에 태어난 사람');
-    await press(root, 'proofs-birth-to-clear');
-    expect(textOf(byId(root, 'proofs-age-admits')!.parent!)).toContain('생년월일을 하나 이상 고르세요');
+    await press(root, 'proofs-age-january');
+    for (let i = 1; i < 16; i++) await press(root, 'cond-add-and-0');
+    expect(byId(root, 'cond-add-and-0')!.props.disabled).toBe(true);
+    expect(byId(root, 'cond-add-or')!.props.disabled).toBe(true);
+    expect(textOf(byId(root, 'cond-full')!.parent!)).toContain('조건은 모두 16개까지입니다.');
+    // New rows are month-day ranges with no end yet: said, and not asked for.
+    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('월·일: 범위의 시작이나 끝을 적으세요.');
     expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
-    // A preset brings it back.
-    await press(root, 'proofs-age-adult');
-    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(false);
+  });
+
+  it('an empty label, a digit set with no digit, and no condition at all are said and cannot be asked for', async () => {
+    const root = await render();
+    await typeIn(root, 'proofs-age-label', '   ');
+    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('요청 문구를 적으세요.');
+    expect(byId(root, 'proofs-try-mdl_kr_age')!.props.disabled).toBe(true);
+    await typeIn(root, 'proofs-age-label', '짝수 해');
+    await press(root, 'cond-0-0-what-yearLast');
+    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('연도 끝자리: 허용할 숫자를 하나 이상 고르세요.');
+    await press(root, 'cond-0-0-remove');
+    expect(textOf(byId(root, 'proofs-age-problem')!.parent!)).toContain('조건을 하나 이상 추가하세요.');
+    expect(byId(root, 'cond-add-or')!.props.disabled).toBe(false);
+    expect(mockAsks).toEqual([]);
+  });
+
+  it('ageAsk: an 81-character label and a malformed end are refused with a reason', () => {
+    const blocks = fromConditions(bornInMonth(1));
+    expect(ageAsk(blocks, '가'.repeat(80))).toMatchObject({ok: true});
+    expect(ageAsk(blocks, '가'.repeat(81))).toEqual({ok: false, problem: '요청 문구는 80자까지입니다.'});
+    const bad = [[{...blocks[0]![0]!, from: '1'}]];
+    expect(ageAsk(bad, '1월생')).toEqual({ok: false, problem: '월: 2자리 숫자로 적으세요.'});
+    const year = [[{what: 'year' as const, mode: 'range' as const, from: '199', to: '', allowed: []}]];
+    expect(ageAsk(year, '1990년대')).toEqual({ok: false, problem: '출생 연도: 4자리 숫자로 적으세요.'});
   });
 });
 

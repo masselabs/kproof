@@ -45,7 +45,7 @@ import en from '../locales/en.json';
 import ko from '../locales/ko.json';
 import {SI_DO} from '../../domain/regions';
 import {session} from '../../state/session';
-import {birthRangePhrase, cannotText, durationText, regionName, regionsPhrase} from '../../ui/describe';
+import {cannotText, conditionLines, durationText, questionText, regionName, regionsPhrase, shortWhat} from '../../ui/describe';
 import {ErrorModal} from '../../ui/ErrorModal';
 import {SettingsLanguageScreen} from '../../screens/SettingsLanguageScreen';
 
@@ -238,22 +238,26 @@ describe('words that depend on the language', () => {
     expect(en.cannot.noNullifierSource).not.toBe(ko.cannot.noNullifierSource);
   });
 
-  it('a birth range reads as an age today, a birth year, or dates', async () => {
-    const ON = new Date('2026-12-07T15:00:00Z'); // 2026-12-08 in Korea
+  it('an age request reads as the service label, with every condition written out in the app language', async () => {
+    const inputs = {
+      circuitId: 'mdl_kr_age' as const,
+      scope: 's',
+      label: '20대 1월생 또는 짝수 해',
+      conditions: [
+        {kind: 'range' as const, digits: 'YYYYMMDD', from: '19961210', to: '20061209', group: 0},
+        {kind: 'range' as const, digits: 'MM', from: '01', to: '01', group: 0},
+        {kind: 'set' as const, digits: '___Y', allowed: [8, 0, 2, 4, 6], group: 1},
+      ],
+    };
     await i18n.changeLanguage('ko');
-    expect(birthRangePhrase({birthTo: '20071208'}, ON)).toBe('만 19세 이상');
-    expect(birthRangePhrase({birthFrom: '19841209', birthTo: '19851208'}, ON)).toBe('만 41세');
-    expect(birthRangePhrase({birthFrom: '19761209', birthTo: '19861208'}, ON)).toBe('만 40~49세');
-    expect(birthRangePhrase({birthFrom: '20121209'}, ON)).toBe('만 13세 이하');
-    expect(birthRangePhrase({birthFrom: '19850101', birthTo: '19851231'}, ON)).toBe('1985년생');
-    expect(birthRangePhrase({birthFrom: '19850301', birthTo: '19860228'}, ON)).toBe('1985.03.01~1986.02.28 출생');
-    expect(birthRangePhrase({birthTo: '20071207'}, ON)).toBe('2007.12.07 이전 출생');
-    expect(birthRangePhrase({birthFrom: '19850301'}, ON)).toBe('1985.03.01 이후 출생');
-    // The same range a day later is no longer an exact age; it reads as a date.
-    expect(birthRangePhrase({birthTo: '20071208'}, new Date('2026-12-08T15:00:00Z'))).toBe('2007.12.08 이전 출생');
+    expect(questionText(inputs)).toBe('20대 1월생 또는 짝수 해');
+    expect(shortWhat(inputs)).toBe('20대 1월생 또는 짝수 해');
+    expect(cannotText('birthOutside', inputs)).toContain('20대 1월생 또는 짝수 해');
+    expect(conditionLines(inputs.conditions)).toEqual([['생년월일 1996.12.10–2006.12.09', '월 01'], ['출생 연도 끝자리 0·2·4·6·8 중 하나']]);
     await i18n.changeLanguage('en');
-    expect(birthRangePhrase({birthTo: '20071208'}, ON)).toBe('aged 19 or over');
-    expect(birthRangePhrase({birthFrom: '19850101', birthTo: '19851231'}, ON)).toBe('born in 1985');
+    // The label is the service's own words, in its own language.
+    expect(questionText(inputs)).toBe('20대 1월생 또는 짝수 해');
+    expect(conditionLines(inputs.conditions)).toEqual([['Birth date 1996.12.10–2006.12.09', 'Month 01'], ['Last digit of the birth year one of 0, 2, 4, 6, 8']]);
   });
 
   it('a list of areas reads as one place or "one of"', async () => {

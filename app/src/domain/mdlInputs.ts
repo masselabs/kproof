@@ -3,7 +3,7 @@
  * order of each circuit's `main()` at the pinned circuits commit:
  *
  *   mdl_kr_ownership(scope, nullifier_value, disclose_flags, owner_commit, ci, name, birth_date, telno, sex)
- *   mdl_kr_age      (scope, nullifier_value, birth_from, birth_to, ci, birth_date)
+ *   mdl_kr_age      (scope, nullifier_value, condition_set, ci, birth_date, conditions[16][12])
  *   mdl_kr_region   (scope, nullifier_value, region_set, ci, address, level, with_dong, with_complex, with_building, regions[16][32])
  *
  * Ported from proofport-app src/utils/mdlKr.ts (v4 layout), with ethers
@@ -13,13 +13,15 @@
  *   ci[88]      = the slot domain/ciSlot.ts builds (CI, or tagged name+birth+RRN)
  *   region_set  = keccak of the requested areas' 16 sorted entries (SDK regionSetHash);
  *                 the same 16 entries are the private `regions`
+ *   condition_set = keccak of the 16 twelve-byte condition slots (SDK conditionSetHash);
+ *                 the same 192 bytes are the private `conditions`
  *
  * KProof answers ownership requests anonymously (disclose_flags = 0,
  * owner_commit = 32 zero bytes); nothing about the holder is disclosed.
  */
 import {keccak_256} from '@noble/hashes/sha3';
 import {concatBytes, utf8Encode} from './bytes';
-import {OPEN_BIRTH_FROM, OPEN_BIRTH_TO, regionSetBytes, regionSetHash} from '@kproof/sdk';
+import {conditionSetBytes, conditionSetHash, regionSetBytes, regionSetHash} from '@kproof/sdk';
 import type {RequestInputs} from './request';
 
 export const CI_LEN = 88;
@@ -88,11 +90,10 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs): s
       return [
         ...dec(base.scope),
         ...dec(base.nullifier),
-        // Open ends as the circuit and the SDK write them.
-        String(request.birthFrom ?? OPEN_BIRTH_FROM),
-        String(request.birthTo ?? OPEN_BIRTH_TO),
+        ...dec(conditionSetHash(request.conditions)),
         ...dec(base.ci),
         ...dec(birth),
+        ...dec(conditionSetBytes(request.conditions)),
       ];
     }
     case 'mdl_kr_region': {
@@ -118,6 +119,6 @@ export function buildCircuitInputs(card: CardSecrets, request: RequestInputs): s
 /** Expected flat lengths, from the `main()` signatures above. */
 export const FLAT_LENGTH = {
   mdl_kr_ownership: 32 + 32 + 1 + 32 + CI_LEN + NAME_MAX + BIRTH_LEN + TELNO_MAX + 1,
-  mdl_kr_age: 32 + 32 + 1 + 1 + CI_LEN + BIRTH_LEN,
+  mdl_kr_age: 32 + 32 + 32 + CI_LEN + BIRTH_LEN + 16 * 12,
   mdl_kr_region: 32 + 32 + 32 + CI_LEN + ADDRESS_MAX + 1 + 1 + 1 + 1 + REGION_SET_MAX * 32,
 } as const;

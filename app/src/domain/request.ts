@@ -13,7 +13,7 @@ import {RELAY_CALLBACK_PATH, type EnvRow} from '../config/env';
 import {isCircuitId, type CircuitId} from '../config/circuits';
 import {AppError} from '../errors';
 import {decodeBase64Url, utf8Decode} from './bytes';
-import {InputError, checkBirthRange, checkRegions, type RegionArea} from '@kproof/sdk';
+import {InputError, checkConditions, checkLabel, checkRegions, type BirthCondition, type RegionArea} from '@kproof/sdk';
 
 export const APP_SCHEME = 'kproof';
 export const REQUEST_ROUTE = 'proof-request';
@@ -35,7 +35,7 @@ const TEXT_CONTROL_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export type RequestInputs =
   | {circuitId: 'mdl_kr_ownership'; scope: string}
-  | {circuitId: 'mdl_kr_age'; scope: string; birthFrom?: string; birthTo?: string}
+  | {circuitId: 'mdl_kr_age'; scope: string; label: string; conditions: BirthCondition[]}
   | {circuitId: 'mdl_kr_region'; scope: string; regions: RegionArea[]};
 
 /**
@@ -65,7 +65,7 @@ export interface ProofRequest {
 /** Which input keys each circuit takes. Anything else in `inputs` is refused. */
 const INPUT_KEYS: Readonly<Record<CircuitId, readonly string[]>> = {
   mdl_kr_ownership: ['scope'],
-  mdl_kr_age: ['scope', 'birthFrom', 'birthTo'],
+  mdl_kr_age: ['scope', 'label', 'conditions'],
   mdl_kr_region: ['scope', 'regions'],
 };
 
@@ -167,10 +167,12 @@ function checkInputs(circuitId: CircuitId, raw: unknown, topLevelScope: unknown)
     case 'mdl_kr_ownership':
       return {circuitId, scope};
     case 'mdl_kr_age': {
-      // The SDK's rules: a birth-date range, at least one end, real days, start not after end.
+      // The SDK's rules: the service's label (shown to the person) and 1 to 16
+      // well-formed birth-date conditions (docs/age-conditions-design.md).
       try {
-        const range = checkBirthRange({birthFrom: raw.birthFrom, birthTo: raw.birthTo});
-        return {circuitId, scope, ...range};
+        const label = checkLabel(raw.label);
+        const conditions = checkConditions(raw.conditions);
+        return {circuitId, scope, label, conditions};
       } catch (err) {
         if (err instanceof InputError) fail('E1005', `inputs.${err.message}`);
         throw err;
@@ -195,7 +197,8 @@ function checkInputs(circuitId: CircuitId, raw: unknown, topLevelScope: unknown)
  * rules: the inputs, or null when they were written by an earlier version in
  * a shape this version does not take (a region request with `targetRegion`
  * before 2026-12-08, an age request with `ageThreshold` before the birth
- * range). Never throws: a stored record is history, not a request to act on.
+ * range, or with `birthFrom`/`birthTo` before the conditions of 2026-12-09).
+ * Never throws: a stored record is history, not a request to act on.
  */
 export function currentInputs(raw: unknown): RequestInputs | null {
   if (!isPlainObject(raw)) return null;

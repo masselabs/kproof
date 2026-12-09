@@ -52,24 +52,28 @@ describe('verifyOffChain with real proofs', () => {
     return proof.slice(0, i) + (parseInt(proof.slice(i, i + 2), 16) ^ 0xff).toString(16).padStart(2, '0') + proof.slice(i + 2);
   };
 
-  // Byte 6911 is the last byte of libraEvaluation (a scalar at 6880..6911 in
-  // the age proof, per circuits/scripts/verify-onchain.sh TAMPER_FIELDS): the
+  // Byte 7199 is the last byte of libraEvaluation (a scalar at 7168..7199 in
+  // the v7 age proof, LOG_N 17, 9152 bytes, by the layout
+  // circuits/scripts/verify-onchain.sh TAMPER_FIELDS reads from the verifier): the
   // value stays below the field modulus, so the verifier parses it and must
   // answer false. A byte in a point's coordinates is refused before that.
   it('a proof with one byte changed does not verify', async () => {
     const { proof, words } = load('mdl_kr_age');
-    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 6911), words)).valid).toBe(false);
+    expect((await verifyOffChain('mdl_kr_age', flipByte(proof, 7199), words)).valid).toBe(false);
   }, 60_000);
 
   it('a proof the verifier cannot parse is refused with the reason, and the next good proof still verifies', async () => {
     const { proof, words } = load('mdl_kr_age');
-    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 8767), words)).rejects.toThrow(/the verifier could not check this proof: .*not on the curve/);
+    await expect(verifyOffChain('mdl_kr_age', flipByte(proof, 9151), words)).rejects.toThrow(/the verifier could not check this proof: .*not on the curve/);
     expect((await verifyOffChain('mdl_kr_age', proof, words)).valid).toBe(true);
   }, 60_000);
 
   it("a proof checked with another circuit's key does not verify", async () => {
     const { proof, words } = load('mdl_kr_age');
-    const ownershipWords = [...words, ...Array.from({ length: 31 }, () => word(0))];
+    // Ownership has 97 public inputs, the age proof 96: one more word, so the
+    // count passes and it is the key that refuses (not the count check).
+    const ownershipWords = [...words, word(0)];
+    expect(ownershipWords).toHaveLength(CIRCUITS.mdl_kr_ownership.publicInputs);
     const out = await verifyOffChain('mdl_kr_ownership', proof, ownershipWords).then((r) => r.valid, () => false);
     expect(out).toBe(false);
   }, 60_000);
@@ -108,12 +112,12 @@ describe('verifyOffChain refuses what it cannot check', () => {
     ['an oversized proof', '0x' + '00'.repeat(MAX_PROOF_BYTES + 32), words, /more than 65536/],
     ['a proof that is not whole fields', '0x' + '00'.repeat(33), words, /not a whole number of 32-byte fields/],
     ['no public inputs', proof, undefined, /not a list/],
-    ['zero public inputs', proof, [], /0 public inputs, mdl_kr_age has 66/],
-    ['one public input too few', proof, words.slice(1), /65 public inputs/],
-    ['one public input too many', proof, [...words, word(0)], /67 public inputs/],
+    ['zero public inputs', proof, [], /0 public inputs, mdl_kr_age has 96/],
+    ['one public input too few', proof, words.slice(1), /95 public inputs/],
+    ['one public input too many', proof, [...words, word(0)], /97 public inputs/],
     ['a short public input', proof, ['0x01', ...words.slice(1)], /public input 0 is not a 32-byte hex word/],
     ['a number as public input', proof, [1, ...words.slice(1)], /public input 0 is not/],
-    ['a non-hex public input', proof, [...words.slice(0, 65), '0x' + 'g'.repeat(64)], /public input 65 is not/],
+    ['a non-hex public input', proof, [...words.slice(0, 95), '0x' + 'g'.repeat(64)], /public input 95 is not/],
   ])('%s', async (_name, p, w, message) => {
     await expect(verifyOffChain('mdl_kr_age', p, w, { loadVerifier: noLoad })).rejects.toThrow(message);
     expect(noLoad).not.toHaveBeenCalled();

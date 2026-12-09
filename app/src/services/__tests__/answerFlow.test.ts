@@ -50,7 +50,7 @@ function verified(cards: Vault['cards']): Vault {
 const request: ProofRequest = {
   requestId: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b',
   circuitId: 'mdl_kr_age',
-  inputs: {circuitId: 'mdl_kr_age', scope: 'demo', birthTo: '20071027'},
+  inputs: {circuitId: 'mdl_kr_age', scope: 'demo', label: '조건', conditions: [{kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '20071027', group: 0}]},
   callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
   dappName: '데모',
   createdAt: '2026-10-27T00:00:00.000Z',
@@ -132,7 +132,7 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
 }
 
 /** The 88 ci bytes in a flat input array, as hex, at the circuit's `ci` offset (mdlInputs.ts layouts). */
-const CI_OFFSET: Record<string, number> = {mdl_kr_ownership: 97, mdl_kr_age: 66, mdl_kr_region: 96};
+const CI_OFFSET: Record<string, number> = {mdl_kr_ownership: 97, mdl_kr_age: 96, mdl_kr_region: 96};
 function slotHexAt(flat: string[], circuit: string): string {
   if (!Object.prototype.hasOwnProperty.call(CI_OFFSET, circuit)) throw new Error(`no ci offset for ${circuit}`);
   const at = CI_OFFSET[circuit];
@@ -147,7 +147,7 @@ describe('approveAndProve', () => {
     const steps: string[] = [];
     const r = await approveAndProve(deps, request, 'comrc_v1_5', (s) => steps.push(s));
     expect(r.ok).toBe(true);
-    expect(order).toEqual(['auth', 'post:generating', 'prove:162', 'verify:68', 'post:completed']);
+    expect(order).toEqual(['auth', 'post:generating', 'prove:384', 'verify:68', 'post:completed']);
     expect(steps).toEqual(['files', 'inputs', 'prove', 'verify', 'send']);
     expect(posts[1]).toEqual({
       requestId: request.requestId,
@@ -178,7 +178,20 @@ describe('approveAndProve', () => {
   // with, and the service is told when the condition is not met.
   describe('a card that does not meet the request\'s condition', () => {
     // Born 19900101: a range ending 1986 excludes it; the card's address is 경기도 성남시.
-    const tooYoung = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '19861027'}};
+    const tooYoung = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', label: '조건', conditions: [{kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '19861027', group: 0}]}};
+    // A birthday on 01.30 or an even birth year, in two groups: 1990-01-01 meets neither.
+    const notBirthday = {
+      ...request,
+      inputs: {
+        circuitId: 'mdl_kr_age' as const,
+        scope: 'd',
+        label: '1월 30일 생일 또는 짝수 해',
+        conditions: [
+          {kind: 'range' as const, digits: 'MMDD', from: '0130', to: '0130', group: 0},
+          {kind: 'set' as const, digits: '___Y', allowed: [1, 3, 5, 7, 9], group: 1},
+        ],
+      },
+    };
     const elsewhere = {...request, circuitId: 'mdl_kr_region' as const, inputs: {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '서울특별시'}]}};
     const failingProver = (deps: AnswerFlowDeps) => {
       deps.prover.generate = () => {
@@ -186,7 +199,7 @@ describe('approveAndProve', () => {
       };
     };
 
-    test.each([['age', tooYoung], ['region', elsewhere]])('%s: proves, and the failure answers error E2002 with fixed text', async (_name, req) => {
+    test.each([['age', tooYoung], ['birthday or odd year', notBirthday], ['region', elsewhere]])('%s: proves, and the failure answers error E2002 with fixed text', async (_name, req) => {
       const {deps, posts, kv, order} = setup();
       failingProver(deps);
       const r = await approveAndProve(deps, req, 'comrc_v1_5', () => undefined);
@@ -203,7 +216,7 @@ describe('approveAndProve', () => {
     test('a prover failure on a card that does meet the condition stays E2004', async () => {
       const {deps, posts} = setup();
       failingProver(deps);
-      const meets = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '20071208'}};
+      const meets = {...request, inputs: {circuitId: 'mdl_kr_age' as const, scope: 'd', label: '조건', conditions: [{kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '20071208', group: 0}]}};
       const r = await approveAndProve(deps, meets, 'comrc_v1_5', () => undefined);
       expect(r).toMatchObject({answered: true, code: 'E2004'});
       expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2004'});
@@ -239,7 +252,7 @@ describe('approveAndProve', () => {
     for (const fields of cards) {
       for (const inputs of [
         {circuitId: 'mdl_kr_ownership' as const, scope: 'd'},
-        {circuitId: 'mdl_kr_age' as const, scope: 'd', birthTo: '20071208'},
+        {circuitId: 'mdl_kr_age' as const, scope: 'd', label: '조건', conditions: [{kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '20071208', group: 0}]},
         {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '경기도'}]},
       ]) {
         resetClaimsForTests();
@@ -334,10 +347,10 @@ describe('approveAndProve', () => {
 
   test('a circuit file missing from the app package answers error E2003 naming it', async () => {
     const pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]));
-    pkg.delete('mdl_kr_ownership_age.srs');
+    pkg.delete('mdl_kr_age.srs');
     const {deps, posts, order} = setup({circuitFiles: okStorage(pkg)});
     const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
-    expect(r).toMatchObject({answered: true, code: 'E2003', detail: 'circuit file mdl_kr_ownership_age.srs is not in the app package'});
+    expect(r).toMatchObject({answered: true, code: 'E2003', detail: 'circuit file mdl_kr_age.srs is not in the app package'});
     expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2003'});
     expect(order.filter((o) => o.startsWith('prove'))).toEqual([]);
   });

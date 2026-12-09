@@ -4,7 +4,7 @@
  * with no row is an error rather than a blank.
  */
 import type { Check, InputField, InputProblem, RelayErrorKind } from '@kproof/sdk';
-import { InputError, MAX_AGE, MAX_REGIONS, MAX_REGION_WORDS, MAX_TEXT_LENGTH, MIN_AGE, RelayError } from '@kproof/sdk';
+import { InputError, MAX_AGE, MAX_CONDITIONS, MAX_GROUP, MAX_LABEL_LENGTH, MAX_REGIONS, MAX_REGION_WORDS, MAX_TEXT_LENGTH, RelayError } from '@kproof/sdk';
 
 /** Each field's name with the particle it takes, written out: the names are fixed, so no particle is guessed. */
 interface FieldWords {
@@ -15,26 +15,40 @@ interface FieldWords {
 
 const FIELD: Record<InputField, FieldWords> = {
   scope: { object: '서비스 범위(scope)를', topic: '서비스 범위(scope)는', at: '서비스 범위(scope)에' },
-  birthRange: { object: '출생일 범위를', topic: '출생일 범위는', at: '출생일 범위에' },
+  label: { object: '요청 문구를', topic: '요청 문구는', at: '요청 문구에' },
+  conditions: { object: '생년월일 조건을', topic: '생년월일 조건은', at: '생년월일 조건에' },
   regions: { object: '지역을', topic: '지역은', at: '지역에' },
 };
 
 const PROBLEM: Record<InputProblem, (f: FieldWords, field: InputField) => string> = {
-  empty: (f, field) => (field === 'regions' ? '확인할 곳을 검색해 추가하세요.' : `${f.object} 입력하세요.`),
-  too_long: (f, field) => (field === 'regions' ? '지역·동·단지 이름은 각각 64바이트(한글 21자), 아파트 동은 32바이트 이하여야 합니다.' : `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`),
+  empty: (f, field) => EMPTY[field]?.() ?? `${f.object} 입력하세요.`,
+  too_long: (f, field) => TOO_LONG[field]?.() ?? `${f.topic} ${MAX_TEXT_LENGTH}자 이하여야 합니다.`,
   control_characters: (f) => `${f.at} 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.`,
-  not_an_integer: () => `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`,
-  out_of_range: (_f, field) => (field === 'regions'
-    ? `지역은 최대 ${MAX_REGIONS}곳, 한 곳은 1~${MAX_REGION_WORDS}단어로 적으세요.`
-    : field === 'birthRange'
-      ? '출생일 범위의 시작일이 끝일보다 늦습니다.'
-      : `나이는 ${MIN_AGE}~${MAX_AGE} 사이의 정수로 입력하세요.`),
+  not_an_integer: () => `나이는 0~${MAX_AGE} 사이의 정수로 입력하세요.`,
+  out_of_range: (_f, field) => OUT_OF_RANGE[field]?.() ?? `나이는 0~${MAX_AGE} 사이의 정수로 입력하세요.`,
   unknown_region: () => '지역은 현재 시·도 이름(예: 경기도, 서울특별시, 전북특별자치도)으로 시작해야 합니다.',
-  malformed: (_f, field) => (field === 'birthRange'
-    ? '출생일은 1900년 이후의 실제 날짜를 YYYYMMDD로 적으세요(예: 19850301).'
-    : '지역·동 이름에 괄호나 쉼표를 넣을 수 없습니다. 동과 단지는 시·군·구까지 적은 줄에만, 아파트 동은 단지를 적은 줄에만 붙일 수 있습니다.'),
-  duplicate: () => '같은 지역이 두 번 적혀 있습니다.',
+  malformed: (_f, field) => MALFORMED[field]?.() ?? '형식이 맞지 않습니다.',
+  duplicate: (_f, field) => (field === 'conditions' ? '허용할 숫자에 같은 숫자가 두 번 있습니다.' : '같은 지역이 두 번 적혀 있습니다.'),
   mixed: () => '모든 줄의 단어 수가 같아야 하고, 동·단지·아파트 동은 모든 줄에 적거나 모두 빼야 합니다.',
+};
+
+/** Field-specific wording; a field with no row takes the general sentence. */
+const EMPTY: Partial<Record<InputField, () => string>> = {
+  regions: () => '확인할 곳을 검색해 추가하세요.',
+  label: () => '앱에 보일 요청 문구를 적으세요.',
+  conditions: () => '생년월일 조건을 하나 이상 추가하세요.',
+};
+const TOO_LONG: Partial<Record<InputField, () => string>> = {
+  regions: () => '지역·동·단지 이름은 각각 64바이트(한글 21자), 아파트 동은 32바이트 이하여야 합니다.',
+  label: () => `요청 문구는 ${MAX_LABEL_LENGTH}자 이하여야 합니다.`,
+};
+const OUT_OF_RANGE: Partial<Record<InputField, () => string>> = {
+  regions: () => `지역은 최대 ${MAX_REGIONS}곳, 한 곳은 1~${MAX_REGION_WORDS}단어로 적으세요.`,
+  conditions: () => `조건은 모두 ${MAX_CONDITIONS}개, 묶음은 ${MAX_GROUP + 1}개까지이고, 허용할 숫자는 0~9입니다.`,
+};
+const MALFORMED: Partial<Record<InputField, () => string>> = {
+  regions: () => '지역·동 이름에 괄호나 쉼표를 넣을 수 없습니다. 동과 단지는 시·군·구까지 적은 줄에만, 아파트 동은 단지를 적은 줄에만 붙일 수 있습니다.',
+  conditions: () => '조건의 숫자 자리 수가 맞지 않습니다. 생년월일은 YYYYMMDD 8자리, 연도는 4자리, 월·일은 MMDD 4자리, 월과 일은 각각 2자리로 적으세요.',
 };
 
 const RELAY: Record<RelayErrorKind, (e: RelayError) => string> = {
@@ -51,7 +65,7 @@ export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {
   public_input_count: '공개 입력 수',
   public_input_format: '형식',
   scope: '서비스 범위',
-  birth_range: '출생일 범위',
+  birth_conditions: '생년월일 조건',
   region: '지역',
   on_chain: '온체인 검증',
 };
@@ -71,7 +85,7 @@ export function checkLabel(name: Check['name']): string {
 /**
  * App answers that mean something other than "the app could not make a proof".
  * The app sends E2002 when the ID it proved with does not meet the request's
- * condition (birth range or area): the person approved, the circuit refused,
+ * condition (birth-date conditions or area): the person approved, the circuit refused,
  * and nothing about the ID is in the answer. Any other code is the generic
  * failure; the code itself is shown beside it.
  */

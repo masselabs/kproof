@@ -12,7 +12,7 @@ const CHECK_NAMES: Readonly<Record<CuCheck['name'], string>> = {
   public_input_count: '공개 입력 개수',
   public_input_format: '증명 형식',
   scope: '이번 구매 요청',
-  birth_range: '만 19세 조건',
+  birth_conditions: '만 19세 조건',
   region: '지역 조건',
   on_chain: '온체인 증명 검증',
   off_chain: '오프체인 증명 검증',

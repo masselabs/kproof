@@ -6,10 +6,10 @@ KProof 사용자에게 모바일 신분증 증명을 요청하고, 응답을 기
 데모와 앱이 씁니다.
 
 ```ts
-import { RelayClient, NETWORKS, buildInputs, birthRangeForAge, verifyAnswer } from '@kproof/sdk';
+import { RelayClient, NETWORKS, buildInputs, ageAtLeast, verifyAnswer } from '@kproof/sdk';
 
 const relay = new RelayClient({ apiUrl: NETWORKS.staging.relayUrl });
-const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ...birthRangeForAge({ minAge: 19 }, new Date()) });
+const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', label: '만 19세 이상', conditions: ageAtLeast(19, new Date()) });
 const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 'My service');
 // deepLink를 QR 코드나 KProof 앱을 여는 링크로 보여 줍니다.
 relay.watch(requestId, async (status) => {
@@ -27,29 +27,42 @@ relay.watch(requestId, async (status) => {
 |---|---|
 | status | `completed`가 아닌 응답(그 뒤 검사는 하지 않음) |
 | circuit | 요청과 다른 회로의 응답 |
-| public_input_count | 회로에 맞지 않는 공개 입력 수(97 / 66 / 96) |
+| public_input_count | 회로에 맞지 않는 공개 입력 수(97 / 96 / 96) |
 | public_input_format | 32바이트 hex가 아닌 값, hex가 아닌 증명 |
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
-| birth_range | 요청과 다른 생년월일 범위로 만든 증명 |
+| birth_conditions | 요청과 다른 생년월일 조건으로 만든 증명(`conditionSetHash`: 조건 16칸의 keccak256), 또는 문구(label)가 없는 요청 |
 | region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
 | on_chain | GIWA Sepolia의 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
 
 ### 나이 요청
 
-나이 회로는 생년월일이 날짜 범위(`birthFrom`~`birthTo`, `YYYYMMDD`, 양 끝 포함, 한쪽은
-비워 둘 수 있음) 안에 있음을 증명합니다. 흔한 질문은 도우미가 한국 날짜 기준으로 범위로 바꿉니다.
+나이 요청은 `label`(서비스가 쓰는 요청 문장, 1~80자, 사용자에게 보임)과 생년월일 8자리
+`YYYYMMDD`에 대한 `conditions`(최대 16개)로 이루어집니다. 조건 하나는 고른 자리를 범위로
+비교하거나(`from`이 `to`보다 크면 해를 넘기는 범위), 한 자리를 허용 숫자 목록으로 비교합니다.
+같은 `group`의 조건은 모두 만족해야 하고, 어느 한 묶음이라도 만족하면 통과입니다. 앱은 문구
+아래에 모든 조건을 풀어 쓴 줄(`describeConditions`)을 함께 보여 주므로, 문구가 실제 조건을
+가릴 수 없습니다.
 
 ```ts
-birthRangeForAge({ minAge: 19 }, new Date());              // 만 19세 이상
-birthRangeForAge({ minAge: 40, maxAge: 49 }, new Date());  // 만 40~49세
-birthRangeForYear(1985);                                   // 1985년생
-checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' });  // 임의의 날짜
+ageAtLeast(19, new Date());                  // 만 19세 이상(한국 날짜 기준)
+ageBetween(40, 49, new Date());              // 만 40~49세
+bornInYear(1985);                            // 1985년생
+bornInMonth(1);                              // 1월생
+birthdayOn('0130');                          // 생일이 1월 30일
+monthDayBetween('1225', '0105');             // 12월 25일~1월 5일생(해를 넘김)
+yearLastDigitIn([0, 2, 4, 6, 8]);            // 짝수 해 출생
+allOf(ageBetween(20, 29, new Date()), bornInMonth(1));   // 20대이면서 1월생
+anyOf(bornInMonth(1), bornInMonth(12));                  // 1월생 또는 12월생
+// 직접 쓰기:
+[{ kind: 'range', digits: 'MM', from: '01', to: '03', group: 0 }];          // 1~3월생
+[{ kind: 'set', digits: '___Y', allowed: [0, 2, 4, 6, 8], group: 0 }];      // 짝수 해
 ```
 
-만 나이는 생일이 지난 햇수입니다. 2월 29일생은 평년에는 3월 1일에 한 살을 더 먹습니다.
-범위는 요청에 들어가므로 오늘 만든 증명은 오늘의 범위에 대한 답입니다. 1900년 이후의
-실제 날짜가 아니거나, 범위가 비었거나, 시작이 끝보다 늦으면 field `birthRange`의
-`InputError`입니다.
+`digits`는 `YYYYMMDD`, `YYYY`, `YYY_`(연도 앞 세 자리), `___Y`(연도 끝자리), `MMDD`, `MM`,
+`DD`, 또는 비교하지 않는 자리를 `_`로 쓴 8글자 틀(`____MM__`)입니다. `from`과 `to`는 고른
+자리 수만큼의 숫자입니다. 만 나이는 생일이 지난 햇수이고, 2월 29일생은 평년에는 3월 1일에
+한 살을 더 먹습니다. 날짜는 요청에 들어가므로 오늘 만든 증명은 오늘 날짜 기준의 답입니다.
+잘못된 조건, 16개 초과, 문구 누락은 field `conditions` 또는 `label`의 `InputError`입니다.
 
 ### 지역 요청
 

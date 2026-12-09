@@ -10,7 +10,7 @@
  *
  * Nothing here is a shortcut around the relay or the verifier.
  */
-import {NETWORKS, RelayClient, buildInputs, lookupNetwork, verifyAnswer, type Environment, type RegionArea, type VerifyOutcome} from '@kproof/sdk';
+import {NETWORKS, RelayClient, buildInputs, lookupNetwork, verifyAnswer, type BirthCondition, type Environment, type RegionArea, type VerifyOutcome} from '@kproof/sdk';
 import type {CircuitId} from '../config/circuits';
 
 /** The scope every in-app proof uses; the nullifier is the same for each of a person's in-app proofs. */
@@ -19,7 +19,7 @@ export const IN_APP_DAPP_NAME = 'KProof 앱';
 
 export type InAppAsk =
   | {circuitId: 'mdl_kr_ownership'}
-  | {circuitId: 'mdl_kr_age'; birthFrom?: string; birthTo?: string}
+  | {circuitId: 'mdl_kr_age'; label: string; conditions: BirthCondition[]}
   | {circuitId: 'mdl_kr_region'; regions: RegionArea[]};
 
 export interface InAppRequest {
@@ -43,7 +43,7 @@ function relayFor(deps: InAppDeps): RelayClient {
 export async function createInAppRequest(deps: InAppDeps, ask: InAppAsk): Promise<InAppRequest> {
   const inputs = buildInputs(ask.circuitId, {
     scope: IN_APP_SCOPE,
-    ...(ask.circuitId === 'mdl_kr_age' && {birthFrom: ask.birthFrom, birthTo: ask.birthTo}),
+    ...(ask.circuitId === 'mdl_kr_age' && {label: ask.label, conditions: ask.conditions}),
     ...(ask.circuitId === 'mdl_kr_region' && {regions: ask.regions}),
   });
   const created = await relayFor(deps).createRequest(ask.circuitId, inputs, IN_APP_DAPP_NAME);

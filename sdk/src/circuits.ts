@@ -38,11 +38,12 @@ export const CIRCUITS: Readonly<Record<CircuitId, CircuitLayout>> = {
   },
   mdl_kr_age: {
     dir: 'mdl/kr-age',
-    vkSha256: '838056c396509a3232748ca5c51053f7f1a39553d768d8604e8a666d5e7805c1',
-    publicInputs: 66,
+    vkSha256: '51aa199590239d4dd1d7edf80b6470343d2a45166b0b881acc01a2ba4ae0759a',
+    publicInputs: 96,
     scope: 0,
     nullifier: 32,
-    extra: { birthFrom: { offset: 64, words: 1 }, birthTo: { offset: 65, words: 1 } },
+    // v7: keccak256 of the 16 condition slots (conditions.ts).
+    extra: { conditionSet: { offset: 64, words: 32 } },
   },
   mdl_kr_region: {
     dir: 'mdl/kr-region',
@@ -64,7 +65,8 @@ export function lookupCircuit(id: unknown): { id: CircuitId; layout: CircuitLayo
 /**
  * Where each circuit's proofs are checked on chain, per KProof environment.
  * Addresses come from this repository's deployment records
- * (circuits/deployments/giwa-sepolia/, bb 6.0.0 verifiers, 2026-11-27); the
+ * (circuits/deployments/giwa-sepolia/, bb 6.0.0 verifiers, 2026-11-27; mdl_kr_age v7
+ * 2026-12-09, block 43465862); the
  * fixture proofs in `fixtures/` verify against them (circuits
  * `scripts/verify-onchain.sh`).
  *
@@ -90,7 +92,7 @@ export const NETWORKS = {
     relayUrl: 'https://stg-api.koreanproof.com',
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
-      mdl_kr_age: '0x8e8f481d98149f13fb756cab69376814fa854180',
+      mdl_kr_age: '0x9432c87835c23d0a1dd88d1ba9f2b1996805b794',
       mdl_kr_region: '0xbb430a01ad1e9550d983302963392c1d3d09e62f',
     },
   },
@@ -101,7 +103,7 @@ export const NETWORKS = {
     relayUrl: 'https://api.koreanproof.com',
     verifiers: {
       mdl_kr_ownership: '0x36b354b6d41a2f124d020588b561bbf621031d52',
-      mdl_kr_age: '0x8e8f481d98149f13fb756cab69376814fa854180',
+      mdl_kr_age: '0x9432c87835c23d0a1dd88d1ba9f2b1996805b794',
       mdl_kr_region: '0xbb430a01ad1e9550d983302963392c1d3d09e62f',
     },
   },

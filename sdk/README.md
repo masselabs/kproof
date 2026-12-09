@@ -6,10 +6,10 @@ Ask a KProof user for a Korea Mobile ID proof, wait for the answer, and verify
 it. Used by the demo and the app in this repository.
 
 ```ts
-import { RelayClient, NETWORKS, buildInputs, birthRangeForAge, verifyAnswer } from '@kproof/sdk';
+import { RelayClient, NETWORKS, buildInputs, ageAtLeast, verifyAnswer } from '@kproof/sdk';
 
 const relay = new RelayClient({ apiUrl: NETWORKS.staging.relayUrl });
-const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', ...birthRangeForAge({ minAge: 19 }, new Date()) });
+const inputs = buildInputs('mdl_kr_age', { scope: 'my-service:signup', label: 'Age 19 or older', conditions: ageAtLeast(19, new Date()) });
 const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 'My service');
 // Show deepLink as a QR code or a link that opens the KProof app.
 relay.watch(requestId, async (status) => {
@@ -27,31 +27,46 @@ Every check is returned, passed or not; `valid` is true only when all pass.
 |---|---|
 | status | an answer that is not `completed` (nothing else is checked) |
 | circuit | an answer for another circuit than the request's |
-| public_input_count | the wrong number of public inputs for the circuit (97 / 66 / 96) |
+| public_input_count | the wrong number of public inputs for the circuit (97 / 96 / 96) |
 | public_input_format | a word that is not 32-byte hex, a proof that is not hex |
 | scope | a proof made for another scope (keccak256 of the UTF-8 scope) |
-| birth_range | a proof for another birth-date range than requested |
+| birth_conditions | a proof for other birth-date conditions than requested (`conditionSetHash`: the 16 condition slots, keccak256), or a request without a label |
 | region | a proof for another list of areas (`regionSetHash`: the areas' entries sorted, padded to 16, keccak256) |
 | on_chain | anything but an explicit `true` from the circuit's verifier on GIWA Sepolia |
 
 ### Age requests
 
-The age circuit proves the holder's birth date lies in a range of dates
-(`birthFrom` and `birthTo`, `YYYYMMDD`, inclusive; one end may be left open).
-Helpers turn the usual questions into a range, by the date in Korea:
+An age request is a `label` (the request in your own words, 1-80 characters,
+shown to the person) and up to 16 `conditions` on the 8-digit birth date
+`YYYYMMDD`. A condition compares chosen digits, as a range (wrapping when
+`from` is after `to`) or, for one digit, as a set of allowed digits.
+Conditions with the same `group` must all hold; the request holds when any
+group does. The app shows your label and, under it, every condition in plain
+words (`describeConditions`), so the label cannot say less than you ask.
 
 ```ts
-birthRangeForAge({ minAge: 19 }, new Date());              // 19 or older (international age)
-birthRangeForAge({ minAge: 40, maxAge: 49 }, new Date());  // 40 to 49
-birthRangeForYear(1985);                                   // born in 1985
-checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' });  // any dates
+ageAtLeast(19, new Date());                  // 19 or older (international age, Korean date)
+ageBetween(40, 49, new Date());              // 40 to 49
+bornInYear(1985);                            // born in 1985
+bornInMonth(1);                              // born in January
+birthdayOn('0130');                          // birthday on 30 January
+monthDayBetween('1225', '0105');             // born 25 December to 5 January (wraps)
+yearLastDigitIn([0, 2, 4, 6, 8]);            // born in an even year
+allOf(ageBetween(20, 29, new Date()), bornInMonth(1));   // in their 20s AND born in January
+anyOf(bornInMonth(1), bornInMonth(12));                  // born in January OR December
+// or by hand:
+[{ kind: 'range', digits: 'MM', from: '01', to: '03', group: 0 }];          // born January to March
+[{ kind: 'set', digits: '___Y', allowed: [0, 2, 4, 6, 8], group: 0 }];      // even year
 ```
 
-International age counts whole years since birth; someone born on 29 February
-turns a year older on 1 March in a common year. The range goes into the
-request, so a proof made today answers for today's range; ask again for a
-fresh one. Dates that are not real calendar days from 1900 on, an empty range,
-or a start after the end are an `InputError` with field `birthRange`.
+`digits` is `YYYYMMDD`, `YYYY`, `YYY_` (decade), `___Y` (last digit of the
+year), `MMDD`, `MM`, `DD`, or an 8-letter template over `YYYYMMDD` with `_`
+for digits not compared (`____MM__`); `from` and `to` have exactly as many
+digits. International age counts whole years since birth; someone born on 29
+February turns a year older on 1 March in a common year. The dates go into
+the request, so a proof made today answers for today's dates. A malformed
+condition, more than 16, or a missing label is an `InputError` (field
+`conditions` or `label`).
 
 ### Region requests
 

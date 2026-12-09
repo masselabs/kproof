@@ -42,17 +42,30 @@ describe('createInAppRequest', () => {
 
   test('age and region carry exactly their own input', async () => {
     let f = fakeFetch(creating());
-    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', birthTo: '20071208'});
-    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, birthTo: '20071208'});
+    const conditions = [
+      {kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '20071208', group: 0},
+      {kind: 'range' as const, digits: 'MM', from: '01', to: '01', group: 0},
+      {kind: 'set' as const, digits: '___Y', allowed: [0, 2], group: 1},
+    ];
+    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', label: '성인 1월생 또는 짝수 해', conditions});
+    expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, label: '성인 1월생 또는 짝수 해', conditions});
     f = fakeFetch(creating());
     await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_region', regions: [{area: '전북특별자치도'}]});
     expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, regions: [{area: '전북특별자치도'}]});
   });
 
-  test('a birth range the SDK refuses never reaches the relay', async () => {
-    for (const range of [{}, {birthTo: '20071232'}, {birthFrom: '20080101', birthTo: '20071231'}]) {
+  test('an age request the SDK refuses never reaches the relay', async () => {
+    const one = [{kind: 'range' as const, digits: 'MM', from: '01', to: '01', group: 0}];
+    const refused: {label: string; conditions: never[] | typeof one}[] = [
+      {label: '1월생', conditions: []},
+      {label: '', conditions: one},
+      {label: '가'.repeat(81), conditions: one},
+      {label: '1월생', conditions: [{...one[0], from: '1'}] as typeof one},
+      {label: '1월생', conditions: Array.from({length: 17}, () => one[0])},
+    ];
+    for (const ask of refused) {
       const {fetchImpl, calls} = fakeFetch(creating());
-      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_age', ...range})).rejects.toBeInstanceOf(InputError);
+      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_age', ...ask})).rejects.toBeInstanceOf(InputError);
       expect(calls).toHaveLength(0);
     }
   });

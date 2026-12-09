@@ -55,7 +55,7 @@ import {ProvingScreen} from '../ProvingScreen';
 const REQUEST: ProofRequest = {
   requestId: '11111111-1111-4111-8111-111111111111',
   circuitId: 'mdl_kr_age',
-  inputs: {circuitId: 'mdl_kr_age', scope: 's', birthFrom: '19000101', birthTo: '20071209'},
+  inputs: {circuitId: 'mdl_kr_age', scope: 's', label: '조건', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '19000101', to: '20071209', group: 0}]},
   callbackUrl: 'https://api.koreanproof.com/api/v1/proof/callback',
   dappName: '편의점',
   origin: 'link',

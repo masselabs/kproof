@@ -123,12 +123,13 @@ describe('stage-circuit-files.js', () => {
     expect(() => script.stage({manifestPath: f.manifestPath, circuitsRoot: f.circuits, outDir: f.out})).toThrow(/source must be a path inside circuits/);
   });
 
-  test("the app's real table matches the repository's circuit build, eight files, one reference string for two circuits", () => {
+  test("the app's real table matches the repository's circuit build, nine files, one reference string per circuit", () => {
     const out = path.join(tempDir(), 'circuits');
     const staged = script.stage({manifestPath: REAL_MANIFEST, circuitsRoot: REAL_CIRCUITS, outDir: out});
     expect(staged.map((x) => x.name).sort()).toEqual(PACKAGED_CIRCUIT_FILES.map((x) => x.name).sort());
-    expect(fs.readdirSync(out)).toHaveLength(8);
-    expect(fs.readdirSync(out).filter((n) => n.endsWith('.srs')).sort()).toEqual(['mdl_kr_ownership_age.srs', 'mdl_kr_region.srs']);
+    expect(fs.readdirSync(out)).toHaveLength(9);
+    // Age v7 is 2^17 and ownership 2^16, so they no longer share one.
+    expect(fs.readdirSync(out).filter((n) => n.endsWith('.srs')).sort()).toEqual(['mdl_kr_age.srs', 'mdl_kr_ownership.srs', 'mdl_kr_region.srs']);
     for (const [name, row] of Object.entries(table.files)) {
       expect(sha(fs.readFileSync(path.join(out, name)))).toBe(row.sha256);
     }

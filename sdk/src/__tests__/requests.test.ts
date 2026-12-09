@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InputError, MAX_REGIONS, compactComplex, regionLabel, MAX_TEXT_LENGTH, SI_DO, birthRangeForAge, birthRangeForYear, birthRangeForYearAge, buildInputs, checkBirthRange, checkRegions, checkText, koreanDate } from '../requests';
+import { InputError, MAX_REGIONS, compactComplex, regionLabel, MAX_TEXT_LENGTH, SI_DO, buildInputs, checkRegions, checkText } from '../requests';
 import { lookupCircuit } from '../circuits';
 
 const problem = (fn: () => unknown) => {
@@ -21,71 +21,6 @@ describe('checkText', () => {
   });
   it.each(['%_\\', "' OR 1=1 --", '<script>alert(1)</script>', '서비스-svc-サービス-😀'])('keeps %s verbatim', (raw) => {
     expect(checkText('scope', raw)).toBe(raw);
-  });
-});
-
-describe('checkBirthRange', () => {
-  it('accepts one or both ends, each a real day from 1900, start not after end', () => {
-    expect(checkBirthRange({ birthFrom: '19850301', birthTo: '19860228' })).toEqual({ birthFrom: '19850301', birthTo: '19860228' });
-    expect(checkBirthRange({ birthTo: '20071208' })).toEqual({ birthTo: '20071208' });
-    expect(checkBirthRange({ birthFrom: '19000101' })).toEqual({ birthFrom: '19000101' });
-    expect(checkBirthRange({ birthFrom: '19850615', birthTo: '19850615' })).toEqual({ birthFrom: '19850615', birthTo: '19850615' });
-    expect(checkBirthRange({ birthFrom: '20240229' })).toEqual({ birthFrom: '20240229' });
-  });
-  it.each([
-    [{}, 'birthRange:empty'],
-    [{ birthFrom: '19860101', birthTo: '19851231' }, 'birthRange:out_of_range'],
-    [{ birthFrom: '19851232' }, 'birthRange:malformed'],
-    [{ birthFrom: '20230229' }, 'birthRange:malformed'],
-    [{ birthFrom: '19851301' }, 'birthRange:malformed'],
-    [{ birthFrom: '18991231' }, 'birthRange:malformed'],
-    [{ birthFrom: '1985-03-01' }, 'birthRange:malformed'],
-    [{ birthFrom: '1985031' }, 'birthRange:malformed'],
-    [{ birthFrom: '198503011' }, 'birthRange:malformed'],
-    [{ birthFrom: 19850301 }, 'birthRange:malformed'],
-    [{ birthFrom: ' 19850301' }, 'birthRange:malformed'],
-    [{ birthFrom: '１９８５０３０１' }, 'birthRange:malformed'],
-    [{ birthTo: null }, 'birthRange:malformed'],
-  ])('refuses %j', (raw, expected) => {
-    expect(problem(() => checkBirthRange(raw as never))).toBe(expected);
-  });
-});
-
-describe('age questions as birth ranges', () => {
-  // 2026-12-08 in Korea (15:00 UTC on the 7th is midnight on the 8th there).
-  const ON = new Date('2026-12-07T15:00:00Z');
-
-  it('reads the calendar day in Korea, not UTC', () => {
-    expect(koreanDate(ON)).toEqual({ year: 2026, month: 12, day: 8 });
-    expect(koreanDate(new Date('2026-12-07T14:59:59Z'))).toEqual({ year: 2026, month: 12, day: 7 });
-  });
-
-  it('international age: 19 or older, exactly 41, in their 40s', () => {
-    expect(birthRangeForAge({ minAge: 19 }, ON)).toEqual({ birthTo: '20071208' });
-    expect(birthRangeForAge({ minAge: 41, maxAge: 41 }, ON)).toEqual({ birthFrom: '19841209', birthTo: '19851208' });
-    expect(birthRangeForAge({ minAge: 40, maxAge: 49 }, ON)).toEqual({ birthFrom: '19761209', birthTo: '19861208' });
-    expect(birthRangeForAge({ maxAge: 13 }, ON)).toEqual({ birthFrom: '20121209' });
-  });
-
-  it('a birthday on 29 February is a year older on 28 February in other years', () => {
-    expect(birthRangeForAge({ minAge: 1 }, new Date('2025-02-27T15:00:00Z'))).toEqual({ birthTo: '20240228' });
-    expect(birthRangeForAge({ minAge: 4 }, new Date('2028-02-28T15:00:00Z'))).toEqual({ birthTo: '20240229' });
-  });
-
-  it('born in a year, and year age (this year minus the birth year)', () => {
-    expect(birthRangeForYear(1985)).toEqual({ birthFrom: '19850101', birthTo: '19851231' });
-    expect(birthRangeForYearAge({ minAge: 19 }, 2026)).toEqual({ birthTo: '20071231' });
-    expect(birthRangeForYearAge({ minAge: 40, maxAge: 49 }, 2026)).toEqual({ birthFrom: '19770101', birthTo: '19861231' });
-  });
-
-  it.each([
-    [{ minAge: -1 }],
-    [{ minAge: 151 }],
-    [{ minAge: 1.5 }],
-    [{ minAge: 50, maxAge: 40 }],
-    [{}],
-  ])('refuses %j', (ages) => {
-    expect(problem(() => birthRangeForAge(ages, ON))).toMatch(/^birthRange:/);
   });
 });
 
@@ -182,10 +117,12 @@ describe('checkRegions', () => {
 
 describe('buildInputs', () => {
   it('gives each circuit exactly its fields', () => {
-    expect(buildInputs('mdl_kr_ownership', { scope: 's', birthTo: 'x' })).toEqual({ scope: 's' });
-    expect(buildInputs('mdl_kr_age', { scope: 's', birthTo: '20071208' })).toEqual({ scope: 's', birthTo: '20071208' });
-    expect(buildInputs('mdl_kr_age', { scope: 's', birthFrom: '19850301', birthTo: '19860228' })).toEqual({ scope: 's', birthFrom: '19850301', birthTo: '19860228' });
-    expect(() => buildInputs('mdl_kr_age', { scope: 's' })).toThrow(InputError);
+    const conditions = [{ kind: 'range', digits: 'MMDD', from: '0130', to: '0130', group: 0 }];
+    expect(buildInputs('mdl_kr_ownership', { scope: 's', label: 'x', conditions })).toEqual({ scope: 's' });
+    expect(buildInputs('mdl_kr_age', { scope: 's', label: ' 1월 30일생 ', conditions })).toEqual({ scope: 's', label: '1월 30일생', conditions });
+    // The label is required for an age request, and so are the conditions.
+    expect(problem(() => buildInputs('mdl_kr_age', { scope: 's', conditions }))).toBe('label:empty');
+    expect(problem(() => buildInputs('mdl_kr_age', { scope: 's', label: 'x' }))).toBe('conditions:empty');
     expect(buildInputs('mdl_kr_region', { scope: 's', regions: [{ area: '경기도' }] })).toEqual({ scope: 's', regions: [{ area: '경기도' }] });
     expect(() => buildInputs('mdl_kr_region', { scope: 's' })).toThrow(InputError);
   });

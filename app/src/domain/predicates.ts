@@ -8,7 +8,7 @@
  */
 import type {RequestInputs} from './request';
 import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from './regions';
-import {compactComplex} from '@kproof/sdk';
+import {compactComplex, conditionsHold} from '@kproof/sdk';
 import type {CardSecrets} from './mdlInputs';
 import {identitySlot} from './ciSlot';
 import type {IdentityGate} from './identityStatement';
@@ -60,10 +60,11 @@ export function canProve(card: CardForCheck, request: RequestInputs): Feasibilit
     case 'mdl_kr_ownership':
       return {ok: true};
     case 'mdl_kr_age': {
-      // The circuit compares YYYYMMDD numbers; eight digits compare the same as text.
+      // The circuit reads the 8 digits YYYYMMDD and holds when some group's
+      // conditions all hold: the SDK's conditionsHold is that same rule.
       if (!/^\d{8}$/.test(card.birth)) return {ok: false, why: 'birthOutside', reason: 'card birth date is not eight digits'};
-      if ((request.birthFrom !== undefined && card.birth < request.birthFrom) || (request.birthTo !== undefined && card.birth > request.birthTo)) {
-        return {ok: false, why: 'birthOutside', reason: 'card birth date is outside the requested range'};
+      if (!conditionsHold(card.birth, request.conditions)) {
+        return {ok: false, why: 'birthOutside', reason: 'card birth date meets none of the requested condition groups'};
       }
       return {ok: true};
     }

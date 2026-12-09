@@ -20,7 +20,7 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   ],
   nullifier: '0x' + '12'.repeat(32),
   issuerVerified: false,
-  network: { chainId: 91342, verifier: '0x8e8f481d98149f13fb756cab69376814fa854180' },
+  network: { chainId: 91342, verifier: '0x9432c87835c23d0a1dd88d1ba9f2b1996805b794' },
 });
 const CONTRACT = verifierContract('staging', 'mdl_kr_age');
 const checking = { state: 'checking' } as const;
@@ -253,9 +253,13 @@ describe('words', () => {
     [new InputError('regions', 'empty', 'x'), '확인할 곳을 검색해 추가하세요.'],
     [new InputError('scope', 'too_long', 'x'), '서비스 범위(scope)는 256자 이하여야 합니다.'],
     [new InputError('scope', 'control_characters', 'x'), '서비스 범위(scope)에 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.'],
-    [new InputError('birthRange', 'out_of_range', 'x'), '출생일 범위의 시작일이 끝일보다 늦습니다.'],
-    [new InputError('birthRange', 'malformed', 'x'), '출생일은 1900년 이후의 실제 날짜를 YYYYMMDD로 적으세요(예: 19850301).'],
-    [new InputError('birthRange', 'empty', 'x'), '출생일 범위를 입력하세요.'],
+    [new InputError('label', 'empty', 'x'), '앱에 보일 요청 문구를 적으세요.'],
+    [new InputError('label', 'too_long', 'x'), '요청 문구는 80자 이하여야 합니다.'],
+    [new InputError('label', 'control_characters', 'x'), '요청 문구에 탭, 줄바꿈이나 제어 문자를 넣을 수 없습니다.'],
+    [new InputError('conditions', 'empty', 'x'), '생년월일 조건을 하나 이상 추가하세요.'],
+    [new InputError('conditions', 'out_of_range', 'x'), '조건은 모두 16개, 묶음은 16개까지이고, 허용할 숫자는 0~9입니다.'],
+    [new InputError('conditions', 'malformed', 'x'), '조건의 숫자 자리 수가 맞지 않습니다. 생년월일은 YYYYMMDD 8자리, 연도는 4자리, 월·일은 MMDD 4자리, 월과 일은 각각 2자리로 적으세요.'],
+    [new InputError('conditions', 'duplicate', 'x'), '허용할 숫자에 같은 숫자가 두 번 있습니다.'],
     [new InputError('regions', 'unknown_region', 'x'), '지역은 현재 시·도 이름(예: 경기도, 서울특별시, 전북특별자치도)으로 시작해야 합니다.'],
     [new InputError('regions', 'out_of_range', 'x'), '지역은 최대 16곳, 한 곳은 1~4단어로 적으세요.'],
     [new InputError('regions', 'too_long', 'x'), '지역·동·단지 이름은 각각 64바이트(한글 21자), 아파트 동은 32바이트 이하여야 합니다.'],

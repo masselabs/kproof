@@ -13,7 +13,8 @@
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { lookupCircuit, lookupNetwork, type CircuitId, type CircuitLayout, type Environment } from './circuits.js';
-import { MAX_BUILDING_BYTES, MAX_REGIONS, OPEN_BIRTH_FROM, OPEN_BIRTH_TO, checkBirthRange, checkRegions, checkText, compactComplex, regionLabel, type RegionArea } from './requests.js';
+import { MAX_BUILDING_BYTES, MAX_REGIONS, checkRegions, checkText, compactComplex, regionLabel, type RegionArea } from './requests.js';
+import { checkConditions, checkLabel, conditionSetHash, describeConditionsText } from './conditions.js';
 
 export interface VerifyRequest {
   circuitId: CircuitId;
@@ -29,7 +30,7 @@ export interface VerifyAnswer {
 }
 
 export interface Check {
-  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'birth_range' | 'region' | 'on_chain';
+  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'birth_conditions' | 'region' | 'on_chain';
   ok: boolean;
   detail: string;
 }
@@ -138,12 +139,6 @@ export function readBytes(words: readonly string[], offset: number, count: numbe
   return out;
 }
 
-function readNumber(words: readonly string[], offset: number): bigint {
-  const word = words.at(offset);
-  if (word === undefined) throw new Error(`public input ${offset} is missing`);
-  return wordValue(word);
-}
-
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -199,17 +194,14 @@ function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, wo
     return 'matches the request';
   });
   if (id === 'mdl_kr_age') {
-    const fromField = layout.extra.birthFrom!;
-    const toField = layout.extra.birthTo!;
-    check(checks, 'birth_range', () => {
-      // The request's range, its open ends as the circuit writes them.
-      const range = checkBirthRange({ birthFrom: inputs.birthFrom, birthTo: inputs.birthTo });
-      const wantFrom = BigInt(range.birthFrom ?? OPEN_BIRTH_FROM);
-      const wantTo = BigInt(range.birthTo ?? OPEN_BIRTH_TO);
-      const gotFrom = readNumber(words, fromField.offset);
-      const gotTo = readNumber(words, toField.offset);
-      if (gotFrom !== wantFrom || gotTo !== wantTo) throw new Error(`the proof is for births ${gotFrom}..${gotTo}, the request asked ${wantFrom}..${wantTo}`);
-      return `${range.birthFrom ?? 'any'} .. ${range.birthTo ?? 'any'}`;
+    const field = layout.extra.conditionSet!;
+    check(checks, 'birth_conditions', () => {
+      // The request's own conditions and label, checked as the SDK built them,
+      // hashed as the circuit hashes its 16 slots.
+      checkLabel(inputs.label);
+      const conditions = checkConditions(inputs.conditions);
+      if (!sameBytes(readBytes(words, field.offset, field.words), conditionSetHash(conditions))) throw new Error('the proof is not for the requested birth-date conditions');
+      return describeConditionsText(conditions, 'en').replace(/\n/g, ' ');
     });
   }
   if (id === 'mdl_kr_region') {

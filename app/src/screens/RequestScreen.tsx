@@ -18,7 +18,7 @@ import {initialCard, readPrefs} from '../state/prefs';
 import {session, useSession} from '../state/session';
 import type {RootStackParamList} from '../navigation/types';
 import {Chip, Icon, Panel, PrimaryButton, Symbol, TextButton, Txt} from '../ui/components';
-import {biometryLabel, cannotText, cardColor, cardName, factText, questionText, serviceName} from '../ui/describe';
+import {biometryLabel, cannotText, cardColor, cardName, conditionLines, factText, questionText, serviceName} from '../ui/describe';
 import {colors} from '../ui/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -127,9 +127,35 @@ export function RequestScreen() {
           {questionText(request.inputs)}
         </Txt>
         {request.inputs.circuitId === 'mdl_kr_age' ? (
-          <Txt size={13} color={colors.muted}>
-            {t('request.ageBasis')}
-          </Txt>
+          // Every condition the service sent, written out by the SDK: the
+          // label above is the service's own words and may say less.
+          <View style={styles.box} testID="request-conditions">
+            <Txt weight="bold" size={14} color={colors.muted}>
+              {t('request.conditionsTitle')}
+            </Txt>
+            {conditionLines(request.inputs.conditions).map((lines, g) => (
+              <View key={g} style={styles.conditionGroup}>
+                {g > 0 ? (
+                  <Txt weight="bold" size={13} color={colors.blue} style={styles.conditionOr} testID="request-condition-or">
+                    {t('request.conditionsOr')}
+                  </Txt>
+                ) : null}
+                {lines.map((line, i) => (
+                  <View key={i} style={styles.line}>
+                    <Txt size={13} color={colors.muted} style={styles.conditionJoin}>
+                      {i === 0 ? '•' : t('request.conditionsAnd')}
+                    </Txt>
+                    <Txt size={15} style={styles.flex} testID="request-condition-line">
+                      {line}
+                    </Txt>
+                  </View>
+                ))}
+              </View>
+            ))}
+            <Txt size={13} color={colors.muted}>
+              {t('request.conditionsNote')}
+            </Txt>
+          </View>
         ) : null}
 
         {card === null ? (
@@ -280,6 +306,9 @@ const styles = StyleSheet.create({
   cardSwatch: {width: 28, height: 18, borderRadius: 3},
   line: {flexDirection: 'row', gap: 10, alignItems: 'flex-start'},
   flex: {flex: 1},
+  conditionGroup: {gap: 6},
+  conditionOr: {marginVertical: 2},
+  conditionJoin: {width: 34},
   chips: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   footer: {paddingHorizontal: 20, paddingBottom: 8, gap: 4},
 });

@@ -2,7 +2,7 @@
   "files": {
     "mdl_kr_ownership.json": {
       "source": "mdl/kr-ownership/target/mdl_kr_ownership.json",
-      "sha256": "97caae416417ae7e147e560f4af1451bd4ff046a2b539f742f12d1a78740ade5"
+      "sha256": "d1196662d4b55a06fd796f876f7fc7a59f3e88c8822d8c09964c14daaefa1b05"
     },
     "mdl_kr_ownership.vk": {
       "source": "mdl/kr-ownership/target/vk/vk",
@@ -10,20 +10,23 @@
     },
     "mdl_kr_age.json": {
       "source": "mdl/kr-age/target/mdl_kr_age.json",
-      "sha256": "b091678cf246de81e06a23309788d105326c5cd75cb3bdadd097ffe9dc5bcd50"
+      "sha256": "8bb66949db4ceba532439b5198578fdd8cbb084ab26d4d065adc6bf5d4975af5"
     },
     "mdl_kr_age.vk": {
       "source": "mdl/kr-age/target/vk/vk",
-      "sha256": "838056c396509a3232748ca5c51053f7f1a39553d768d8604e8a666d5e7805c1"
+      "sha256": "51aa199590239d4dd1d7edf80b6470343d2a45166b0b881acc01a2ba4ae0759a"
     },
-    "mdl_kr_ownership_age.srs": {
+    "mdl_kr_ownership.srs": {
       "source": "mdl/kr-ownership/target/mdl_kr_ownership.srs",
-      "sameAs": ["mdl/kr-age/target/mdl_kr_age.srs"],
       "sha256": "2063ff0d8655f90f64bda1023b486f80c99ecdfc41dd39d1340e076fdf071585"
+    },
+    "mdl_kr_age.srs": {
+      "source": "mdl/kr-age/target/mdl_kr_age.srs",
+      "sha256": "c9088e652ecc13fbf7fc49ded5679c05f050b6c03b53e6e4362b5bfb24e311e8"
     },
     "mdl_kr_region.json": {
       "source": "mdl/kr-region/target/mdl_kr_region.json",
-      "sha256": "dc0a60a60db6f77956591b54bfa92f58337b7bf4e7dca84ab13105e31391a13f"
+      "sha256": "9fb87a9c5796367c3a55e3e36988c8fc11a811f2efb677e2e5a7f546c27517cf"
     },
     "mdl_kr_region.vk": {
       "source": "mdl/kr-region/target/vk/vk",
@@ -35,8 +38,8 @@
     }
   },
   "circuits": {
-    "mdl_kr_ownership": {"json": "mdl_kr_ownership.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_ownership.vk"},
-    "mdl_kr_age": {"json": "mdl_kr_age.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_age.vk"},
+    "mdl_kr_ownership": {"json": "mdl_kr_ownership.json", "srs": "mdl_kr_ownership.srs", "vk": "mdl_kr_ownership.vk"},
+    "mdl_kr_age": {"json": "mdl_kr_age.json", "srs": "mdl_kr_age.srs", "vk": "mdl_kr_age.vk"},
     "mdl_kr_region": {"json": "mdl_kr_region.json", "srs": "mdl_kr_region.srs", "vk": "mdl_kr_region.vk"}
   }
 }
