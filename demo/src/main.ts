@@ -3,7 +3,7 @@ import './tokens.css';
 import './style.css';
 import { RelayClient, SI_DO, regionLabel, birthRangeForAge, type RegionArea, birthRangeForYear, buildInputs, verifyAnswer, type BirthRange, type CircuitId } from '@kproof/sdk';
 import { DEPTH_LABELS } from './addressSearch';
-import { DEPTHS, SearchError, lookupDepth, pageCount, pageNumbers, placeOptions, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
+import { DEPTHS, PLACES_PER_VIEW, SearchError, complexesWithoutBuildings, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
 import { describeBirthRange, pickerToYmd, ymdToPicker } from './birthField';
@@ -37,6 +37,9 @@ const qr = el<HTMLCanvasElement>('qr');
 
 const { badge, verify: verifyEnvironment } = ENVIRONMENTS[config.env];
 el('env-badge').textContent = badge;
+// The scope names the environment, so a nullifier made against one server is
+// never compared with one made against another.
+el<HTMLInputElement>('scope-input').value = `kproof-demo:${config.env}`;
 
 startShell(document, window, {
   cuEnv: { apiUrl: config.apiUrl, environment: verifyEnvironment },
@@ -173,7 +176,9 @@ function renderPicked(): void {
 depthBox.addEventListener('change', (e) => {
   depth = lookupDepth((e.target as HTMLInputElement).value);
   showDepthInputs();
+  view = 0;
   if (lastResults.length > 0) renderResults(lastResults);
+  renderHead();
   picked.length = 0;
   renderPicked();
 });
@@ -220,71 +225,146 @@ const SEARCH_MESSAGES: Record<SearchRefusal, string> = {
 };
 
 let lastResults: SearchItem[] = [];
-// Paging: the word searched (after any retry), the next page, and whether more exist.
-const pager = el<HTMLElement>('region-pager');
+// Results are shown as places, ten at a time, with arrows beside the count.
+// The search answers addresses ten at a time and many addresses fold into one
+// place at the chosen depth (every address in a city is that city), so the
+// next arrow reads further addresses only when the places already found run
+// out; going back shows places already found, without searching again.
+const resultsHead = el<HTMLDivElement>('region-results-head');
+const resultsCount = el<HTMLSpanElement>('region-results-count');
+const prevButton = el<HTMLButtonElement>('region-prev');
+const nextButton = el<HTMLButtonElement>('region-next');
+const resultsNote = el<HTMLParagraphElement>('region-results-note');
 let searchWord = '';
-let pages = 1;
+let total = 0;
+let loaded = 0;
+let view = 0;
 
-function renderPager(current: number): void {
-  pager.replaceChildren();
-  pager.hidden = pages <= 1;
-  if (pages <= 1) return;
-  const add = (label: string, page: number, disabled: boolean, on = false) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.disabled = disabled;
-    if (on) b.setAttribute('aria-current', 'page');
-    b.addEventListener('click', () => void showPage(page));
-    pager.append(b);
-  };
-  add('이전', current - 1, current <= 1);
-  for (const n of pageNumbers(current, pages)) add(String(n), n, false, n === current);
-  add('다음', current + 1, current >= pages);
+const moreAddresses = () => loaded < pageCount(total);
+
+function renderHead(note?: string): void {
+  resultsHead.hidden = total === 0 || depth === 'sido';
+  const places = placeOptions(lastResults, depth).length;
+  const from = view * PLACES_PER_VIEW + 1;
+  const to = Math.min(places, (view + 1) * PLACES_PER_VIEW);
+  const range = places > PLACES_PER_VIEW || moreAddresses() ? ` · ${from}–${to}번째` : '';
+  resultsCount.textContent = `주소 ${total.toLocaleString('ko-KR')}건에서 고를 곳 ${places}곳${places === 0 ? '' : range}${note === undefined ? '' : ` · ${note}`}`;
+  const paging = places > PLACES_PER_VIEW || moreAddresses();
+  prevButton.hidden = !paging;
+  nextButton.hidden = !paging;
+  prevButton.disabled = view === 0;
+  nextButton.disabled = to >= places && !moreAddresses();
 }
 
-async function showPage(page: number): Promise<void> {
+async function next(): Promise<void> {
   searchError.hidden = true;
+  const shownUpTo = (view + 1) * PLACES_PER_VIEW;
+  nextButton.disabled = true;
   try {
-    const found = await searchAddresses(config.apiUrl, searchWord, (url) => fetch(url), page);
-    pages = pageCount(found.total);
-    renderResults(found.items);
-    renderPager(page);
+    // Enough for a full next page, and one more to know whether another follows.
+    const read = await readPlacesUntil({ items: lastResults, total, loaded }, depth, shownUpTo + PLACES_PER_VIEW, (page) =>
+      searchAddresses(config.apiUrl, searchWord, (url) => fetch(url), page),
+    );
+    total = read.total;
+    loaded = read.loaded;
+    const moved = placeOptions(read.items, depth).length > shownUpTo;
+    if (moved) view += 1;
+    renderResults(read.items);
+    slideIn(moved ? 1 : 0);
+    renderHead(moved ? undefined : moreAddresses() ? '다음 주소에서 새로 나온 곳이 없습니다' : '더 나올 곳이 없습니다');
   } catch (err) {
     showSearchError(SEARCH_MESSAGES[err instanceof SearchError ? err.refusal : 'failed']);
+    renderHead();
   }
 }
+function prev(): void {
+  if (view === 0) return;
+  view -= 1;
+  renderResults(lastResults);
+  slideIn(-1);
+  renderHead();
+}
+/** The list slides in from the side it was turned toward. */
+function slideIn(from: number): void {
+  if (from === 0) return;
+  searchResults.classList.remove('slide-next', 'slide-prev');
+  void searchResults.offsetWidth;
+  searchResults.classList.add(from > 0 ? 'slide-next' : 'slide-prev');
+}
+// A sideways swipe on the list turns it on a phone; the arrows do it with a click.
+let touchStart: { x: number; y: number } | null = null;
+searchResults.addEventListener('touchstart', (e) => {
+  const touch = e.touches[0];
+  touchStart = touch === undefined ? null : { x: touch.clientX, y: touch.clientY };
+}, { passive: true });
+searchResults.addEventListener('touchend', (e) => {
+  const touch = e.changedTouches[0];
+  if (touchStart === null || touch === undefined) return;
+  const dx = touch.clientX - touchStart.x;
+  const dy = touch.clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (dx < 0 && !nextButton.disabled && !nextButton.hidden) void next();
+  if (dx > 0 && !prevButton.disabled && !prevButton.hidden) prev();
+});
+/** How far a sideways swipe must travel to turn the list. */
+const SWIPE_DISTANCE = 50;
+prevButton.addEventListener('click', prev);
+nextButton.addEventListener('click', () => void next());
 
 function renderResults(items: SearchItem[]): void {
   lastResults = items;
   searchResults.replaceChildren();
-  const options = placeOptions(items, depth);
-  if (options.length === 0) {
+  const all = placeOptions(items, depth);
+  view = Math.min(view, Math.max(0, Math.ceil(all.length / PLACES_PER_VIEW) - 1));
+  // At the building depth, a complex the search names no building for is left
+  // out; the person is told which, and that the complex depth checks it.
+  const lacking = depth === 'building' ? complexesWithoutBuildings(items) : [];
+  resultsNote.hidden = lacking.length === 0;
+  resultsNote.textContent =
+    lacking.length === 0
+      ? ''
+      : `동 목록이 없는 단지 ${lacking.length}곳은 뺐습니다(${lacking.slice(0, 3).join(', ')}${lacking.length > 3 ? ` 외 ${lacking.length - 3}곳` : ''}). 이런 단지는 '아파트 단지' 범위로 고르세요.`;
+  if (all.length === 0) {
     const li = document.createElement('li');
     li.textContent = items.length === 0 ? '검색 결과가 없습니다.' : `이 검색 결과에는 ${DEPTH_LABELS[depth]} 단위로 고를 곳이 없습니다.`;
     searchResults.append(li);
     return;
   }
-  for (const option of options) {
+  for (const option of all.slice(view * PLACES_PER_VIEW, (view + 1) * PLACES_PER_VIEW)) {
     const li = document.createElement('li');
     const text = document.createElement('span');
     text.textContent = option.label;
     li.append(text);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '추가';
     let select: HTMLSelectElement | undefined;
     if (depth === 'building') {
       select = document.createElement('select');
+      select.setAttribute('aria-label', `${option.label}의 동`);
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = '동 선택';
+      select.append(none);
       for (const b of option.buildings) {
         const o = document.createElement('option');
         o.value = b;
         o.textContent = b;
         select.append(o);
       }
+      // Nothing is picked for the person: add waits for a building.
+      add.disabled = true;
+      const picker = select;
+      picker.addEventListener('change', () => {
+        add.disabled = picker.value === '';
+      });
       li.append(select);
     }
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.textContent = '추가';
-    add.addEventListener('click', () => addPlace(select === undefined ? option.region : { ...option.region, building: select.value }));
+    add.addEventListener('click', () => {
+      if (select !== undefined && !option.buildings.includes(select.value)) return showSearchError('동을 고르세요.');
+      addPlace(select === undefined ? option.region : { ...option.region, building: select.value });
+    });
     li.append(add);
     searchResults.append(li);
   }
@@ -294,7 +374,7 @@ async function runSearch(): Promise<void> {
   searchError.hidden = true;
   const q = searchInput.value.trim();
   if (q.length < 2) return showSearchError('두 글자 이상 입력하세요.');
-  pager.hidden = true;
+  resultsHead.hidden = true;
   const search = (word: string) => searchAddresses(config.apiUrl, word, (url) => fetch(url), 1);
   try {
     let found;
@@ -309,9 +389,15 @@ async function runSearch(): Promise<void> {
         found = await search(searchWord);
       } else throw err;
     }
-    pages = pageCount(found.total);
-    renderResults(found.items);
-    renderPager(1);
+    // A full first page of places: read on until there are more than ten (or no more addresses).
+    const read = await readPlacesUntil({ items: found.items, total: found.total, loaded: 1 }, depth, PLACES_PER_VIEW, (page) =>
+      searchAddresses(config.apiUrl, searchWord, (url) => fetch(url), page),
+    );
+    total = read.total;
+    loaded = read.loaded;
+    view = 0;
+    renderResults(read.items);
+    renderHead();
   } catch (err) {
     showSearchError(SEARCH_MESSAGES[err instanceof SearchError ? err.refusal : 'failed']);
   }

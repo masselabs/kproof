@@ -6,10 +6,10 @@
 import {waitForIdAppReturn} from '../../services/idAppReturn';
 import {handleOpenedUrl} from '../deepLinks';
 
-const mockProofRequest = jest.fn(async (_url: string) => 'shown');
+const mockProofRequest = jest.fn(async (_url: string, _origin?: string) => 'shown');
 const mockShowError = jest.fn();
 
-jest.mock('../incoming', () => ({createIncomingHandler: () => (url: string) => mockProofRequest(url)}));
+jest.mock('../incoming', () => ({createIncomingHandler: () => (url: string, origin: string) => mockProofRequest(url, origin)}));
 jest.mock('../deps', () => ({answered: {}, answerFlowDeps: {}}));
 jest.mock('../../services/answerFlow', () => ({decline: jest.fn()}));
 jest.mock('../../services/relayAnswer', () => ({isClaimed: () => false}));
@@ -54,6 +54,8 @@ describe('handleOpenedUrl', () => {
       await handleOpenedUrl(url);
     }
     expect(mockProofRequest.mock.calls.map((c) => c[0])).toEqual(['kproof://proof-request?data=x', 'kproof://verifyx', 'kproof://identityx', 'https://example.com/verify', '']);
+    // A link the OS opened: the app goes back to whoever opened it after answering.
+    expect(new Set(mockProofRequest.mock.calls.map((c) => c[1]))).toEqual(new Set(['link']));
     expect(mockShowError).not.toHaveBeenCalled();
   });
 });

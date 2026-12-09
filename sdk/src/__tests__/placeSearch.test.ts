@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildInputs } from '../requests';
-import { DEPTHS, MAX_PAGE, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, type SearchItem } from '../address';
+import { DEPTHS, MAX_PAGE, PAGES_PER_TURN, complexesWithoutBuildings, readPlacesUntil, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, type SearchItem } from '../address';
 
 // Shapes of real search results, names made up.
 const dongArea: SearchItem = {
@@ -103,6 +103,85 @@ describe('placeOptions', () => {
 
   it('no complex in the results gives no row at the complex depth', () => {
     expect(placeOptions([other('경기도 가상시 가상로 1 (가상동)')], 'complex')).toEqual([]);
+  });
+
+  describe('the building depth: only buildings an ID address can carry', () => {
+    const villa = (name: string, buildingList: string, road = `경기도 가상시 가상로 7 (가상동, ${name})`): SearchItem =>
+      ({ ...dongArea, roadAddress: road, reference: ` (가상동, ${name})`, buildingList });
+
+    it('a complex with no building listed is left out at the building depth, kept at the complex depth, and named', () => {
+      const results = [villa('가상빌', ''), dongArea];
+      expect(placeOptions(results, 'building').map((o) => o.label)).toEqual(['경기도 가상시 가상동 가상마을 아파트']);
+      expect(placeOptions(results, 'complex').map((o) => o.label)).toEqual(['경기도 가상시 가상동 가상빌', '경기도 가상시 가상동 가상마을 아파트']);
+      expect(complexesWithoutBuildings(results)).toEqual(['경기도 가상시 가상동 가상빌']);
+    });
+
+    it('names that could never be the first word of an ID address are dropped: spaces, brackets, over 32 bytes, empty', () => {
+      const long = '가'.repeat(11); // 33 bytes
+      const exact = '가'.repeat(10) + '12'; // 32 bytes
+      const [only] = placeOptions([villa('가상빌', `101동, 주민 공동시설, 관리(동), ${long}, ${exact}, ,,101동`)], 'building');
+      expect(only!.buildings).toEqual(['101동', exact]);
+    });
+
+    it('a complex whose only names are unprovable counts as having none', () => {
+      const results = [villa('가상빌', '주민 공동시설, ' + '가'.repeat(11))];
+      expect(placeOptions(results, 'building')).toEqual([]);
+      expect(complexesWithoutBuildings(results)).toEqual(['경기도 가상시 가상동 가상빌']);
+    });
+
+    it('the same complex listed with and without buildings (two entrances) is pickable, not named as lacking', () => {
+      const results = [villa('가상빌', ''), villa('가상빌', '1동', '경기도 가상시 가상로 9 (가상동, 가상빌)')];
+      expect(placeOptions(results, 'building').map((o) => o.buildings)).toEqual([['1동']]);
+      expect(complexesWithoutBuildings(results)).toEqual([]);
+    });
+
+    it('non-complex results and an empty list name nothing', () => {
+      expect(complexesWithoutBuildings([])).toEqual([]);
+      expect(complexesWithoutBuildings([other('경기도 가상시 가상로 1 (가상동)')])).toEqual([]);
+    });
+  });
+});
+
+describe('readPlacesUntil: a page of places, not a page of addresses', () => {
+  const complexNo = (n: number): SearchItem => ({ ...dongArea, roadAddress: `경기도 가상시 가상로 ${n} (가상동, 가상${n}단지)`, reference: ` (가상동, 가상${n}단지)` });
+  const pages = (byPage: Record<number, SearchItem[]>, total: number) => {
+    const asked: number[] = [];
+    return { asked, fetchPage: async (page: number) => (asked.push(page), { total, items: byPage[page] ?? [] }) };
+  };
+
+  it('reads on until more than the wanted places are found', async () => {
+    const p = pages({ 2: [complexNo(1)], 3: [complexNo(2), complexNo(3)] }, 100);
+    const out = await readPlacesUntil({ items: [complexNo(0)], total: 100, loaded: 1 }, 'complex', 2, p.fetchPage);
+    expect(p.asked).toEqual([2, 3]);
+    expect(out.loaded).toBe(3);
+    expect(out.items).toHaveLength(4);
+  });
+
+  it('reads nothing when it already has more than wanted', async () => {
+    const p = pages({}, 100);
+    const read = { items: [complexNo(1), complexNo(2)], total: 100, loaded: 1 };
+    expect(await readPlacesUntil(read, 'complex', 1, p.fetchPage)).toEqual(read);
+    expect(p.asked).toEqual([]);
+  });
+
+  it('stops at the last page of addresses', async () => {
+    const p = pages({ 2: [complexNo(1)] }, 15);
+    const out = await readPlacesUntil({ items: [], total: 15, loaded: 1 }, 'complex', 10, p.fetchPage);
+    expect(p.asked).toEqual([2]);
+    expect(out.loaded).toBe(2);
+  });
+
+  it(`reads at most ${PAGES_PER_TURN} pages in one turn even when no place comes`, async () => {
+    const p = pages({}, 1000);
+    const out = await readPlacesUntil({ items: [], total: 1000, loaded: 1 }, 'complex', 10, p.fetchPage);
+    expect(p.asked).toEqual([2, 3, 4, 5, 6]);
+    expect(out.loaded).toBe(6);
+  });
+
+  it('a failing page read reaches the caller; nothing is half-applied', async () => {
+    const read = { items: [], total: 100, loaded: 1 };
+    await expect(readPlacesUntil(read, 'complex', 10, async () => { throw new Error('down'); })).rejects.toThrow('down');
+    expect(read).toEqual({ items: [], total: 100, loaded: 1 });
   });
 });
 

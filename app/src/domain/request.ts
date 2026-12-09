@@ -38,7 +38,20 @@ export type RequestInputs =
   | {circuitId: 'mdl_kr_age'; scope: string; birthFrom?: string; birthTo?: string}
   | {circuitId: 'mdl_kr_region'; scope: string; regions: RegionArea[]};
 
+/**
+ * How a request reached this phone, which decides whether anyone is waiting in
+ * another app once it is answered:
+ *   - `link`: a `kproof://` link the OS opened, from an app or a browser here;
+ *   - `scan`: a QR code shown on another device; nobody here to go back to;
+ *   - `self`: the 증명 tab's own request.
+ * Absent (a request read back from storage, a test fixture) counts as nobody
+ * waiting: going back on a guess could send the app away mid-flow.
+ */
+export type RequestOrigin = 'link' | 'scan' | 'self';
+
 export interface ProofRequest {
+  /** Set by the incoming handler, never read from the link. */
+  origin?: RequestOrigin;
   requestId: string;
   circuitId: CircuitId;
   inputs: RequestInputs;

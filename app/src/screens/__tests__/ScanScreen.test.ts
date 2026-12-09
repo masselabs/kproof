@@ -48,7 +48,7 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => true,
   StackActions: {replace: (name: string) => ({type: 'REPLACE', payload: {name}})},
 }));
-jest.mock('../../app/deepLinks', () => ({handleIncomingUrl: (url: string) => mockHandle(url)}));
+jest.mock('../../app/deepLinks', () => ({handleScannedUrl: (url: string) => mockHandle(url)}));
 
 import {encodeBase64Url, utf8Encode} from '../../domain/bytes';
 import {parseProofRequestUrl} from '../../domain/request';

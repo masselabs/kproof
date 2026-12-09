@@ -11,6 +11,8 @@ import {currentEnv} from '../config/buildEnv';
 import {importableCards} from '../config/env';
 import {identityGate} from '../domain/identityStatement';
 import {decline} from '../services/answerFlow';
+import {returnDeps} from '../services/returnAdapter';
+import {returnAfterAnswer} from '../services/returnToRequester';
 import {outcomeErrorCode} from '../services/relayAnswer';
 import {initialCard, readPrefs} from '../state/prefs';
 import {session, useSession} from '../state/session';
@@ -88,6 +90,11 @@ export function RequestScreen() {
     if (code !== null && code !== 'E1007') session.showError(code, `decline: ${outcome.kind}`);
     session.setPendingRequest(null);
     nav.navigate('Tabs', {screen: 'History'});
+    // The service knows: back to the app that asked, unless a request that was
+    // waiting is on screen now.
+    if (outcome.kind === 'delivered' && session.get().pendingRequest === null) {
+      void returnAfterAnswer(returnDeps, request, 'declined');
+    }
   };
 
   const approveLabel =

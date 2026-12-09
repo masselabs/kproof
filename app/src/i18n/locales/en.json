@@ -94,8 +94,14 @@
     "places": "Places to check",
     "placesEmpty": "None yet. Add one from the search results.",
     "placesLimit": "Up to {{max}} places. Changing the level clears them.",
-    "prev": "Previous",
-    "next": "Next",
+    "resultsCount": "{{places}} to pick from {{total}} addresses",
+    "range": "{{from}}–{{to}}",
+    "prevPlaces": "Previous places",
+    "nextPlaces": "Next places",
+    "noMorePlaces": "No more places",
+    "noBuildings": "{{count}} complexes with no building list were left out ({{names}}). Pick them at the complex level.",
+    "andMore": "{{names}} and {{rest}} more",
+    "moreNone": "The next addresses brought no new place",
     "inAppNote": "\"Try it in the app\" creates a real request, just like the demo site, proves it in this app, and then shows the proof being verified on chain."
   },
   "request": {
@@ -331,6 +337,13 @@
     "code": "Error code {{code}}",
     "close": "Close",
     "detail": "Details"
+  },
+  "returnNotice": {
+    "delivered": {"title": "Proof sent", "body": "The service that asked has your proof. Go back to where you started to continue."},
+    "declined": {"title": "Request declined", "body": "The service that asked has been told you declined. Go back to where you started to continue."},
+    "unmet": {"title": "Told the service", "body": "The service that asked has been told the ID does not meet its condition. Go back to where you started to continue."},
+    "hint": "Tap the ◀ link at the top left of the screen (for example ◀ Safari), or reopen the app or browser tab you came from.",
+    "close": "Got it"
   },
   "errors": {
     "E1001": {"title": "Couldn't read the request", "body": "The proof request link is invalid. Start again from the service that asked."},

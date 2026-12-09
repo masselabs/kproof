@@ -11,6 +11,8 @@
  *   state     → changing the depth empties the places
  *   empty     → no place: the try button is off
  *   failure   → a refused search shows its ErrorModal code (E3005 too broad)
+ *   boundary  → ten places a page (the last may hold fewer), filled from further addresses; arrows and a sideways swipe turn them; previous never searches again; at most five address pages per turn; no arrows when one page holds all
+ *   boundary  → at the building depth a complex with no building listed is left out and named (three by name, then a count)
  *   privacy   → nothing from the card's address is prefilled or sent; only the typed word reaches the server
  *   N/A authz / large input: no roles here; the server caps the search word
  */
@@ -27,6 +29,16 @@ jest.mock('react-native', () => ({
   Pressable: 'Pressable',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
+  Animated: {
+    View: 'View',
+    Value: class {
+      setValue(): void {}
+    },
+    timing: () => ({start: () => undefined}),
+    spring: () => ({start: () => undefined}),
+  },
+  // The swipe's callbacks are handed through as props, so a test can drive them.
+  PanResponder: {create: (c: Record<string, unknown>) => ({panHandlers: {onPanResponderRelease: c.onPanResponderRelease, onMoveShouldSetPanResponder: c.onMoveShouldSetPanResponder}})},
   StyleSheet: {create: (s: unknown) => s, absoluteFill: {}, absoluteFillObject: {}},
 }));
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
@@ -177,6 +189,155 @@ describe('region', () => {
     expect(places(root)).toHaveLength(16);
     await press(root, 'proofs-try-mdl_kr_region');
     expect((mockAsks[0] as {regions: unknown[]}).regions).toHaveLength(16);
+  });
+
+  describe('results ten places at a time: arrows beside the count, and a sideways swipe', () => {
+    // Each complex its own place at the complex depth.
+    const complexNo = (n: number) => ({
+      ...COMPLEX,
+      roadAddress: `경기도 가상시 가상로 ${n} (가상동, 가상${n}단지)`,
+      reference: ` (가상동, 가상${n}단지)`,
+    });
+    const range = (from: number, to: number) => Array.from({length: to - from + 1}, (_, i) => complexNo(from + i));
+    // Page n of the search answers these items, out of `total` addresses (ten a page).
+    const pagesOf = (byPage: Record<number, unknown[]>, total: number) => {
+      (global as unknown as {fetch: unknown}).fetch = async (url: string) => {
+        mockUrls.push(url);
+        const page = Number(new URL(url).searchParams.get('page'));
+        return {ok: true, status: 200, json: async () => ({total, page, items: byPage[page] ?? []})};
+      };
+    };
+    afterEach(() => {
+      (global as unknown as {fetch: unknown}).fetch = async (url: string) => {
+        mockUrls.push(url);
+        return {ok: mockAnswer.status === 200, status: mockAnswer.status, json: async () => mockAnswer.body};
+      };
+    });
+    const countLine = (root: ReactTestRenderer) => root.root.findAll((n) => isHost(n, 'Text')).map((n) => n.children.filter((c) => typeof c === 'string').join('')).find((s) => s.startsWith('주소 '));
+    const pagesRead = () => mockUrls.map((u) => new URL(u).searchParams.get('page'));
+    const firstShown = (root: ReactTestRenderer) => root.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('proofs-add-') && isHost(n, 'Pressable'))[0]?.props.testID;
+    const swipe = async (root: ReactTestRenderer, dx: number, dy = 0) => {
+      const list = byId(root, 'proofs-results')!;
+      // A move the list does not take (short, or mostly up and down) never reaches release.
+      if (!list.props.onMoveShouldSetPanResponder({}, {dx, dy})) return;
+      await act(async () => {
+        await list.props.onPanResponderRelease({}, {dx, dy});
+      });
+    };
+    async function search(root: ReactTestRenderer, depth = 'complex') {
+      await press(root, `proofs-depth-${depth}`);
+      await type(root, '가상');
+      await press(root, 'proofs-search');
+    }
+
+    it('every page holds ten places: the search reads on to fill the first, next shows the rest, previous goes back', async () => {
+      pagesOf({1: range(1, 10), 2: range(11, 13)}, 20);
+      const root = await render();
+      await search(root);
+      // Ten places from the first addresses is not yet "more than ten": the second page is read to know.
+      expect(pagesRead()).toEqual(['1', '2']);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 13곳 · 1–10번째');
+      expect(byId(root, 'proofs-prev')!.props.disabled).toBe(true);
+      expect(firstShown(root)).toBe('proofs-add-경기도 가상시 가상동 가상1단지');
+      await press(root, 'proofs-next');
+      expect(pagesRead()).toEqual(['1', '2']);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 13곳 · 11–13번째');
+      expect(firstShown(root)).toBe('proofs-add-경기도 가상시 가상동 가상11단지');
+      // All addresses read and all places shown: next is off.
+      expect(byId(root, 'proofs-next')!.props.disabled).toBe(true);
+      await press(root, 'proofs-prev');
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 13곳 · 1–10번째');
+      expect(pagesRead()).toEqual(['1', '2']);
+    });
+
+    it('a swipe left turns forward, a swipe right turns back; a short or mostly vertical move does nothing', async () => {
+      pagesOf({1: range(1, 10), 2: range(11, 20)}, 20);
+      const root = await render();
+      await search(root);
+      await swipe(root, -30);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 1–10번째');
+      await swipe(root, -80, 70);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 1–10번째');
+      await swipe(root, -80);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 11–20번째');
+      await swipe(root, 80);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 1–10번째');
+      // Already at the first ten: a swipe right stays.
+      await swipe(root, 80);
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 1–10번째');
+    });
+
+    it('a page of few places from one address page is filled from the next ones', async () => {
+      const lone = (n: number) => [complexNo(n), {...complexNo(n), roadAddress: `경기도 가상시 가상로 ${n}-1 (가상동, 가상${n}단지)`}];
+      // Two addresses per page, both in one complex: one place a page.
+      pagesOf(Object.fromEntries(Array.from({length: 30}, (_, i) => [i + 1, lone(i + 1)])), 300);
+      const root = await render();
+      await search(root);
+      // The first address page, then at most five more in the same turn: six places, not ten.
+      expect(pagesRead()).toEqual(['1', '2', '3', '4', '5', '6']);
+      expect(countLine(root)).toBe('주소 300건에서 고를 곳 6곳 · 1–6번째');
+      // The next turn reads five more: places seven to eleven, the page still not full.
+      await press(root, 'proofs-next');
+      expect(pagesRead()).toHaveLength(11);
+      expect(countLine(root)).toBe('주소 300건에서 고를 곳 11곳 · 11–11번째');
+    });
+
+    it('a turn that finds nothing new says so; once the addresses run out it says there are no more', async () => {
+      pagesOf({1: [COMPLEX]}, 100);
+      const root = await render();
+      await search(root);
+      expect(pagesRead()).toEqual(['1', '2', '3', '4', '5', '6']);
+      expect(countLine(root)).toBe('주소 100건에서 고를 곳 1곳 · 1–1번째');
+      await press(root, 'proofs-next');
+      expect(pagesRead()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+      // All ten address pages read and one place: no arrows, and why.
+      expect(countLine(root)).toBe('주소 100건에서 고를 곳 1곳 · 더 나올 곳이 없습니다');
+      expect(byId(root, 'proofs-next')).toBeUndefined();
+    });
+
+    it('a turn capped before the addresses run out says nothing new came and keeps next on', async () => {
+      pagesOf({1: [COMPLEX]}, 200);
+      const root = await render();
+      await search(root);
+      await press(root, 'proofs-next');
+      expect(pagesRead()).toHaveLength(11);
+      expect(countLine(root)).toBe('주소 200건에서 고를 곳 1곳 · 1–1번째 · 다음 주소에서 새로 나온 곳이 없습니다');
+      expect(byId(root, 'proofs-next')!.props.disabled).toBe(false);
+    });
+
+    it('a few places from one page of addresses: no arrows at all', async () => {
+      pagesOf({1: [COMPLEX, PLAIN]}, 2);
+      const root = await render();
+      await search(root);
+      expect(countLine(root)).toBe('주소 2건에서 고를 곳 1곳');
+      expect(byId(root, 'proofs-next')).toBeUndefined();
+      expect(byId(root, 'proofs-prev')).toBeUndefined();
+    });
+
+    it('a new depth starts again at the first ten', async () => {
+      pagesOf({1: range(1, 10), 2: range(11, 20)}, 20);
+      const root = await render();
+      await search(root);
+      await press(root, 'proofs-next');
+      await press(root, 'proofs-depth-building');
+      expect(countLine(root)).toBe('주소 20건에서 고를 곳 20곳 · 1–10번째');
+    });
+
+    it('at the building depth a complex with no building listed is left out and named, at most three by name', async () => {
+      const bare = (n: number) => ({...complexNo(n), buildingList: ''});
+      pagesOf({1: [COMPLEX, bare(1), bare(2), bare(3), bare(4)]}, 5);
+      const root = await render();
+      await search(root, 'building');
+      expect(byId(root, 'proofs-add-경기도 가상시 가상동 가상1단지')).toBeUndefined();
+      expect(byId(root, 'proofs-add-경기도 가상시 가상동 가상마을 아파트')).toBeDefined();
+      expect(textOf(byId(root, 'proofs-no-buildings')!)).toContain(
+        "동 목록이 없는 단지 4곳은 뺐습니다(경기도 가상시 가상동 가상1단지, 경기도 가상시 가상동 가상2단지, 경기도 가상시 가상동 가상3단지 외 1곳). 이런 단지는 '아파트 단지' 범위로 고르세요.",
+      );
+      // At the complex depth they are all there.
+      await press(root, 'proofs-depth-complex');
+      expect(byId(root, 'proofs-add-경기도 가상시 가상동 가상1단지')).toBeDefined();
+      expect(byId(root, 'proofs-no-buildings')).toBeUndefined();
+    });
   });
 
   it('a refused search shows its code in the ErrorModal and adds nothing', async () => {

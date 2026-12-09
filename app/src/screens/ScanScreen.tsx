@@ -11,7 +11,7 @@ import {
 } from 'react-native-vision-camera';
 import {useTranslation} from 'react-i18next';
 import {currentEnv} from '../config/buildEnv';
-import {handleIncomingUrl} from '../app/deepLinks';
+import {handleScannedUrl} from '../app/deepLinks';
 import {createScanGate, REFUSAL_QUIET_MS, type ScanGate} from '../app/scanGate';
 import type {ErrorCode} from '../errors';
 import {useSession} from '../state/session';
@@ -68,7 +68,7 @@ export function ScanScreen() {
       onAccept: (url) => {
         console.log('[scan] request code accepted');
         setAccepted(true);
-        handleIncomingUrl(url).then(
+        handleScannedUrl(url).then(
           (outcome) => {
             // A refused request already shows its error; a queued one is shown
             // after the proof in progress. Either way the scanner gets out of the way.

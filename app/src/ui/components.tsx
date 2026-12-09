@@ -175,7 +175,7 @@ export function Chip({label, tone}: {label: string; tone: 'blue' | 'grey'}) {
   );
 }
 
-type IconName = 'trash' | 'chevronDown' | 'chevronRight' | 'card' | 'shield' | 'history' | 'gear' | 'plus' | 'back' | 'close' | 'scan' | 'check' | 'face' | 'checkCircle' | 'spinner' | 'dot';
+type IconName = 'trash' | 'chevronDown' | 'chevronLeft' | 'chevronRight' | 'card' | 'shield' | 'history' | 'gear' | 'plus' | 'back' | 'close' | 'scan' | 'check' | 'face' | 'checkCircle' | 'spinner' | 'dot';
 
 export function Icon({name, size = 24, color = colors.ink}: {name: IconName; size?: number; color?: string}) {
   const common = {fill: 'none', stroke: color, strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const};
@@ -191,6 +191,12 @@ export function Icon({name, size = 24, color = colors.ink}: {name: IconName; siz
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24">
           <Path d="M6 9l6 6 6-6" {...common} />
+        </Svg>
+      );
+    case 'chevronLeft':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Path d="M15 6l-6 6 6 6" {...common} />
         </Svg>
       );
     case 'chevronRight':

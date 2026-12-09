@@ -4,7 +4,7 @@ import {lookupNetwork, type VerifyOutcome} from '@kproof/sdk';
 import {BUILD_ENV} from '../config/buildEnv';
 import {verifyInAppAnswer, type InAppRequest} from '../services/inAppProof';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
+import {StackActions, useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import i18n from '../i18n';
@@ -134,16 +134,28 @@ export function DoneScreen() {
   const {t} = useTranslation();
   const nav = useNavigation<Nav>();
   const {params} = useRoute<RouteProp<RootStackParamList, 'Done'>>();
-  const request = useSession((s) => s.pendingRequest);
+  // The request this screen was opened for, not the live pending one: a newer
+  // request may become pending while it shows.
+  const request = params.request;
   const inApp = useSession((s) => s.inAppRequest);
-  if (!request) return <View style={styles.root} />;
+  const pendingId = useSession((s) => s.pendingRequest?.requestId);
+
+  // A newer request arrived (a link, or the app reopened after going back to
+  // the service): it replaces this screen at once.
+  useEffect(() => {
+    if (pendingId === undefined || pendingId === request.requestId) return;
+    nav.dispatch(StackActions.replace('Request'));
+  }, [nav, pendingId, request.requestId]);
+
   const who = serviceName(request.dappName);
   const what = shortWhat(request.inputs);
   const at = new Date(params.at);
 
+  // Clears only what this screen showed; a newer request stays pending.
   const finish = (to: 'Home' | 'History') => {
-    session.setPendingRequest(null);
-    session.setInAppRequest(null);
+    const now = session.get();
+    if (now.pendingRequest?.requestId === request.requestId) session.setPendingRequest(null);
+    if (now.inAppRequest?.requestId === request.requestId) session.setInAppRequest(null);
     nav.navigate('Tabs', {screen: to});
   };
 
@@ -194,8 +206,8 @@ export function DoneScreen() {
       <Verification verifyMs={params.verifyMs} inApp={inApp !== null && inApp.requestId === request.requestId ? inApp : null} />
       </ScrollView>
       <View style={styles.footer}>
-        <PrimaryButton label={request.returnScheme !== undefined ? t('done.back') : t('done.home')} onPress={back} />
-        <TextButton label={t('done.history')} color={colors.blue} onPress={() => finish('History')} />
+        <PrimaryButton testID="done-back" label={request.returnScheme !== undefined ? t('done.back') : t('done.home')} onPress={back} />
+        <TextButton testID="done-history" label={t('done.history')} color={colors.blue} onPress={() => finish('History')} />
       </View>
     </SafeAreaView>
   );

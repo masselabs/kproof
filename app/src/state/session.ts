@@ -8,6 +8,7 @@ import type {ProofRequest} from '../domain/request';
 import type {ErrorCode} from '../errors';
 import type {DeviceSecurity, Vault} from '../services/vault';
 import type {InAppRequest} from '../services/inAppProof';
+import type {ReturnNoticeKind} from '../services/returnToRequester';
 
 export interface ShownError {
   code: ErrorCode;
@@ -25,6 +26,12 @@ export interface SessionState {
    * and is shown when this one finishes (as proofport-app does).
    */
   provingRequestId: string | null;
+  /**
+   * The pending request's id once its answer reached the service (the done
+   * screen is showing it). Such a request is finished: a newer one replaces it
+   * at once and is never queued behind it, and it is never declined.
+   */
+  answeredRequestId: string | null;
   /** The newest request that arrived while pendingRequest was being proved. */
   queuedRequest: ProofRequest | null;
   /** A request this app created for itself from the 증명 tab; its answer is verified on the done screen. */
@@ -32,6 +39,8 @@ export interface SessionState {
   /** Bumped when an incoming link names the request already open, so it is brought to the front. */
   requestFocus: number;
   error: ShownError | null;
+  /** "Go back yourself" after an answer, when the app could not switch by itself. */
+  returnNotice: ReturnNoticeKind | null;
 }
 
 let state: SessionState = {
@@ -40,16 +49,20 @@ let state: SessionState = {
   security: null,
   pendingRequest: null,
   provingRequestId: null,
+  answeredRequestId: null,
   queuedRequest: null,
   inAppRequest: null,
   requestFocus: 0,
   error: null,
+  returnNotice: null,
 };
+const errorClearedWaiters: Array<() => void> = [];
 const listeners = new Set<() => void>();
 const unlockWaiters: Array<(vault: Vault) => void> = [];
 
 function set(next: Partial<SessionState>): void {
   state = {...state, ...next};
+  if (state.error === null) errorClearedWaiters.splice(0).forEach((w) => w());
   listeners.forEach((l) => l());
 }
 
@@ -88,10 +101,27 @@ export const session = {
    */
   setPendingRequest(request: ProofRequest | null): void {
     if (request === null && state.queuedRequest) {
-      set({pendingRequest: state.queuedRequest, queuedRequest: null, provingRequestId: null});
+      set({pendingRequest: state.queuedRequest, queuedRequest: null, provingRequestId: null, answeredRequestId: null});
       return;
     }
-    set({pendingRequest: request, provingRequestId: null});
+    set({pendingRequest: request, provingRequestId: null, answeredRequestId: null});
+  },
+  /**
+   * The pending request's answer reached the service. It stays pending for the
+   * done screen, but no longer holds anything back: a request queued behind it
+   * takes its place now (the done screen gives way to it).
+   */
+  markAnswered(requestId: string): void {
+    if (state.pendingRequest?.requestId !== requestId) return;
+    if (state.queuedRequest) {
+      set({pendingRequest: state.queuedRequest, queuedRequest: null, provingRequestId: null, answeredRequestId: null});
+      return;
+    }
+    set({provingRequestId: null, answeredRequestId: requestId});
+  },
+  /** True when the pending request has its answer and only its done screen remains. */
+  pendingIsAnswered(): boolean {
+    return state.pendingRequest !== null && state.answeredRequestId === state.pendingRequest.requestId;
   },
   /** The person approved the pending request; it is now being proved. */
   startProving(requestId: string): void {
@@ -116,6 +146,17 @@ export const session = {
   },
   clearError(): void {
     set({error: null});
+  },
+  /** Resolves once no error is on screen (immediately when none is). */
+  whenErrorCleared(): Promise<void> {
+    if (state.error === null) return Promise.resolve();
+    return new Promise((resolve) => errorClearedWaiters.push(resolve));
+  },
+  showReturnNotice(kind: ReturnNoticeKind): void {
+    set({returnNotice: kind});
+  },
+  clearReturnNotice(): void {
+    set({returnNotice: null});
   },
 };
 

@@ -1,5 +1,6 @@
 import type {NavigatorScreenParams} from '@react-navigation/native';
 import type {CardTypeKey} from '../config/cardTypes';
+import type {ProofRequest} from '../domain/request';
 
 export type TabParamList = {
   Home: undefined;
@@ -25,5 +26,6 @@ export type RootStackParamList = {
    */
   IdentityVerification: {proveWith: CardTypeKey; requestId: string} | undefined;
   Proving: {card: CardTypeKey};
-  Done: {card: CardTypeKey; provingMs: number; verifyMs: number; at: string};
+  /** `request` is the one this screen shows, kept even after a newer request becomes pending. */
+  Done: {card: CardTypeKey; provingMs: number; verifyMs: number; at: string; request: ProofRequest};
 };

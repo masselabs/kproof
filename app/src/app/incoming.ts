@@ -15,7 +15,7 @@
  * through the gap.
  */
 import type {EnvRow} from '../config/env';
-import {parseProofRequestUrl, type ProofRequest} from '../domain/request';
+import {parseProofRequestUrl, type ProofRequest, type RequestOrigin} from '../domain/request';
 import {toAppError, type ErrorCode} from '../errors';
 import type {AnsweredStore} from '../services/answeredStore';
 
@@ -28,8 +28,14 @@ export interface IncomingDeps {
   isAnswering(requestId: string): boolean;
   pending(): ProofRequest | null;
   setPending(request: ProofRequest): void;
-  /** True once the pending request was approved and until it is finished. */
+  /** True once the pending request was approved and until its answer has been sent. */
   pendingIsBusy(): boolean;
+  /**
+   * True when the pending request's answer reached the service and only its
+   * done screen remains: a new request replaces it at once, and it is not
+   * declined (it already has its answer).
+   */
+  pendingIsAnswered(): boolean;
   queued(): ProofRequest | null;
   setQueued(request: ProofRequest): void;
   /** Bring the request already on screen to the front. */
@@ -40,13 +46,13 @@ export interface IncomingDeps {
   log(message: string): void;
 }
 
-export function createIncomingHandler(deps: IncomingDeps): (url: string) => Promise<IncomingOutcome> {
+export function createIncomingHandler(deps: IncomingDeps): (url: string, origin: RequestOrigin) => Promise<IncomingOutcome> {
   const checking = new Set<string>();
 
-  return async function handleIncoming(url) {
+  return async function handleIncoming(url, origin) {
     let request: ProofRequest;
     try {
-      request = parseProofRequestUrl(url, deps.env());
+      request = {...parseProofRequestUrl(url, deps.env()), origin};
     } catch (err) {
       const e = toAppError(err, 'E1001');
       deps.showError(e.code, e.detail);
@@ -80,7 +86,7 @@ export function createIncomingHandler(deps: IncomingDeps): (url: string) => Prom
         return 'queued';
       }
       const previous = deps.pending();
-      if (previous) {
+      if (previous && !deps.pendingIsAnswered()) {
         // One request on screen at a time; the one it replaces is told so.
         await deps.declineReplaced(previous);
       }

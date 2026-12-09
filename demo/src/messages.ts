@@ -42,6 +42,7 @@ const RELAY: Record<RelayErrorKind, (e: RelayError) => string> = {
   rate_limited: () => '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
   refused: (e) => `서버가 요청을 거절했습니다 (HTTP ${e.status}): ${e.message.replace(/^The relay refused the call \(HTTP \d+\): /, '')}`,
   bad_response: () => '서버가 예상하지 못한 응답을 보냈습니다.',
+  bad_request: (e) => `요청을 만들지 못했습니다: ${e.message}`,
 };
 
 export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {

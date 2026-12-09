@@ -1,6 +1,6 @@
 import {getEnv} from '../../config/env';
 import {encodeBase64Url, utf8Encode} from '../../domain/bytes';
-import type {ProofRequest} from '../../domain/request';
+import type {ProofRequest, RequestOrigin} from '../../domain/request';
 import {createIncomingHandler, type IncomingDeps} from '../incoming';
 
 const ID = '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b';
@@ -21,6 +21,7 @@ function setup(opts: {answered?: string[]; answering?: string[]} = {}) {
   let pending: ProofRequest | null = null;
   let queued: ProofRequest | null = null;
   let busy = false;
+  let answeredId: string | null = null;
   const shown: string[] = [];
   const errors: string[] = [];
   const declined: string[] = [];
@@ -35,6 +36,7 @@ function setup(opts: {answered?: string[]; answering?: string[]} = {}) {
       shown.push(r.requestId);
     },
     pendingIsBusy: () => busy && pending !== null,
+    pendingIsAnswered: () => pending !== null && answeredId === pending.requestId,
     queued: () => queued,
     setQueued: (r) => {
       queued = r;
@@ -44,13 +46,21 @@ function setup(opts: {answered?: string[]; answering?: string[]} = {}) {
     declineReplaced: async (p) => void declined.push(p.requestId),
     log: () => undefined,
   };
+  const handler = createIncomingHandler(deps);
   return {
-    handle: createIncomingHandler(deps),
+    handle: (url: string, origin: RequestOrigin = 'link') => handler(url, origin),
+    request: () => pending,
+    queuedRequest: () => queued,
     shown,
     errors,
     declined,
     focused: () => focused,
     approve: () => void (busy = true),
+    /** The pending request's answer reached the service (as session.markAnswered). */
+    answered: () => {
+      busy = false;
+      answeredId = pending?.requestId ?? null;
+    },
     queued: () => queued?.requestId ?? null,
     pending: () => pending?.requestId ?? null,
   };
@@ -176,5 +186,66 @@ describe('a request arriving while another is being proved (as proofport-app)', 
     expect(await s.handle(link(OTHER))).toBe('shown');
     expect(s.declined).toEqual([ID]);
     expect(s.queued()).toBeNull();
+  });
+});
+
+describe('where a request came from', () => {
+  test.each<RequestOrigin>(['link', 'scan', 'self'])('a request shown from %s carries that origin', async (origin) => {
+    const s = setup();
+    expect(await s.handle(link(), origin)).toBe('shown');
+    expect(s.request()?.origin).toBe(origin);
+  });
+
+  test('a request that waits behind one being proved keeps its own origin', async () => {
+    const s = setup();
+    await s.handle(link(), 'self');
+    s.approve();
+    expect(await s.handle(link(OTHER), 'link')).toBe('queued');
+    expect(s.request()?.origin).toBe('self');
+    expect(s.queuedRequest()?.origin).toBe('link');
+  });
+
+  test('a link cannot name its own origin', async () => {
+    const s = setup();
+    const req = {
+      requestId: ID,
+      circuitId: 'mdl_kr_ownership',
+      inputs: {scope: 'demo.koreanproof.com'},
+      callbackUrl: 'https://stg-api.koreanproof.com/api/v1/proof/callback',
+      createdAt: '2026-10-27T12:00:00.000Z',
+      origin: 'link',
+    };
+    await s.handle(`kproof://proof-request?data=${encodeBase64Url(utf8Encode(JSON.stringify(req)))}`, 'scan');
+    expect(s.request()?.origin).toBe('scan');
+  });
+});
+
+describe('a request arriving while the done screen shows an answered request', () => {
+  test('is shown at once and the answered request is not declined', async () => {
+    const s = setup();
+    await s.handle(link());
+    s.approve();
+    s.answered();
+    expect(await s.handle(link(OTHER))).toBe('shown');
+    expect(s.request()?.requestId).toBe(OTHER);
+    expect(s.declined).toEqual([]);
+    expect(s.queued()).toBeNull();
+  });
+
+  test('while the answer is still being sent, it waits', async () => {
+    const s = setup();
+    await s.handle(link());
+    s.approve();
+    expect(await s.handle(link(OTHER))).toBe('queued');
+    expect(s.request()?.requestId).toBe(ID);
+    expect(s.declined).toEqual([]);
+  });
+
+  test('the same id as the answered request is focused, not reopened', async () => {
+    const s = setup();
+    await s.handle(link());
+    s.approve();
+    s.answered();
+    expect(await s.handle(link())).toBe('focused');
   });
 });

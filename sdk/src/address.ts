@@ -9,7 +9,7 @@
  * an eup/myeon area. The search result gives each piece separately; this puts
  * them where the ID's address has them.
  */
-import { InputError, checkRegions, regionLabel, type RegionArea } from './requests.js';
+import { InputError, MAX_BUILDING_BYTES, checkRegions, regionLabel, type RegionArea } from './requests.js';
 
 /** One search result, as the address search returns it (field names are the service's own). */
 export interface FoundAddress {
@@ -74,10 +74,12 @@ export function complexFromAddress(found: FoundAddress): FoundComplex {
   const draft: RegionArea = { area: areaWords.join(' '), complex: items[items.length - 1]! };
   if (!isEupMyeon) draft.dong = emd;
   const [region] = checkRegions([draft]);
+  // Only names an ID address can carry as the first word of its detail: one
+  // word, at most MAX_BUILDING_BYTES. Anything else could never be proved.
   const buildings = found.buildingList
     .split(',')
     .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !/[\s(),/]/.test(s));
+    .filter((s) => s.length > 0 && !/[\s(),/]/.test(s) && new TextEncoder().encode(s).length <= MAX_BUILDING_BYTES);
   return { region: region!, buildings: [...new Set(buildings)] };
 }
 
@@ -206,7 +208,28 @@ export function placeOptions(items: readonly SearchItem[], depth: Depth): PlaceO
       continue;
     }
   }
-  return [...out.values()];
+  const options = [...out.values()];
+  // At the building depth a complex the search names no building for has
+  // nothing to pick; complexesWithoutBuildings names those for the person.
+  return depth === 'building' ? options.filter((o) => o.buildings.length > 0) : options;
+}
+
+/**
+ * The complexes in these results the search names no building for, as labels:
+ * at the building depth they are left out, and checked at the complex depth.
+ */
+export function complexesWithoutBuildings(items: readonly SearchItem[]): string[] {
+  const all = new Map<string, number>();
+  for (const item of items) {
+    try {
+      const found = complexFromAddress(item);
+      const label = regionLabel(found.region);
+      all.set(label, (all.get(label) ?? 0) + found.buildings.length);
+    } catch {
+      continue;
+    }
+  }
+  return [...all].filter(([, n]) => n === 0).map(([label]) => label);
 }
 
 /** Results per page and the last page the server serves (kproof-server address PAGE_MAX). */
@@ -216,6 +239,41 @@ export const MAX_PAGE = 50;
 /** How many pages a search has, as far as the server will page. */
 export function pageCount(total: number): number {
   return Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / PER_PAGE)));
+}
+
+/** Places shown at a time on a results page; only the last page may hold fewer. */
+export const PLACES_PER_VIEW = 10;
+/** Address pages one turn may read to fill a page of places (kept under the server's 30 searches a minute). */
+export const PAGES_PER_TURN = 5;
+
+/** Addresses read so far for one search word. */
+export interface ReadAddresses {
+  items: SearchItem[];
+  total: number;
+  /** Address pages read, from 1. */
+  loaded: number;
+}
+
+/**
+ * Reads further address pages until the results hold more than `want` places
+ * at `depth`, the addresses run out, or `PAGES_PER_TURN` pages were read.
+ * Many addresses fold into one place at a depth (every address in a city is
+ * that city), so a page of ten addresses is not a page of ten places.
+ */
+export async function readPlacesUntil(
+  read: ReadAddresses,
+  depth: Depth,
+  want: number,
+  fetchPage: (page: number) => Promise<{ total: number; items: SearchItem[] }>,
+): Promise<ReadAddresses> {
+  let { items, total, loaded } = read;
+  for (let i = 0; i < PAGES_PER_TURN && loaded < pageCount(total) && placeOptions(items, depth).length <= want; i++) {
+    const found = await fetchPage(loaded + 1);
+    loaded += 1;
+    total = found.total;
+    items = [...items, ...found.items];
+  }
+  return { items, total, loaded };
 }
 
 /** The page numbers to show: at most `width` of them, the current one inside the run. */

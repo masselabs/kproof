@@ -10,6 +10,7 @@ import {act, create, type ReactTestInstance, type ReactTestRenderer} from 'react
 const mockNavigate = jest.fn();
 const mockStore = new Map<string, string>();
 const mockSent: unknown[] = [];
+const mockRelay = {down: false};
 
 jest.mock('react-native', () => ({
   View: 'View',
@@ -21,6 +22,16 @@ jest.mock('react-native', () => ({
   Modal: () => null,
   StyleSheet: {create: (s: unknown) => s, absoluteFill: {}, absoluteFillObject: {}},
   InteractionManager: {runAfterInteractions: (f: () => void) => f()},
+}));
+const mockOpened: string[] = [];
+const mockNotices: string[] = [];
+jest.mock('../../services/returnAdapter', () => ({
+  returnDeps: {
+    openURL: async (url: string) => void mockOpened.push(url),
+    moveTaskToBack: async () => false,
+    showNotice: (kind: string) => void mockNotices.push(kind),
+    log: () => undefined,
+  },
 }));
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
@@ -39,6 +50,7 @@ jest.mock('../../app/deps', () => {
     answerFlowDeps: {
       relay: {
         fetch: async (_url: string, init: {body: string}) => {
+          if (mockRelay.down) throw new Error('offline');
           mockSent.push(JSON.parse(init.body));
           return {ok: true, status: 200, json: async () => ({status: 'cancelled'}), text: async () => ''};
         },
@@ -207,5 +219,63 @@ describe('the request screen and the request condition', () => {
     expect(mockNavigate).toHaveBeenCalledWith('AddId');
     expect(session.get().pendingRequest?.requestId).toBe(REQUEST.requestId);
     await act(async () => screen.unmount());
+  });
+});
+
+/**
+ * Going back to the app that asked after the person declines.
+ *
+ * EDGE-CASE MATRIX → coverage
+ *   contract → a link request with a scheme opens it; without one shows the "declined" notice (iOS stand-in)
+ *   origin   → a scanned or in-app request never goes back
+ *   failure  → a decline the relay did not take (network error) does not go back: the error is shown here
+ */
+describe('after declining', () => {
+  beforeEach(() => {
+    mockOpened.length = 0;
+    mockNotices.length = 0;
+  });
+  let n = 0;
+  const declineOn = async (shape: ProofRequest) => {
+    // A fresh id each time: a request id is answered once per run.
+    const request = {...shape, requestId: `33333333-3333-4333-8333-${String(++n).padStart(12, '0')}`};
+    session.setPendingRequest(null);
+    session.setPendingRequest(request);
+    const screen = await render(RequestScreen);
+    await act(async () => {
+      await pressable(screen, 'decline')!.props.onPress();
+    });
+    await act(async () => screen.unmount());
+  };
+
+  it('a request from a link with a scheme opens that scheme', async () => {
+    await declineOn({...REQUEST, origin: 'link', returnScheme: 'mydapp://'});
+    expect(mockOpened).toEqual(['mydapp://']);
+    expect(mockNotices).toEqual([]);
+  });
+
+  it('a request from a link without a scheme shows the declined notice where the app cannot move back', async () => {
+    await declineOn({...REQUEST, origin: 'link'});
+    expect(mockOpened).toEqual([]);
+    expect(mockNotices).toEqual(['declined']);
+  });
+
+  it('a decline the relay did not take stays here, with its error', async () => {
+    mockRelay.down = true;
+    try {
+      await declineOn({...REQUEST, origin: 'link', returnScheme: 'mydapp://'});
+    } finally {
+      mockRelay.down = false;
+    }
+    expect(mockOpened).toEqual([]);
+    expect(mockNotices).toEqual([]);
+    expect(session.get().error).not.toBeNull();
+    session.clearError();
+  });
+
+  it.each(['scan', 'self'] as const)('a request from %s stays here', async (origin) => {
+    await declineOn({...REQUEST, origin, returnScheme: 'mydapp://'});
+    expect(mockOpened).toEqual([]);
+    expect(mockNotices).toEqual([]);
   });
 });

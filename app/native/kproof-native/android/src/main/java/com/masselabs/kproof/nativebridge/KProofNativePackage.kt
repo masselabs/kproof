@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class KProofNativePackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(SessionKeyModule(reactContext), IdAppModule(reactContext), AppIntegrityModule(reactContext))
+    listOf(SessionKeyModule(reactContext), IdAppModule(reactContext), AppIntegrityModule(reactContext), AppSwitcherModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }

@@ -204,7 +204,20 @@ h2 { font-size: 22px; margin: 0 0 var(--kp-space-3); }
 
 .field-help { margin: 4px 0 10px; color: var(--kp-color-ink); font-size: 14px; line-height: 1.5; }
 
-.pager { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-:where(.wrap) .pager button { padding: 6px 12px; min-width: 40px; font-weight: 500; background: transparent; color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
-:where(.wrap) .pager button[aria-current="page"] { background: var(--kp-color-blue); color: var(--kp-color-white); border-color: var(--kp-color-blue); font-weight: 700; }
-:where(.wrap) .pager button:disabled { opacity: .4; cursor: default; }
+.results-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--kp-color-muted); }
+.results-head[hidden] { display: none; }
+.results-head .arrows { display: flex; gap: 6px; flex: none; }
+:where(.wrap) .results-head button.arrow { flex: none; width: 36px; height: 36px; min-width: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--kp-color-white); color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
+:where(.wrap) .results-head button.arrow:not(:disabled):hover { border-color: var(--kp-color-blue); }
+.search-note { margin: 8px 0 0; font-size: 13px; color: var(--kp-color-muted); }
+.search-note[hidden] { display: none; }
+:where(.wrap) .results-head button[hidden] { display: none; }
+:where(.wrap) .results-head button:disabled { opacity: .4; cursor: default; }
+
+/* The results list slides in from the side it was turned toward. */
+.search-results.slide-next { animation: slide-from-right .18s ease-out; }
+.search-results.slide-prev { animation: slide-from-left .18s ease-out; }
+@keyframes slide-from-right { from { transform: translateX(32px); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes slide-from-left { from { transform: translateX(-32px); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .search-results.slide-next, .search-results.slide-prev { animation: none; } }
+.search-results { touch-action: pan-y; }

@@ -7,6 +7,8 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import {answerFlowDeps} from '../app/deps';
 import {approveAndProve, type ProvingStep} from '../services/answerFlow';
+import {returnDeps} from '../services/returnAdapter';
+import {returnAfterAnswer} from '../services/returnToRequester';
 import {session, useSession} from '../state/session';
 import type {RootStackParamList} from '../navigation/types';
 import {Icon, Txt} from '../ui/components';
@@ -51,10 +53,19 @@ export function ProvingScreen() {
     return () => clearTimeout(timer);
   }, [ceiling, percent]);
 
-  // The done screen comes only after 100% has been drawn and held.
+  // The done screen comes only after 100% has been drawn and held. The answer
+  // has reached the service by then: the request no longer holds back a newer
+  // one, and the person is taken back to the app that asked.
   useEffect(() => {
     if (finished === null || percent < 100) return;
-    const timer = setTimeout(() => nav.replace('Done', finished), HOLD_AT_100_MS);
+    const timer = setTimeout(() => {
+      nav.replace('Done', finished);
+      session.markAnswered(finished.request.requestId);
+      // A request that was waiting behind this one is on screen now: stay for it.
+      if (session.get().pendingRequest?.requestId === finished.request.requestId) {
+        void returnAfterAnswer(returnDeps, finished.request, 'delivered');
+      }
+    }, HOLD_AT_100_MS);
     return () => clearTimeout(timer);
   }, [finished, percent, nav]);
 
@@ -70,7 +81,7 @@ export function ProvingScreen() {
       const result = await approveAndProve(answerFlowDeps, request, params.card, onStep);
       if (result.ok) {
         setCeiling(100);
-        setFinished({card: params.card, provingMs: result.provingMs, verifyMs: result.verifyMs, at: new Date().toISOString()});
+        setFinished({card: params.card, provingMs: result.provingMs, verifyMs: result.verifyMs, at: new Date().toISOString(), request});
         return;
       }
       // Another screen is already proving this request; it owns the outcome.
@@ -80,6 +91,13 @@ export function ProvingScreen() {
         // The request has its answer; nothing more can be done with it.
         session.setPendingRequest(null);
         nav.navigate('Tabs', {screen: 'History'});
+        // The service was told the ID does not meet its condition: once the
+        // person has read why, they are taken back to the app that asked.
+        if (result.code === 'E2002' && result.outcome.kind === 'delivered') {
+          void session.whenErrorCleared().then(() => {
+            if (session.get().pendingRequest === null) return returnAfterAnswer(returnDeps, request, 'unmet');
+          });
+        }
       } else {
         // Nothing was sent: back to the request, which can be retried or declined.
         session.stopProving();

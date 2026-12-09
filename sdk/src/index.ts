@@ -7,11 +7,12 @@ export {
 } from './requests.js';
 export type { BirthRange, InputField, InputProblem, RegionArea, RequestValues, SiDo } from './requests.js';
 export {
-  complexFromAddress, regionAtDepth, placeOptions, lookupDepth, pageCount, pageNumbers, searchAddresses, SearchError,
+  complexFromAddress, complexesWithoutBuildings, readPlacesUntil, PLACES_PER_VIEW, PAGES_PER_TURN, regionAtDepth, placeOptions, lookupDepth, pageCount, pageNumbers, searchAddresses, SearchError,
   DEPTHS, PER_PAGE, MAX_PAGE,
 } from './address.js';
 export type { FoundAddress, FoundComplex, Depth, SearchItem, PlaceOption, SearchRefusal, FetchLike as AddressFetch } from './address.js';
 export { RelayClient, RelayError, TERMINAL, isTerminal } from './relay.js';
+export { checkReturnScheme, detectReturnScheme, MAX_RETURN_SCHEME_LENGTH } from './returnScheme.js';
 export type { CreatedRequest, RelayClientOptions, RelayErrorKind, RequestStatus, Status, Terminal } from './relay.js';
 export { checkAnswer, verifyAnswer, verifyOnChain, encodeVerifyCall, scopeHash, regionEntryHash, regionSetHash, regionSetBytes, koreanYear, readBytes } from './verify.js';
 export type { Check, CheckOptions, VerifyAnswer, VerifyOptions, VerifyOutcome, VerifyRequest } from './verify.js';

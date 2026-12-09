@@ -1,5 +1,5 @@
-import React, {useCallback, useEffect, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Animated, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useTranslation} from 'react-i18next';
 import i18n from '../i18n';
@@ -8,8 +8,10 @@ import {
   DEPTHS,
   RelayError,
   birthRangeForAge,
+  complexesWithoutBuildings,
+  PLACES_PER_VIEW,
+  readPlacesUntil,
   pageCount,
-  pageNumbers,
   placeOptions,
   regionLabel,
   type BirthRange,
@@ -45,6 +47,8 @@ export type AgePresetKey = (typeof AGE_PRESETS)[number]['key'];
 
 /** Up to this many places in one region request (the SDK's MAX_REGIONS). */
 export const MAX_PLACES = 16;
+/** How far a sideways swipe on the results must travel to turn them. */
+const SWIPE_DISTANCE = 50;
 
 const dots = (ymd: string) => `${ymd.slice(0, 4)}.${ymd.slice(4, 6)}.${ymd.slice(6, 8)}`;
 
@@ -79,7 +83,13 @@ export function ProofsScreen() {
   const [depth, setDepth] = useState<Depth>('complex');
   const [places, setPlaces] = useState<RegionArea[]>([]);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<{word: string; page: number; pages: number; items: SearchItem[]} | null>(null);
+  // Results: the word searched (after any retry), the addresses read so far
+  // and how many exist. Many addresses fold into one place at the chosen depth,
+  // so places are shown ten at a time behind arrows: the next arrow reads
+  // further addresses only when the places found run out, the previous arrow
+  // shows places already found without searching again.
+  const [results, setResults] = useState<{word: string; total: number; loaded: number; items: SearchItem[]; note: 'none' | 'end' | null} | null>(null);
+  const [view, setView] = useState(0);
   const [buildings, setBuildings] = useState<Record<string, string>>({});
   const [searching, setSearching] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
@@ -87,6 +97,7 @@ export function ProofsScreen() {
 
   const chooseDepth = (d: Depth) => {
     setDepth(d);
+    setView(0);
     setPlaces([]);
     setBuildings({});
   };
@@ -95,12 +106,34 @@ export function ProofsScreen() {
     if (places.some((p) => regionLabel(p) === regionLabel(region))) return;
     setPlaces([...places, region]);
   };
-  const runSearch = async (page: number) => {
-    if (query.trim().length < 2 && page === 1) return;
+  const runSearch = async () => {
+    if (query.trim().length < 2) return;
     setSearching(true);
     try {
-      const found = page === 1 ? await searchPlaces(searchDeps, query, depth) : await searchPage(searchDeps, results!.word, page);
-      setResults({word: found.word, page, pages: pageCount(found.total), items: found.items});
+      const found = await searchPlaces(searchDeps, query, depth);
+      // A full first page of places: read on until there are more than ten (or no more addresses).
+      const read = await readPlacesUntil({items: found.items, total: found.total, loaded: 1}, depth, PLACES_PER_VIEW, (page) =>
+        searchPage(searchDeps, found.word, page),
+      );
+      setResults({word: found.word, ...read, note: null});
+      setView(0);
+    } catch (err) {
+      const e = toAppError(err, 'E3009');
+      session.showError(e.code, e.detail);
+    } finally {
+      setSearching(false);
+    }
+  };
+  const nextPlaces = async () => {
+    if (results === null) return;
+    const shownUpTo = (view + 1) * PLACES_PER_VIEW;
+    setSearching(true);
+    try {
+      // Enough for a full next page, and one more to know whether another follows.
+      const read = await readPlacesUntil(results, depth, shownUpTo + PLACES_PER_VIEW, (page) => searchPage(searchDeps, results.word, page));
+      const moved = placeOptions(read.items, depth).length > shownUpTo;
+      if (moved) setView(view + 1);
+      setResults({word: results.word, ...read, note: moved ? null : read.loaded < pageCount(read.total) ? 'none' : 'end'});
     } catch (err) {
       const e = toAppError(err, 'E3009');
       session.showError(e.code, e.detail);
@@ -109,6 +142,47 @@ export function ProofsScreen() {
     }
   };
   const options = results === null || depth === 'sido' ? [] : placeOptions(results.items, depth);
+  const shown = options.slice(view * PLACES_PER_VIEW, (view + 1) * PLACES_PER_VIEW);
+  const moreAddresses = results !== null && results.loaded < pageCount(results.total);
+  const paging = options.length > PLACES_PER_VIEW || moreAddresses;
+  // At the building depth, complexes the search names no building for are left out and named.
+  const lacking = results === null || depth !== 'building' ? [] : complexesWithoutBuildings(results.items);
+  const canPrev = view > 0;
+  const canNext = view * PLACES_PER_VIEW + shown.length < options.length || moreAddresses;
+  // Turning a view: the arrows, or a sideways swipe on the list. The list
+  // follows the finger and slides in from the side it was pushed toward.
+  const slide = useRef(new Animated.Value(0)).current;
+  const slideIn = (from: number) => {
+    slide.setValue(from);
+    Animated.timing(slide, {toValue: 0, duration: 180, useNativeDriver: true}).start();
+  };
+  const goPrev = () => {
+    if (!canPrev || searching || results === null) return;
+    setView(view - 1);
+    setResults({...results, note: null});
+    slideIn(-48);
+  };
+  const goNext = async () => {
+    if (!canNext || searching) return;
+    await nextPlaces();
+    slideIn(48);
+  };
+  const turn = useRef({goPrev, goNext});
+  turn.current = {goPrev, goNext};
+  const swipe = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderMove: (_e, g) => slide.setValue(g.dx * 0.4),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx <= -SWIPE_DISTANCE) void turn.current.goNext();
+        else if (g.dx >= SWIPE_DISTANCE) turn.current.goPrev();
+        else Animated.spring(slide, {toValue: 0, useNativeDriver: true}).start();
+      },
+      onPanResponderTerminate: () => Animated.spring(slide, {toValue: 0, useNativeDriver: true}).start(),
+    }),
+  ).current;
+  const lackingNames =
+    lacking.length > 3 ? t('proofs.andMore', {names: lacking.slice(0, 3).join(', '), rest: lacking.length - 3}) : lacking.join(', ');
 
   const startInApp = async (ask: InAppAsk) => {
     setStarting(ask.circuitId);
@@ -247,7 +321,7 @@ export function ProofsScreen() {
                         <TextInput
                           value={query}
                           onChangeText={setQuery}
-                          onSubmitEditing={() => void runSearch(1)}
+                          onSubmitEditing={() => void runSearch()}
                           placeholder={t('proofs.searchPlaceholder')}
                           placeholderTextColor={colors.muted}
                           returnKeyType="search"
@@ -256,14 +330,55 @@ export function ProofsScreen() {
                           style={styles.searchInput}
                           testID="proofs-search-input"
                         />
-                        <OutlineButton label={t('proofs.search')} onPress={() => void runSearch(1)} disabled={searching || query.trim().length < 2} testID="proofs-search" />
+                        <OutlineButton label={t('proofs.search')} onPress={() => void runSearch()} disabled={searching || query.trim().length < 2} testID="proofs-search" />
                       </View>
+                      {results === null || results.total === 0 ? null : (
+                        <View style={styles.resultsHead}>
+                          <Txt size={13} color={colors.muted} style={styles.flex}>
+                            {t('proofs.resultsCount', {total: results.total.toLocaleString('ko-KR'), places: options.length})}
+                            {paging && shown.length > 0 ? ` · ${t('proofs.range', {from: view * PLACES_PER_VIEW + 1, to: view * PLACES_PER_VIEW + shown.length})}` : ''}
+                            {results.note === 'none' ? ` · ${t('proofs.moreNone')}` : results.note === 'end' ? ` · ${t('proofs.noMorePlaces')}` : ''}
+                          </Txt>
+                          {paging ? (
+                            <View style={styles.arrows}>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={t('proofs.prevPlaces')}
+                                accessibilityState={{disabled: searching || !canPrev}}
+                                disabled={searching || !canPrev}
+                                onPress={goPrev}
+                                hitSlop={8}
+                                testID="proofs-prev"
+                                style={[styles.arrow, (searching || !canPrev) && styles.arrowOff]}>
+                                <Icon name="chevronLeft" size={18} color={colors.blue} />
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={t('proofs.nextPlaces')}
+                                accessibilityState={{disabled: searching || !canNext}}
+                                disabled={searching || !canNext}
+                                onPress={() => void goNext()}
+                                hitSlop={8}
+                                testID="proofs-next"
+                                style={[styles.arrow, (searching || !canNext) && styles.arrowOff]}>
+                                <Icon name="chevronRight" size={18} color={colors.blue} />
+                              </Pressable>
+                            </View>
+                          ) : null}
+                        </View>
+                      )}
+                      {lacking.length === 0 ? null : (
+                        <Txt size={13} color={colors.muted} testID="proofs-no-buildings">
+                          {t('proofs.noBuildings', {count: lacking.length, names: lackingNames})}
+                        </Txt>
+                      )}
                       {results === null ? null : options.length === 0 ? (
                         <Txt size={13} color={colors.muted}>
                           {results.items.length === 0 ? t('proofs.searchEmpty') : t('proofs.searchNone')}
                         </Txt>
                       ) : (
-                        options.map((o) => (
+                        <Animated.View {...swipe.panHandlers} testID="proofs-results" style={[styles.resultList, {transform: [{translateX: slide}]}]}>
+                        {shown.map((o) => (
                           <View key={o.label} style={styles.result}>
                             <Txt size={14} style={styles.flex}>
                               {o.label}
@@ -293,27 +408,9 @@ export function ProofsScreen() {
                               testID={`proofs-add-${o.label}`}
                             />
                           </View>
-                        ))
+                        ))}
+                        </Animated.View>
                       )}
-                      {results !== null && results.pages > 1 ? (
-                        <View style={styles.options}>
-                          <OutlineButton label={t('proofs.prev')} onPress={() => void runSearch(results.page - 1)} disabled={searching || results.page <= 1} testID="proofs-page-prev" />
-                          {pageNumbers(results.page, results.pages).map((n) => (
-                            <Pressable
-                              key={n}
-                              accessibilityRole="button"
-                              accessibilityState={{selected: n === results.page}}
-                              onPress={() => void runSearch(n)}
-                              testID={`proofs-page-${n}`}
-                              style={[styles.option, n === results.page && styles.optionOn]}>
-                              <Txt weight={n === results.page ? 'bold' : 'regular'} size={13} color={n === results.page ? colors.white : colors.ink}>
-                                {String(n)}
-                              </Txt>
-                            </Pressable>
-                          ))}
-                          <OutlineButton label={t('proofs.next')} onPress={() => void runSearch(results.page + 1)} disabled={searching || results.page >= results.pages} testID="proofs-page-next" />
-                        </View>
-                      ) : null}
                     </View>
                   )}
                   <Txt weight="bold" size={14}>
@@ -395,6 +492,11 @@ const styles = StyleSheet.create({
   searchRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
   searchInput: {flex: 1, minHeight: 40, borderWidth: 1, borderColor: colors.line, borderRadius: 10, paddingHorizontal: 12, backgroundColor: colors.white, color: colors.ink, fontSize: 15},
   result: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8},
+  resultsHead: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  resultList: {gap: 8},
+  arrows: {flexDirection: 'row', gap: 8},
+  arrow: {width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white},
+  arrowOff: {opacity: 0.35},
   flex: {flex: 1, minWidth: 140},
   option: {minHeight: 36, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.paper},
   optionOn: {backgroundColor: colors.blue, borderColor: colors.blue},

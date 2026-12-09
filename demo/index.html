@@ -53,8 +53,15 @@
             <button type="button" id="region-search-go">검색</button>
           </div>
           <p class="search-error" id="region-search-error" hidden></p>
+          <div class="results-head" id="region-results-head" hidden>
+            <span id="region-results-count"></span>
+            <span class="arrows">
+              <button type="button" id="region-prev" class="arrow" aria-label="이전 곳"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <button type="button" id="region-next" class="arrow" aria-label="다음 곳"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </span>
+          </div>
+          <p class="search-note" id="region-results-note" hidden></p>
           <ul class="search-results" id="region-results"></ul>
-          <nav class="pager" id="region-pager" aria-label="검색 결과 페이지" hidden></nav>
           <span class="picked-title">확인할 곳</span>
           <ul class="picked" id="region-picked"></ul>
           <small>최대 16곳까지 추가할 수 있습니다. 호수는 확인하지 않습니다. 확인 범위를 바꾸면 추가한 곳이 비워집니다.</small>
@@ -62,7 +69,7 @@
 
         <label class="field">
           <span>서비스 범위(scope)</span>
-          <input name="scope" autocomplete="off" value="kproof-demo:staging" />
+          <input name="scope" id="scope-input" autocomplete="off" />
           <small>같은 사람이 같은 scope로 다시 증명하면 같은 중복 확인 값이 나옵니다.</small>
         </label>
 

@@ -7,6 +7,7 @@
  * never leaves the page waiting forever.
  */
 import { io, type Socket } from 'socket.io-client';
+import { checkReturnScheme, detectReturnScheme } from './returnScheme.js';
 
 export const TERMINAL = ['completed', 'error', 'cancelled', 'expired'] as const;
 export type Terminal = typeof TERMINAL[number];
@@ -31,7 +32,7 @@ export interface CreatedRequest {
  * Why a relay call failed. `status` is the HTTP status (0 when no answer
  * arrived); `kind` is stable for callers to branch on and translate.
  */
-export type RelayErrorKind = 'network' | 'rate_limited' | 'refused' | 'bad_response';
+export type RelayErrorKind = 'network' | 'rate_limited' | 'refused' | 'bad_response' | 'bad_request';
 
 export class RelayError extends Error {
   constructor(readonly status: number, readonly kind: RelayErrorKind, message: string) {
@@ -109,7 +110,25 @@ export class RelayClient {
     this.pollIntervalMs = options.pollIntervalMs ?? 3000;
   }
 
-  async createRequest(circuitId: string, inputs: Record<string, unknown>, dappName: string): Promise<CreatedRequest> {
+  /**
+   * @param options.returnScheme - the app the KProof app opens once it has
+   *   answered (`mydapp://`). Left out, a page in Chrome or Firefox on iOS
+   *   sends that browser's own scheme and every other caller sends nothing
+   *   (see detectReturnScheme).
+   */
+  async createRequest(
+    circuitId: string,
+    inputs: Record<string, unknown>,
+    dappName: string,
+    options: { returnScheme?: string } = {},
+  ): Promise<CreatedRequest> {
+    let returnScheme: string | undefined;
+    const wanted = options.returnScheme ?? detectReturnScheme();
+    if (wanted !== undefined) {
+      const check = checkReturnScheme(wanted);
+      if (!check.ok) throw new RelayError(0, 'bad_request', check.error);
+      returnScheme = check.normalized;
+    }
     const challenge = await call(this.fetchImpl, `${this.api}/challenge`);
     if (typeof challenge.requestId !== 'string' || typeof challenge.challenge !== 'string') {
       throw new RelayError(0, 'bad_response', 'The challenge answer has no requestId or challenge');
@@ -124,6 +143,7 @@ export class RelayClient {
         inputs,
         ...(typeof inputs.scope === 'string' && { scope: inputs.scope }),
         dappName,
+        ...(returnScheme !== undefined && { returnScheme }),
       }),
     });
     if (typeof body.requestId !== 'string' || typeof body.deepLink !== 'string') {

@@ -12,6 +12,7 @@ import {removeOldCircuitDownloads} from './src/app/deps';
 import {session, useSession} from './src/state/session';
 import type {RootStackParamList, TabParamList} from './src/navigation/types';
 import {ErrorModal} from './src/ui/ErrorModal';
+import {ReturnNotice} from './src/ui/ReturnNotice';
 import {Icon, Txt} from './src/ui/components';
 import {colors, font} from './src/ui/theme';
 import {LockScreen} from './src/screens/LockScreen';
@@ -20,6 +21,7 @@ import {ProofsScreen} from './src/screens/ProofsScreen';
 import {HistoryScreen} from './src/screens/HistoryScreen';
 import {SettingsScreen} from './src/screens/SettingsScreen';
 import {AddIdScreen} from './src/screens/AddIdScreen';
+import {requestTakesOver} from './src/navigation/requestRouting';
 import {RequestScreen} from './src/screens/RequestScreen';
 import {ProvingScreen} from './src/screens/ProvingScreen';
 import {DoneScreen} from './src/screens/DoneScreen';
@@ -126,10 +128,7 @@ function useRequestRouting(ready: boolean, navTick: number) {
   const focus = useSession((s) => s.requestFocus);
   useEffect(() => {
     if (!ready || locked || pending === undefined || !navigationRef.isReady()) return;
-    const route = navigationRef.getCurrentRoute()?.name;
-    // The scanner replaces itself with the request (ScanScreen), so nothing stacks on it.
-    // Phone identity verification keeps its page (and a bank app round trip) until it is finished or closed.
-    if (route === 'Request' || route === 'Proving' || route === 'Done' || route === 'Scan' || route === 'IdentityVerification') return;
+    if (!requestTakesOver(navigationRef.getCurrentRoute()?.name)) return;
     navigationRef.navigate('Request');
     // navTick: a request queued behind a finished proof becomes pending while
     // the done screen is still current; it is shown once that screen is left.
@@ -162,6 +161,7 @@ export default function App() {
         </NavigationContainer>
         {locked ? <LockScreen /> : null}
         <ErrorModal />
+        <ReturnNotice />
       </View>
     </SafeAreaProvider>
   );
