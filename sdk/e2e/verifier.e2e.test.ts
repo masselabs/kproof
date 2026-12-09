@@ -14,6 +14,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CIRCUITS, NETWORKS, type CircuitId } from '../src/circuits';
+import { conditionSetHash, type BirthCondition } from '../src/conditions';
+
+// The fixture's conditions (circuits/mdl/kr-age/Prover.toml, gen.mjs default):
+// one range on all eight digits, 19850101..19851231, group 0.
+const FIXTURE_CONDITIONS: BirthCondition[] = [{ kind: 'range', digits: 'YYYYMMDD', from: '19850101', to: '19851231', group: 0 }];
 import { readBytes, regionSetHash, verifyAnswer, verifyOnChain } from '../src/verify';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -54,11 +59,10 @@ describe('real proofs on the deployed verifiers', () => {
     expect((await verifyOnChain(rpcUrl, verifiers.mdl_kr_region, proof, words)).ok).toBe(false);
   });
 
-  it('the age fixture carries the range 19850101..19851231 where the SDK reads it', () => {
+  it('the age fixture commits the conditions the SDK hashes: one range on all 8 digits, 19850101..19851231', () => {
     const { words } = load('mdl_kr_age');
-    const { birthFrom, birthTo } = CIRCUITS.mdl_kr_age.extra;
-    expect(BigInt(words[birthFrom!.offset]!)).toBe(19850101n);
-    expect(BigInt(words[birthTo!.offset]!)).toBe(19851231n);
+    const { conditionSet } = CIRCUITS.mdl_kr_age.extra;
+    expect(Array.from(readBytes(words, conditionSet!.offset, conditionSet!.words))).toEqual(Array.from(conditionSetHash(FIXTURE_CONDITIONS)));
     expect(Array.from(readBytes(words, 0, 4))).toEqual([95, 31, 242, 61]); // Prover.toml scope[0..4]
   });
 
@@ -72,7 +76,7 @@ describe('real proofs on the deployed verifiers', () => {
   it('verifyAnswer runs the whole path on a real proof; only the scope it cannot know fails', async () => {
     const { proof, words } = load('mdl_kr_age');
     const out = await verifyAnswer(
-      { circuitId: 'mdl_kr_age', inputs: { scope: 'not-the-fixture-scope', birthFrom: '19850101', birthTo: '19851231' } },
+      { circuitId: 'mdl_kr_age', inputs: { scope: 'not-the-fixture-scope', label: '1985년생', conditions: FIXTURE_CONDITIONS } },
       { status: 'completed', circuit: 'mdl_kr_age', proof, publicInputs: words },
       { environment: 'staging' },
     );
