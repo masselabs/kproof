@@ -3,7 +3,7 @@ import './tokens.css';
 import './style.css';
 import { RelayClient, SI_DO, regionLabel, birthRangeForAge, type RegionArea, birthRangeForYear, buildInputs, verifyAnswer, type BirthRange, type CircuitId } from '@kproof/sdk';
 import { DEPTH_LABELS } from './addressSearch';
-import { DEPTHS, PLACES_PER_VIEW, SearchError, complexesWithoutBuildings, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
+import { DEPTHS, PLACES_PER_VIEW, SearchError, complexesWithoutBuildings, roadSearches, lookupDepth, pageCount, placeOptions, readPlacesUntil, searchAddresses, type Depth, type SearchItem, type SearchRefusal } from '@kproof/sdk';
 import { verifyOffChain } from '@kproof/sdk/offchain';
 import { CHOICES, lookupChoice } from './choices';
 import { describeBirthRange, pickerToYmd, ymdToPicker } from './birthField';
@@ -235,6 +235,7 @@ const resultsCount = el<HTMLSpanElement>('region-results-count');
 const prevButton = el<HTMLButtonElement>('region-prev');
 const nextButton = el<HTMLButtonElement>('region-next');
 const resultsNote = el<HTMLParagraphElement>('region-results-note');
+const roadHints = el<HTMLDivElement>('region-road-hints');
 let searchWord = '';
 let total = 0;
 let loaded = 0;
@@ -325,6 +326,26 @@ function renderResults(items: SearchItem[]): void {
     lacking.length === 0
       ? ''
       : `동 목록이 없는 단지 ${lacking.length}곳은 뺐습니다(${lacking.slice(0, 3).join(', ')}${lacking.length > 3 ? ` 외 ${lacking.length - 3}곳` : ''}). 이런 단지는 '아파트 단지' 범위로 고르세요.`;
+  // One complex can be registered under two spellings at two entrances; the
+  // search finds only the words typed, so its road is offered to search again.
+  const roads = depth === 'complex' || depth === 'building' ? roadSearches(items) : [];
+  roadHints.hidden = roads.length === 0;
+  roadHints.replaceChildren();
+  if (roads.length > 0) {
+    const text = document.createElement('span');
+    text.textContent = '다른 동이 안 보이면 같은 도로로 찾아보세요:';
+    roadHints.append(text);
+    for (const r of roads) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = r.query;
+      b.addEventListener('click', () => {
+        searchInput.value = r.query;
+        void runSearch();
+      });
+      roadHints.append(b);
+    }
+  }
   if (all.length === 0) {
     const li = document.createElement('li');
     li.textContent = items.length === 0 ? '검색 결과가 없습니다.' : `이 검색 결과에는 ${DEPTH_LABELS[depth]} 단위로 고를 곳이 없습니다.`;

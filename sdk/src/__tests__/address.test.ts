@@ -37,10 +37,10 @@ describe('complexFromAddress', () => {
     });
   });
 
-  it('an eup/myeon goes into the area and the entry names no dong; names with a slash or space are dropped', () => {
+  it('an eup/myeon goes into the area and the entry names no dong; names with a slash or space, or not ending in 동, are dropped', () => {
     expect(complexFromAddress(eupArea)).toEqual({
       region: { area: '경기도 가상군 가상읍', complex: '가상아파트' },
-      buildings: ['101동', '104동', '상가'],
+      buildings: ['101동', '104동'],
     });
   });
 

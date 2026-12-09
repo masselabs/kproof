@@ -74,12 +74,14 @@ export function complexFromAddress(found: FoundAddress): FoundComplex {
   const draft: RegionArea = { area: areaWords.join(' '), complex: items[items.length - 1]! };
   if (!isEupMyeon) draft.dong = emd;
   const [region] = checkRegions([draft]);
-  // Only names an ID address can carry as the first word of its detail: one
-  // word, at most MAX_BUILDING_BYTES. Anything else could never be proved.
+  // Only names an ID address can carry as the first word of its detail
+  // ("101동 1001호"): one word ending in 동, at most MAX_BUILDING_BYTES. The
+  // search also lists a lone building by its own name ("휴먼빌") and facilities
+  // ("판매시설"); an ID address never starts with those, so they are not offered.
   const buildings = found.buildingList
     .split(',')
     .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !/[\s(),/]/.test(s) && new TextEncoder().encode(s).length <= MAX_BUILDING_BYTES);
+    .filter((s) => /^[^\s(),/]+동$/.test(s) && new TextEncoder().encode(s).length <= MAX_BUILDING_BYTES);
   return { region: region!, buildings: [...new Set(buildings)] };
 }
 
@@ -232,8 +234,35 @@ export function complexesWithoutBuildings(items: readonly SearchItem[]): string[
   return [...all].filter(([, n]) => n === 0).map(([label]) => label);
 }
 
-/** Results per page and the last page the server serves (kproof-server address PAGE_MAX). */
-export const PER_PAGE = 10;
+/**
+ * The road of each complex in these results, as a search word ("상록구
+ * 본오로2길"), at most `max` of them in order of appearance. The search finds an
+ * address only by the words it carries, and one complex can be registered
+ * under two spellings at two entrances (본오로2길 10 "휴먼빌2차" A동, 본오로2길 12
+ * "휴번빌2차" B동, seen 2026-12-09); searching its road shows both, each as its
+ * own place.
+ */
+export function roadSearches(items: readonly SearchItem[], max = 3): { road: string; query: string }[] {
+  const out = new Map<string, string>();
+  for (const item of items) {
+    if (out.size >= max) break;
+    try {
+      complexFromAddress(item);
+    } catch {
+      continue;
+    }
+    const words = item.roadAddress.replace(/\s*\(.*$/, '').trim().split(/\s+/);
+    const road = words[words.length - 2];
+    const sigungu = item.sigungu.trim().split(/\s+/);
+    if (road === undefined || !/(로|길)$/.test(road) || !/^\d+(-\d+)?$/.test(words[words.length - 1] ?? '')) continue;
+    const query = `${sigungu[sigungu.length - 1]} ${road}`;
+    if (!out.has(query)) out.set(query, road);
+  }
+  return [...out].map(([query, road]) => ({ road, query }));
+}
+
+/** Results per page and the last page the server serves (kproof-server address COUNT_PER_PAGE, PAGE_MAX). */
+export const PER_PAGE = 100;
 export const MAX_PAGE = 50;
 
 /** How many pages a search has, as far as the server will page. */
@@ -258,7 +287,7 @@ export interface ReadAddresses {
  * Reads further address pages until the results hold more than `want` places
  * at `depth`, the addresses run out, or `PAGES_PER_TURN` pages were read.
  * Many addresses fold into one place at a depth (every address in a city is
- * that city), so a page of ten addresses is not a page of ten places.
+ * that city), so a page of addresses is not a page of places.
  */
 export async function readPlacesUntil(
   read: ReadAddresses,

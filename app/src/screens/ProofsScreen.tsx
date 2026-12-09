@@ -9,6 +9,7 @@ import {
   RelayError,
   birthRangeForAge,
   complexesWithoutBuildings,
+  roadSearches,
   PLACES_PER_VIEW,
   readPlacesUntil,
   pageCount,
@@ -106,11 +107,11 @@ export function ProofsScreen() {
     if (places.some((p) => regionLabel(p) === regionLabel(region))) return;
     setPlaces([...places, region]);
   };
-  const runSearch = async () => {
-    if (query.trim().length < 2) return;
+  const runSearch = async (word: string = query) => {
+    if (word.trim().length < 2) return;
     setSearching(true);
     try {
-      const found = await searchPlaces(searchDeps, query, depth);
+      const found = await searchPlaces(searchDeps, word, depth);
       // A full first page of places: read on until there are more than ten (or no more addresses).
       const read = await readPlacesUntil({items: found.items, total: found.total, loaded: 1}, depth, PLACES_PER_VIEW, (page) =>
         searchPage(searchDeps, found.word, page),
@@ -181,6 +182,9 @@ export function ProofsScreen() {
       onPanResponderTerminate: () => Animated.spring(slide, {toValue: 0, useNativeDriver: true}).start(),
     }),
   ).current;
+  // One complex can be registered under two spellings at two entrances; the
+  // search finds only the words typed, so its road is offered to search again.
+  const roads = results === null || (depth !== 'complex' && depth !== 'building') ? [] : roadSearches(results.items);
   const lackingNames =
     lacking.length > 3 ? t('proofs.andMore', {names: lacking.slice(0, 3).join(', '), rest: lacking.length - 3}) : lacking.join(', ');
 
@@ -367,6 +371,29 @@ export function ProofsScreen() {
                           ) : null}
                         </View>
                       )}
+                      {roads.length === 0 ? null : (
+                        <View style={styles.roads} testID="proofs-roads">
+                          <Txt size={13} color={colors.muted}>
+                            {t('proofs.roadHint')}
+                          </Txt>
+                          {roads.map((r) => (
+                            <Pressable
+                              key={r.query}
+                              accessibilityRole="button"
+                              disabled={searching}
+                              onPress={() => {
+                                setQuery(r.query);
+                                void runSearch(r.query);
+                              }}
+                              testID={`proofs-road-${r.query}`}
+                              style={styles.roadChip}>
+                              <Txt size={13} color={colors.blue}>
+                                {r.query}
+                              </Txt>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
                       {lacking.length === 0 ? null : (
                         <Txt size={13} color={colors.muted} testID="proofs-no-buildings">
                           {t('proofs.noBuildings', {count: lacking.length, names: lackingNames})}
@@ -497,6 +524,8 @@ const styles = StyleSheet.create({
   arrows: {flexDirection: 'row', gap: 8},
   arrow: {width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white},
   arrowOff: {opacity: 0.35},
+  roads: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6},
+  roadChip: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white},
   flex: {flex: 1, minWidth: 140},
   option: {minHeight: 36, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.paper},
   optionOn: {backgroundColor: colors.blue, borderColor: colors.blue},

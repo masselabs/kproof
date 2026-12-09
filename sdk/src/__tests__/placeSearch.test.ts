@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildInputs } from '../requests';
-import { DEPTHS, MAX_PAGE, PAGES_PER_TURN, complexesWithoutBuildings, readPlacesUntil, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, type SearchItem } from '../address';
+import { DEPTHS, MAX_PAGE, PAGES_PER_TURN, complexesWithoutBuildings, readPlacesUntil, roadSearches, lookupDepth, pageCount, pageNumbers, placeOptions, regionAtDepth, searchAddresses, type SearchItem } from '../address';
 
 // Shapes of real search results, names made up.
 const dongArea: SearchItem = {
@@ -117,14 +117,22 @@ describe('placeOptions', () => {
     });
 
     it('names that could never be the first word of an ID address are dropped: spaces, brackets, over 32 bytes, empty', () => {
-      const long = '가'.repeat(11); // 33 bytes
-      const exact = '가'.repeat(10) + '12'; // 32 bytes
+      const long = '가'.repeat(10) + '동'; // 33 bytes
+      const exact = '가'.repeat(9) + '12동'; // 32 bytes
       const [only] = placeOptions([villa('가상빌', `101동, 주민 공동시설, 관리(동), ${long}, ${exact}, ,,101동`)], 'building');
       expect(only!.buildings).toEqual(['101동', exact]);
     });
 
+    it('only names ending in 동: a lone building listed by its own name and facilities are not buildings to pick', () => {
+      const [only] = placeOptions([villa('가상빌', '가상빌, 판매시설, A동, B동, 가동, 상가')], 'building');
+      expect(only!.buildings).toEqual(['A동', 'B동', '가동']);
+      const results = [villa('가상빌', '가상빌')];
+      expect(placeOptions(results, 'building')).toEqual([]);
+      expect(complexesWithoutBuildings(results)).toEqual(['경기도 가상시 가상동 가상빌']);
+    });
+
     it('a complex whose only names are unprovable counts as having none', () => {
-      const results = [villa('가상빌', '주민 공동시설, ' + '가'.repeat(11))];
+      const results = [villa('가상빌', '주민 공동시설, ' + '가'.repeat(10) + '동')];
       expect(placeOptions(results, 'building')).toEqual([]);
       expect(complexesWithoutBuildings(results)).toEqual(['경기도 가상시 가상동 가상빌']);
     });
@@ -142,6 +150,35 @@ describe('placeOptions', () => {
   });
 });
 
+describe('roadSearches: the same road, for a complex registered under two spellings', () => {
+  const at = (road: string, name: string, sigungu = '안산시 상록구'): SearchItem => ({
+    ...dongArea, sigungu, eupmyeondong: '본오동', roadAddress: `경기도 ${sigungu} ${road} (본오동, ${name})`, reference: ` (본오동, ${name})`,
+  });
+
+  it('names each complex road once, with its si/gun/gu word, in order', () => {
+    const items = [at('본오로2길 12', '휴번빌2차'), at('본오로2길 10', '휴먼빌2차'), at('가상로 5-1', '가상빌')];
+    expect(roadSearches(items)).toEqual([
+      { road: '본오로2길', query: '상록구 본오로2길' },
+      { road: '가상로', query: '상록구 가상로' },
+    ]);
+  });
+
+  it('skips results that are not complexes, and addresses without a road and number', () => {
+    const plain = { ...at('본오로2길 3', '-'), reference: ' (본오동)' };
+    expect(roadSearches([plain, { ...at('본오로2길 12', '휴번빌2차'), roadAddress: '경기도 안산시 상록구 본오동 (본오동, 휴번빌2차)' }])).toEqual([]);
+  });
+
+  it('stops at max', () => {
+    const items = [1, 2, 3, 4].map((n) => at(`가상${n}로 1`, `가상${n}빌`));
+    expect(roadSearches(items).map((r) => r.road)).toEqual(['가상1로', '가상2로', '가상3로']);
+    expect(roadSearches(items, 1)).toHaveLength(1);
+  });
+
+  it('nothing for no results', () => {
+    expect(roadSearches([])).toEqual([]);
+  });
+});
+
 describe('readPlacesUntil: a page of places, not a page of addresses', () => {
   const complexNo = (n: number): SearchItem => ({ ...dongArea, roadAddress: `경기도 가상시 가상로 ${n} (가상동, 가상${n}단지)`, reference: ` (가상동, 가상${n}단지)` });
   const pages = (byPage: Record<number, SearchItem[]>, total: number) => {
@@ -150,46 +187,46 @@ describe('readPlacesUntil: a page of places, not a page of addresses', () => {
   };
 
   it('reads on until more than the wanted places are found', async () => {
-    const p = pages({ 2: [complexNo(1)], 3: [complexNo(2), complexNo(3)] }, 100);
-    const out = await readPlacesUntil({ items: [complexNo(0)], total: 100, loaded: 1 }, 'complex', 2, p.fetchPage);
+    const p = pages({ 2: [complexNo(1)], 3: [complexNo(2), complexNo(3)] }, 1000);
+    const out = await readPlacesUntil({ items: [complexNo(0)], total: 1000, loaded: 1 }, 'complex', 2, p.fetchPage);
     expect(p.asked).toEqual([2, 3]);
     expect(out.loaded).toBe(3);
     expect(out.items).toHaveLength(4);
   });
 
   it('reads nothing when it already has more than wanted', async () => {
-    const p = pages({}, 100);
-    const read = { items: [complexNo(1), complexNo(2)], total: 100, loaded: 1 };
+    const p = pages({}, 1000);
+    const read = { items: [complexNo(1), complexNo(2)], total: 1000, loaded: 1 };
     expect(await readPlacesUntil(read, 'complex', 1, p.fetchPage)).toEqual(read);
     expect(p.asked).toEqual([]);
   });
 
   it('stops at the last page of addresses', async () => {
-    const p = pages({ 2: [complexNo(1)] }, 15);
-    const out = await readPlacesUntil({ items: [], total: 15, loaded: 1 }, 'complex', 10, p.fetchPage);
+    const p = pages({ 2: [complexNo(1)] }, 150);
+    const out = await readPlacesUntil({ items: [], total: 150, loaded: 1 }, 'complex', 10, p.fetchPage);
     expect(p.asked).toEqual([2]);
     expect(out.loaded).toBe(2);
   });
 
   it(`reads at most ${PAGES_PER_TURN} pages in one turn even when no place comes`, async () => {
-    const p = pages({}, 1000);
-    const out = await readPlacesUntil({ items: [], total: 1000, loaded: 1 }, 'complex', 10, p.fetchPage);
+    const p = pages({}, 10000);
+    const out = await readPlacesUntil({ items: [], total: 10000, loaded: 1 }, 'complex', 10, p.fetchPage);
     expect(p.asked).toEqual([2, 3, 4, 5, 6]);
     expect(out.loaded).toBe(6);
   });
 
   it('a failing page read reaches the caller; nothing is half-applied', async () => {
-    const read = { items: [], total: 100, loaded: 1 };
+    const read = { items: [], total: 1000, loaded: 1 };
     await expect(readPlacesUntil(read, 'complex', 10, async () => { throw new Error('down'); })).rejects.toThrow('down');
-    expect(read).toEqual({ items: [], total: 100, loaded: 1 });
+    expect(read).toEqual({ items: [], total: 1000, loaded: 1 });
   });
 });
 
 describe('paging', () => {
-  it('counts pages of ten, at least one, at most what the server serves', () => {
+  it('counts pages of a hundred (what the server asks for), at least one, at most what the server serves', () => {
     expect(pageCount(0)).toBe(1);
-    expect(pageCount(10)).toBe(1);
-    expect(pageCount(11)).toBe(2);
+    expect(pageCount(100)).toBe(1);
+    expect(pageCount(101)).toBe(2);
     expect(pageCount(9000)).toBe(MAX_PAGE);
   });
   it('shows ten numbers around the current page, inside the range', () => {

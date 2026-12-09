@@ -7,7 +7,7 @@ export {
 } from './requests.js';
 export type { BirthRange, InputField, InputProblem, RegionArea, RequestValues, SiDo } from './requests.js';
 export {
-  complexFromAddress, complexesWithoutBuildings, readPlacesUntil, PLACES_PER_VIEW, PAGES_PER_TURN, regionAtDepth, placeOptions, lookupDepth, pageCount, pageNumbers, searchAddresses, SearchError,
+  complexFromAddress, complexesWithoutBuildings, roadSearches, readPlacesUntil, PLACES_PER_VIEW, PAGES_PER_TURN, regionAtDepth, placeOptions, lookupDepth, pageCount, pageNumbers, searchAddresses, SearchError,
   DEPTHS, PER_PAGE, MAX_PAGE,
 } from './address.js';
 export type { FoundAddress, FoundComplex, Depth, SearchItem, PlaceOption, SearchRefusal, FetchLike as AddressFetch } from './address.js';

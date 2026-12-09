@@ -99,6 +99,7 @@
     "prevPlaces": "Previous places",
     "nextPlaces": "Next places",
     "noMorePlaces": "No more places",
+    "roadHint": "Another building missing? Search its road:",
     "noBuildings": "{{count}} complexes with no building list were left out ({{names}}). Pick them at the complex level.",
     "andMore": "{{names}} and {{rest}} more",
     "moreNone": "The next addresses brought no new place",

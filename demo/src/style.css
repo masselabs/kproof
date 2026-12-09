@@ -221,3 +221,7 @@ h2 { font-size: 22px; margin: 0 0 var(--kp-space-3); }
 @keyframes slide-from-left { from { transform: translateX(-32px); opacity: .3; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .search-results.slide-next, .search-results.slide-prev { animation: none; } }
 .search-results { touch-action: pan-y; }
+
+.road-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--kp-color-muted); }
+.road-hints[hidden] { display: none; }
+:where(.wrap) .road-hints button { padding: 4px 10px; font-size: 13px; font-weight: 500; background: var(--kp-color-white); color: var(--kp-color-blue); border: 1px solid var(--kp-color-line); }
