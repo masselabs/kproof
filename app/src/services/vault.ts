@@ -10,6 +10,7 @@
  * Reading the item IS the unlock: the OS shows the prompt, and nothing is
  * readable without it. One item keeps it to one prompt per unlock.
  */
+import {parseSignatureRecord} from './issuerSignatureCheck';
 import {AppError} from '../errors';
 import {isCardTypeKey} from '../config/cardTypes';
 import type {StoredCard} from './importCard';
@@ -103,6 +104,9 @@ export function parseVault(text: string): Vault {
       }
     }
     const parsed: StoredCard = {type: card.type, importedAt: card.importedAt, fields: fields as Record<string, string>};
+    // A measurement kept for display only: one this build cannot read is left off, the card is kept.
+    const signature = Object.prototype.hasOwnProperty.call(card, 'issuerSignature') ? parseSignatureRecord(card.issuerSignature) : null;
+    if (signature !== null) parsed.issuerSignature = signature;
     if (!Object.prototype.hasOwnProperty.call(card, 'importedFrom')) return parsed;
     if (typeof card.importedFrom !== 'string' || !ORIGIN_RE.test(card.importedFrom)) {
       throw new AppError('E4003', `card ${i} has a malformed import origin`);

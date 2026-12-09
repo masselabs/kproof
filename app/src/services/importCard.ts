@@ -5,6 +5,7 @@
 import {FIRST_BIRTH_DAY} from '@kproof/sdk';
 import {AppError} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
+import type {IssuerSignatureRecord} from './issuerSignatureCheck';
 
 /** The mobile ID app sent a card of another type than the person chose. */
 export class CardMismatchError extends AppError {
@@ -42,6 +43,12 @@ export interface StoredCard {
    * ciSource.
    */
   fields: Record<string, string>;
+  /**
+   * The government signature check made at import (issuerSignatureCheck.ts):
+   * claim TYPE names, outcomes and hashes, no claim value. Absent on cards
+   * imported before the check existed.
+   */
+  issuerSignature?: IssuerSignatureRecord;
 }
 
 /** Whether a card was imported through this build's import server (exact origin match; absent is no). */

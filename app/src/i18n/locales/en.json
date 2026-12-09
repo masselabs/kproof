@@ -50,7 +50,34 @@
     "removeBody": "Only the copy saved on this phone is removed. Your ID in the mobile ID app stays as it is, and you can bring it in again whenever you need it. Your proof history is kept.",
     "removeConfirm": "Remove",
     "removeCancel": "Cancel",
-    "demo": "Demo site"
+    "demo": "Demo site",
+    "signature": {
+      "verified": "Government signature checked: {{items}}",
+      "failed": "Check failed: {{items}}",
+      "uncheckedNetwork": "Signature not checked (network)",
+      "uncheckedServer": "Signature not checked (server answer)",
+      "uncheckedError": "Signature not checked (error)",
+      "noEntries": "no signed items",
+      "reason": {
+        "no_signature": "no signature",
+        "bad_signature": "malformed signature",
+        "no_candidate": "no matching signed content",
+        "revoked_key": "signed with a revoked key",
+        "no_issuer": "no issuer",
+        "unknown_issuer": "unknown issuer",
+        "network": "network",
+        "keys_unavailable": "server answer"
+      },
+      "claim": {
+        "name": "Name",
+        "birth": "Date of birth",
+        "address": "Address",
+        "dlphotoimage": "Photo",
+        "ihidnum": "Registration number",
+        "sex": "Sex",
+        "dlno": "Licence number"
+      }
+    }
   },
   "demo": {
     "title": "Demo site",
@@ -354,6 +381,8 @@
     "E6009": {"title": "This ID can't be used", "body": "This ID is not in a usable state right now. Nothing was saved."},
     "E6010": {"title": "Couldn't check the ID's status", "body": "Try bringing it in again in a moment. Nothing was saved."},
     "E6011": {"title": "Couldn't confirm this app", "body": "KProof couldn't confirm it is the genuine app on this phone, so the ID can't be brought in. Try again with KProof installed from its official source. Nothing was saved."},
+    "E6012": {"title": "Couldn't confirm the government signature", "body": "The issuer's signature doesn't match the ID details received. Nothing was saved."},
+    "E6013": {"title": "Couldn't check the signature", "body": "A network problem stopped KProof from checking the issuer's signature. Try bringing it in again in a moment. Nothing was saved."},
     "E7001": {"title": "Couldn't start phone verification", "body": "The verification screen didn't open. Check your connection and try again shortly."},
     "E7002": {"title": "Couldn't get the verification result", "body": "Please verify again. Nothing was saved."},
     "E7003": {"title": "Couldn't confirm the verification result", "body": "The result received wasn't valid, so it wasn't saved. Please verify again."},

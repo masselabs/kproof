@@ -15,11 +15,15 @@
  *      key; the native module unwraps them and the body is decrypted HERE;
  *   5. the card is built from the credentials, on the phone;
  *   6. POST {server}/sp/v1/revocation-checks with the credential ids only;
- *   7. the key pair is discarded, whatever happened.
+ *   7. GET {server}/sp/v1/issuer-keys with the issuer's DID only, and the
+ *      government signature on each credential entry is checked HERE
+ *      (issuerSignatureCheck.ts; whether a failure stops the import is
+ *      REJECT_ON_SIGNATURE_FAILURE there);
+ *   8. the key pair is discarded, whatever happened.
  *
  * Nothing personal leaves the phone: the server sees a public key, a
- * transaction code, the key block and credential ids, never the encrypted
- * body. Nothing personal is logged.
+ * transaction code, the key block, credential ids and the issuer's DID,
+ * never the encrypted body. Nothing personal is logged.
  */
 import {AppError} from '../errors';
 import {serviceCodeFor, type IdImportRow} from '../config/env';
@@ -29,6 +33,7 @@ import {decodeBase64, decodeBase64UrlLoose, encodeBase64, utf8Decode} from '../d
 import type {AttestationPort, SessionAttestation, SpPost} from './appAttestation';
 import type {StoredCard} from './importCard';
 import {cardFromPresentation, failureError, openAnswer, parseIdAppAnswer} from './submission';
+import {checkIssuerSignatures, describeSignatures, enforceSignaturePolicy, REJECT_ON_SIGNATURE_FAILURE, type IssuerSignatureRecord} from './issuerSignatureCheck';
 
 export interface SessionKeyPort {
   /** A new RSA-2048 key pair held by the native module; returns a handle and the public key's SubjectPublicKeyInfo. */
@@ -243,6 +248,25 @@ function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise
   });
 }
 
+/**
+ * The government signature check, under the policy. A check that breaks (a
+ * bug, not the network) is recorded as `error` and logged; in reject mode it
+ * stops the import like keys that could not be fetched.
+ */
+async function signatures(deps: IdImportDeps, entries: unknown, signal: AbortSignal): Promise<IssuerSignatureRecord> {
+  let record: IssuerSignatureRecord;
+  try {
+    record = await checkIssuerSignatures({fetch: deps.fetch, serverOrigin: deps.row.serverOrigin, sleep: deps.sleep}, entries, new Date(deps.now()), signal);
+  } catch (err) {
+    deps.log(`mobile ID import: the issuer signature check broke (${err instanceof Error ? `${err.name}: ${err.message}` : String(err)})`);
+    record = {checkedAt: new Date(deps.now()).toISOString(), outcome: 'error', items: []};
+  }
+  checkCancelled(signal);
+  deps.log(`mobile ID import: ${describeSignatures(record)}`);
+  enforceSignaturePolicy(record, REJECT_ON_SIGNATURE_FAILURE);
+  return record;
+}
+
 export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Promise<StoredCard> {
   const {signal} = opts;
   // The service code decides which ID the mobile ID app submits; resolved
@@ -251,16 +275,16 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
   checkCancelled(signal);
   const key = await deps.sessionKey.generate();
   try {
-    deps.log('mobile ID import 1/4: signed request');
+    deps.log('mobile ID import 1/5: signed request');
     const session = await startSession(deps, svcCode, key.publicKeySpki, signal);
 
-    deps.log('mobile ID import 2/4: opening the mobile ID app');
+    deps.log('mobile ID import 2/5: opening the mobile ID app');
     checkCancelled(signal);
     const outcome = await withTimeout(deps.idApp.launch(session.m200, signal), opts.timeoutMs, signal);
     if (outcome.kind === 'cancelled') throw new AppError('E6003', 'cancelled in the mobile ID app');
     if (outcome.kind === 'unavailable') throw new AppError('E6004', outcome.detail);
 
-    deps.log('mobile ID import 3/4: opening the answer on this phone');
+    deps.log('mobile ID import 3/5: opening the answer on this phone');
     const answer = parseIdAppAnswer(outcome.data, outcome.success);
     if (answer.kind === 'failure') throw failureError(answer);
     const {presentation, ci} = await openAnswer(answer.message, session, (keyBlock) => openKeyBlock(deps, session.trxcode, key.handle, keyBlock, signal));
@@ -271,9 +295,12 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
     const photo = card.fields.photo;
     deps.log(`mobile ID import: received ${claimNames.join(' | ')}; photo ${photo !== undefined ? `kept (starts ${photo.slice(0, 8)}, ${photo.length} chars)` : 'none'}`);
 
-    deps.log(`mobile ID import 4/4: status of ${vcIds.length} credential(s)`);
+    deps.log(`mobile ID import 4/5: status of ${vcIds.length} credential(s)`);
     await checkCredentials(deps, session.trxcode, vcIds, signal);
-    return {...card, importedFrom: deps.row.serverOrigin};
+
+    deps.log('mobile ID import 5/5: government signatures');
+    const issuerSignature = await signatures(deps, presentation.verifiableCredential, signal);
+    return {...card, importedFrom: deps.row.serverOrigin, issuerSignature};
   } finally {
     try {
       await deps.sessionKey.discard(key.handle);

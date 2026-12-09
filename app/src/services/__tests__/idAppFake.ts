@@ -14,6 +14,11 @@ import {constants, createCipheriv, createHash, createPublicKey, generateKeyPairS
 import {decodeBase58, encodeBase58} from '../../domain/base58';
 import type {IdAppOutcome, IdAppPort, SessionKeyPort} from '../idImport';
 import type {AttestationPort} from '../appAttestation';
+import {p256} from '@noble/curves/nist';
+import {sha256} from '@noble/hashes/sha2';
+import {CANDIDATES, type CandidateName} from '../../domain/issuerSignature';
+import {encodeSigR1} from '../../domain/sigR1';
+import {toHex, utf8Encode} from '../../domain/bytes';
 
 /** A device that can make no app attestation: sessions go without one. */
 export const NO_ATTESTATION: AttestationPort = {forSession: async () => null, forgetRegistration: async () => undefined};
@@ -21,6 +26,22 @@ export const NO_ATTESTATION: AttestationPort = {forSession: async () => null, fo
 export const NONCE = 'ab'.repeat(32);
 export const TRX = '20261106133000123ABCDEF01';
 export const HOLDER = 'did:kr:mobileid:TestHolderOnly';
+/** The issuer: a throwaway P-256 key, whose DID document the fake server serves. */
+export const ISSUER_DID = 'did:kr:mobileid:TestGovKeyAbcd1234xyz';
+export const ISSUER_SECRET = p256.utils.randomPrivateKey();
+export const ISSUER_PUBLIC_HEX = toHex(p256.getPublicKey(ISSUER_SECRET, false));
+export const ISSUER_KEYS_ANSWER = {
+  did: ISSUER_DID,
+  format: 'v2',
+  keys: [{id: `${ISSUER_DID}#iss.1`, type: 'Secp256r1VerificationKey2018', curve: 'P-256', status: 'valid', publicKey: ISSUER_PUBLIC_HEX}],
+};
+
+/** A SIG_R1 signature by `secret` over a serialisation of the entry (the verifier library's, unless told otherwise). */
+export function signEntry(entry: Record<string, unknown>, secret: Uint8Array = ISSUER_SECRET, candidate: CandidateName = 'sdk'): string {
+  const sig = p256.sign(sha256(utf8Encode(CANDIDATES[candidate](entry))), secret, {prehash: false});
+  const rs = sig.toCompactRawBytes();
+  return encodeSigR1({recoveryId: sig.recovery as 0 | 1 | 2 | 3, r: rs.slice(0, 32), s: rs.slice(32)});
+}
 /** The service's encryption key (the DID document's keyAgreement key); only the server has the private half. */
 export const SP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048});
 const SP_SPKI = new Uint8Array(SP_KEY.publicKey.export({type: 'spki', format: 'der'}));
@@ -80,22 +101,24 @@ export const IDENTITY: Credential = {
  * is its own entry: the credential's id, issuer and dates, one claim, and that
  * claim's own signature. `whole` puts every claim of a credential in one entry.
  */
-export function presentation(creds: Credential[], signedNonce = NONCE, whole = false): string {
-  const entry = (c: Credential, claims: Array<[string, string]>, n: number) => ({
-    id: c.id,
-    assertion: {code: c.code},
-    credentialSubject: {id: c.holder ?? HOLDER, privacy: claims.map(([type, value]) => ({type, value}))},
-    issuer: {id: 'did:kr:mobileid:TestIssuerOnly'},
-    issuanceDate: '2026-01-01T00:00:00',
-    expirationDate: '2036-01-01T00:00:00',
-    proof: {type: 'Secp256r1VerificationKey2018', signatureValue: `SIG_R1_test_${n}`},
-  });
+export function presentation(creds: Credential[], signedNonce = NONCE, whole = false, sign: (entry: Record<string, unknown>) => string = (e) => signEntry(e)): string {
+  const entry = (c: Credential, claims: Array<[string, string]>) => {
+    const e: Record<string, unknown> = {
+      id: c.id,
+      assertion: {code: c.code},
+      credentialSubject: {id: c.holder ?? HOLDER, privacy: claims.map(([type, value]) => ({type, value}))},
+      issuer: {id: ISSUER_DID},
+      issuanceDate: '2026-01-01T00:00:00',
+      expirationDate: '2036-01-01T00:00:00',
+    };
+    return {...e, proof: {type: 'Secp256r1VerificationKey2018', signatureValue: sign(e)}};
+  };
   return JSON.stringify({
     '@context': ['https://www.w3.org/2018/credentials/v1'],
     type: ['VerifiablePresentation'],
     verifiableCredential: creds.flatMap((c) => {
       const claims = Object.entries(c.claims);
-      return whole ? [entry(c, claims, 0)] : claims.map((claim, n) => entry(c, [claim], n));
+      return whole ? [entry(c, claims)] : claims.map((claim) => entry(c, [claim]));
     }),
     proof: {creator: `${HOLDER}#PIN1`, nonce: signedNonce, signatureValue: 'x', type: 'Secp256r1VerificationKey2018'},
   });
@@ -121,6 +144,8 @@ export interface ServerScript {
   throwOn?: 'sessions' | 'keyblocks' | 'revocation';
   /** The first N key-blocks calls fail with a network error before reaching the server. */
   dropKeyBlocks?: number;
+  /** The issuer-keys answer (default: the fake issuer's key), or 'throw' for a network error on every try. */
+  issuerKeys?: {status: number; body: unknown} | 'throw';
 }
 
 /** A KProof server: records every request body. */
@@ -129,6 +154,13 @@ export function fakeServer(script: ServerScript = {}) {
   const sessionKeys = new Map<string, Buffer>();
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const path = url.replace('https://server.test', '');
+    if (path.startsWith('/sp/v1/issuer-keys?')) {
+      calls.push({path, body: {}});
+      if (init.method !== 'GET' || init.body !== undefined) throw new Error('issuer-keys is a GET with no body');
+      if (script.issuerKeys === 'throw') throw new TypeError('Network request failed');
+      const a = script.issuerKeys ?? {status: 200, body: ISSUER_KEYS_ANSWER};
+      return {status: a.status, json: async () => a.body} as unknown as Response;
+    }
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     calls.push({path, body});
     if (path === '/sp/v1/sessions') {
@@ -190,6 +222,8 @@ export interface IdAppScript {
   encryptTo?: Uint8Array;
   /** One entry per credential instead of one per claim. */
   whole?: boolean;
+  /** Sign each entry with this instead of the issuer's key over the library's serialisation. */
+  sign?: (entry: Record<string, unknown>) => string;
   /** Edit the decrypted presentation before it is encrypted. */
   editPresentation?: (p: Record<string, unknown>) => Record<string, unknown>;
 }
@@ -207,7 +241,7 @@ export function fakeIdApp(script: IdAppScript = {}): IdAppPort & {launched: stri
       const profile = JSON.parse(Buffer.from(request.profile, 'base64url').toString('utf8'));
       // The request's key is read (and must be there) but, like the real app, not used to encrypt.
       if (decodeBase58(profile.profile.publicKey) === null) throw new Error('the signed request carries no key');
-      let vpText = presentation(script.credentials ?? [IDENTITY], script.signedNonce, script.whole);
+      let vpText = presentation(script.credentials ?? [IDENTITY], script.signedNonce, script.whole, script.sign);
       if (script.editPresentation) vpText = JSON.stringify(script.editPresentation(JSON.parse(vpText)));
       const data = encryptTo(script.encryptTo ?? SP_SPKI, vpText);
       let m400: Record<string, unknown> = {

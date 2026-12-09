@@ -10,7 +10,8 @@ import {ciSlotForCheck, ciSlotOfCard} from '../../domain/ciSlot';
 import {runIdImport, type IdImportDeps} from '../idImport';
 import type {AttestationPort, SessionAttestation} from '../appAttestation';
 import {CardMismatchError} from '../importCard';
-import {fakeIdApp, fakeServer, FakeSessionKey, HOLDER, IDENTITY, NONCE, TRX, type IdAppScript, type ServerScript} from './idAppFake';
+import {p256} from '@noble/curves/nist';
+import {fakeIdApp, fakeServer, FakeSessionKey, HOLDER, IDENTITY, ISSUER_DID, ISSUER_SECRET, NONCE, signEntry, TRX, type IdAppScript, type ServerScript} from './idAppFake';
 import type {IdImportRow} from '../../config/env';
 
 const ROW: IdImportRow = {
@@ -92,7 +93,7 @@ describe('a successful import', () => {
       ciSource: 'name_birth_rrn',
       photo: 'iVBORw0KGgo=',
       holderDid: HOLDER,
-      issuerDid: 'did:kr:mobileid:TestIssuerOnly',
+      issuerDid: ISSUER_DID,
       credentialType: 'identitycard',
       issuanceDate: '2026-01-01T00:00:00',
       expirationDate: '2036-01-01T00:00:00',
@@ -102,7 +103,9 @@ describe('a successful import', () => {
     // The server it came through: a build for another environment refuses the card (answerFlow).
     expect(card.importedFrom).toBe(ROW.serverOrigin);
 
-    expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks']);
+    // The issuer's keys are asked for once, by the issuer's DID only.
+    expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks', `/sp/v1/issuer-keys?did=${encodeURIComponent(ISSUER_DID)}`]);
+    expect(card.issuerSignature?.outcome).toBe('verified');
     expect(Object.keys(srv.calls[0].body).sort()).toEqual(['publicKey', 'svcCode']);
     expect(srv.calls[0].body.svcCode).toBe('kproof.1');
     // Only the key block: the 2-byte length and one RSA block, 258 bytes. Never the encrypted body.
@@ -326,7 +329,7 @@ describe('the mobile ID app', () => {
   it('waits until the app is in the foreground before sending the key block', async () => {
     const {deps, order} = setup();
     await runIdImport(deps, opts());
-    expect(order).toEqual(['fetch /sp/v1/sessions', 'whenActive', 'fetch /sp/v1/key-blocks', 'fetch /sp/v1/revocation-checks']);
+    expect(order).toEqual(['fetch /sp/v1/sessions', 'whenActive', 'fetch /sp/v1/key-blocks', 'fetch /sp/v1/revocation-checks', `fetch ${`/sp/v1/issuer-keys?did=${encodeURIComponent(ISSUER_DID)}`}`]);
   });
 
   it('a key block request dropped before reaching the server is sent again (twice at most) and the import completes', async () => {
@@ -631,7 +634,7 @@ describe('the circuits\' ci input (registration number, then CI, else stored wit
     expect(card.fields.rrn).toBeUndefined();
     expect(card.fields.ci).toBeUndefined();
     // Every credential is still checked against the chain.
-    expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks']);
+    expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks', `/sp/v1/issuer-keys?did=${encodeURIComponent(ISSUER_DID)}`]);
     // The proof screen's check says why it cannot answer; approving names E2005.
     expect(ciSlotForCheck(ROW.ciSlotPrecedence, card.fields)).toBeUndefined();
     expect(() => ciSlotOfCard(ROW.ciSlotPrecedence, card.fields)).toThrow(/ci source 'undefined'/);
@@ -715,5 +718,98 @@ describe('the circuits\' ci input (registration number, then CI, else stored wit
     expect(e.code).toBe('E6006');
     expect(e.detail).toMatch(detail);
     for (const v of ['홍', '9001', '19900101']) expect(e.detail).not.toContain(v);
+  });
+});
+
+describe('the government signature on each entry (measure mode: REJECT_ON_SIGNATURE_FAILURE is false)', () => {
+  it('every entry verifies with the library\'s serialisation; the stored record names claim types, never a value', async () => {
+    const {deps, logs} = setup();
+    const card = await runIdImport(deps, opts());
+    const rec = card.issuerSignature!;
+    expect(rec.outcome).toBe('verified');
+    expect(rec.items.map((i) => i.item).sort()).toEqual(['address', 'birth', 'dlphotoimage', 'ihidnum', 'name']);
+    for (const i of rec.items) {
+      expect(i).toMatchObject({credential: 'identitycard', issuerDid: ISSUER_DID, candidate: 'sdk', keyMatches: true});
+      expect(i.signedSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(i.failure).toBeUndefined();
+    }
+    const stored = JSON.stringify(rec);
+    for (const personal of ['홍길동', '19900101', '9001011234567', '세종대로', 'iVBORw0KGgo=', HOLDER, IDENTITY.id]) expect(stored).not.toContain(personal);
+    const logged = logs.join('\n');
+    expect(logged).toContain('issuer signatures verified: identitycard/');
+    for (const personal of ['홍길동', '19900101', '9001011234567', '세종대로', 'iVBORw0KGgo=', HOLDER]) expect(logged).not.toContain(personal);
+  });
+
+  it('a signature that does not verify is recorded and shown, and the import still completes', async () => {
+    const other = p256.utils.randomPrivateKey();
+    const isAddress = (e: Record<string, unknown>) => (e.credentialSubject as {privacy: Array<{type: string}>}).privacy[0].type === 'address';
+    const {deps} = setup({}, {sign: (e) => signEntry(e, isAddress(e) ? other : ISSUER_SECRET)});
+    const card = await runIdImport(deps, opts());
+    expect(card.issuerSignature?.outcome).toBe('failed');
+    const address = card.issuerSignature!.items.find((i) => i.item === 'address')!;
+    expect(address).toMatchObject({candidate: 'none', keyMatches: false, failure: 'no_candidate'});
+    expect(address.signedSha256).toBeUndefined();
+  });
+
+  it('no network for the issuer\'s keys: the import completes, recorded as unchecked (network), tried three times', async () => {
+    const {deps, srv, sleeps} = setup({issuerKeys: 'throw'});
+    const card = await runIdImport(deps, opts());
+    expect(card.issuerSignature?.outcome).toBe('unchecked');
+    expect(card.issuerSignature!.items.every((i) => i.failure === 'network')).toBe(true);
+    // One DID, asked once per try: the result is shared by every entry.
+    expect(srv.calls.filter((c) => c.path.startsWith('/sp/v1/issuer-keys'))).toHaveLength(3);
+    expect(sleeps.slice(-2)).toEqual([500, 1500]);
+  });
+
+  it('an issuer the chain does not know is a failure, not a pass', async () => {
+    const {deps} = setup({issuerKeys: {status: 404, body: {reason: 'unknown_did'}}});
+    const card = await runIdImport(deps, opts());
+    expect(card.issuerSignature?.outcome).toBe('failed');
+    expect(card.issuerSignature!.items.every((i) => i.failure === 'unknown_issuer')).toBe(true);
+  });
+});
+
+describe('the government signature in reject mode (REJECT_ON_SIGNATURE_FAILURE switched on)', () => {
+  /** runIdImport with the flag on: the module reloaded with only the constant replaced. */
+  function rejectingImport(): typeof runIdImport {
+    let fn: typeof runIdImport | undefined;
+    jest.isolateModules(() => {
+      jest.doMock('../issuerSignatureCheck', () => ({...jest.requireActual('../issuerSignatureCheck'), REJECT_ON_SIGNATURE_FAILURE: true}));
+      fn = require('../idImport').runIdImport;
+    });
+    jest.dontMock('../issuerSignatureCheck');
+    return fn!;
+  }
+
+  /** The reloaded module has its own AppError class, so the refusal is matched by name and code. */
+  async function refusedWith(p: Promise<unknown>): Promise<{code: string; detail: string}> {
+    try {
+      await p;
+    } catch (e) {
+      expect((e as Error).name).toBe('AppError');
+      return e as {code: string; detail: string};
+    }
+    throw new Error('expected a refusal');
+  }
+
+  it('a verified ID is stored as usual', async () => {
+    const {deps} = setup();
+    const card = await rejectingImport()(deps, opts());
+    expect(card.issuerSignature?.outcome).toBe('verified');
+  });
+
+  it('a signature that does not verify is E6012, nothing is returned, and the key is discarded', async () => {
+    const other = p256.utils.randomPrivateKey();
+    const {deps, key} = setup({}, {sign: (e) => signEntry(e, other)});
+    const e = await refusedWith(rejectingImport()(deps, opts()));
+    expect(e.code).toBe('E6012');
+    expect(e.detail).toContain('no_candidate');
+    expect(key.discarded).toEqual(['h1']);
+  });
+
+  it('no network for the issuer\'s keys is E6013 (try again), not an unverified card', async () => {
+    const {deps} = setup({issuerKeys: 'throw'});
+    const e = await refusedWith(rejectingImport()(deps, opts()));
+    expect(e.code).toBe('E6013');
   });
 });

@@ -1,0 +1,313 @@
+{
+  "about": "Signed text and SIG_R1 signatures made by the verifier library with a throwaway P-256 key, over invented credentials. Test data only.",
+  "publicKeyUncompressedHex": "041a6b937c5b95e27a39d3f2a3e09d5b946c15f8e932ec61eeef5d28614076b8ebad3ff03d3034f43e790c6888f8a57f58331de979e5ee867fcdd24a576e2ce605",
+  "cases": [
+    {
+      "name": "name claim",
+      "vc": {
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a1",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "devtestmdl2",
+          "name": "운전면허증"
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관"
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "name",
+              "value": "홍길동"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_K51Bo6Ksg1s8ULMt7sx1Mx2fzy2yVnM5FAdY1jz7jLUrHvqzhuqrcyVYw6fr9mzwpWBRagtK9Yavxbb9tCTxvwPbyYS9qS",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"devtestmdl2\",\"name\":\"운전면허증\"},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"name\",\"value\":\"홍길동\"}]},\"expirationDate\":\"2030-12-31T23:59:59\",\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a1\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"name\":\"가상 발급기관\"},\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"version\":\"2.0\"}",
+      "signedSha256": "f7324333aef4203cd7d6106f10e24e822c6671a9eb8f865180bdfe100c5dafaf"
+    },
+    {
+      "name": "birth claim",
+      "vc": {
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a1",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "devtestmdl2",
+          "name": "운전면허증"
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관"
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "birth",
+              "value": "19900101"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_K2P2SNRBL4bvh7VhpNo5Z2wy59WZExVaDTnQ1bDK91FNUWWHdN7vBnoqbV8uupRM5XXBxFC1vewU1Z7TY32nrEHC4HxKMZ",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"devtestmdl2\",\"name\":\"운전면허증\"},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"birth\",\"value\":\"19900101\"}]},\"expirationDate\":\"2030-12-31T23:59:59\",\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a1\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"name\":\"가상 발급기관\"},\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"version\":\"2.0\"}",
+      "signedSha256": "de7140d981d42feccd16c4da5a31e47534139d3becb33eadaf67b29bbece5ce1"
+    },
+    {
+      "name": "address claim with HTML-looking characters, quotes, a backslash and U+2028",
+      "vc": {
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a1",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "devtestmdl2",
+          "name": "운전면허증"
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관"
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "address",
+              "value": "가상시 가상동 1-2 <A&B>=C 'q' \"dq\" back\\slash / tab\tnl\n ctl\u0001 del ls\u2028 ps\u2029 😀"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_KjcRJKD2kuNp9g4aYPZiu9yE3KYTJ1nTbUGdFqUdXJU1jbLXUwykUV91auYxDcfLABaeVU3oFqvqWwZ4rJGvE1jh8gkqnP",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"devtestmdl2\",\"name\":\"운전면허증\"},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"address\",\"value\":\"가상시 가상동 1-2 <A&B>=C 'q' \\\"dq\\\" back\\\\slash / tab\\tnl\\n ctl\\u0001 del ls\\u2028 ps\\u2029 😀\"}]},\"expirationDate\":\"2030-12-31T23:59:59\",\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a1\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"name\":\"가상 발급기관\"},\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"version\":\"2.0\"}",
+      "signedSha256": "8cb55ffd2133afcfa46508cec9594c190f8ae93995a0258056cfe1f7abfb4330"
+    },
+    {
+      "name": "fields the library's model does not have, at every depth",
+      "vc": {
+        "zzTop": "x",
+        "aaTop": {
+          "b": 1,
+          "a": [
+            3,
+            1
+          ]
+        },
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a2",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "adrsticker",
+          "name": "주소최신화",
+          "extraA": true,
+          "level": 2,
+          "version": 1
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관",
+          "extraI": {
+            "z": 1
+          },
+          "nameEn": "Test Issuer"
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "address",
+              "value": "가상시 가상동 3",
+              "encrypt": false,
+              "extraP": 1
+            }
+          ],
+          "extraS": "s"
+        },
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_JyLFxJRPnvbqSgB1TiG5Kt2CtwymmyEFgqwLNPzuA2a7f5Z1MfYx9GYrsaRYBSGVHauFrdMiqaB4bTui1Hzom3YFnm16Sx",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"adrsticker\",\"level\":2,\"name\":\"주소최신화\",\"version\":1},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"address\",\"value\":\"가상시 가상동 3\"}]},\"expirationDate\":\"2030-12-31T23:59:59\",\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a2\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"name\":\"가상 발급기관\",\"nameEn\":\"Test Issuer\"},\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"version\":\"2.0\"}",
+      "signedSha256": "de5df8c188867cb7eba2edb5eb7ab8ca5c5d19bc361598bae0fd2b3d351c277d"
+    },
+    {
+      "name": "every optional field the model has",
+      "vc": {
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a3",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "identitycard",
+          "name": "주민등록증"
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관",
+          "logo": {
+            "type": "dataURL",
+            "data": "data:image/png;base64,iVBORw0KGgo="
+          },
+          "desc": "d",
+          "url": "https://issuer.invalid",
+          "did": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "issuingCountry": "KR",
+          "issuingAuthority": "가상청"
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "dlphotoimage",
+              "value": "ffd8ffe000104a464946"
+            }
+          ]
+        },
+        "vcDef": "vcdef-1",
+        "language": "ko",
+        "encoding": "UTF-8",
+        "timezone": "Asia/Seoul",
+        "parentId": "p-1",
+        "signKeyId": "iss.260101",
+        "extension": {
+          "vcAttribute": {
+            "encType": false,
+            "vcType": "t",
+            "orgId": "o",
+            "regCode": "r",
+            "vcBiz": "b",
+            "bizCode": "c",
+            "expDate": "20301231",
+            "other": 1
+          }
+        },
+        "evidence": [
+          {
+            "id": "e1",
+            "type": "DocumentVerification",
+            "verifier": "v",
+            "subjectPresence": "Physical",
+            "documentPresence": "Physical",
+            "evidenceDocument": "d",
+            "2ndFactor": "pin",
+            "extraE": 1
+          }
+        ],
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_KcQAHG5beaCHPufSCUj1CjMnQhL6UdxLnd9p27JfdksfNaJG8tHo5xxt4UkinaD2FSbkg9fbktNjFF69RchmwJy9JVk3wh",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"identitycard\",\"name\":\"주민등록증\"},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"dlphotoimage\",\"value\":\"ffd8ffe000104a464946\"}]},\"encoding\":\"UTF-8\",\"evidence\":[{\"2ndFactor\":\"pin\",\"documentPresence\":\"Physical\",\"evidenceDocument\":\"d\",\"id\":\"e1\",\"subjectPresence\":\"Physical\",\"type\":\"DocumentVerification\",\"verifier\":\"v\"}],\"expirationDate\":\"2030-12-31T23:59:59\",\"extension\":{\"vcAttribute\":{\"bizCode\":\"c\",\"encType\":false,\"expDate\":\"20301231\",\"orgId\":\"o\",\"regCode\":\"r\",\"vcBiz\":\"b\",\"vcType\":\"t\"}},\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a3\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"desc\":\"d\",\"did\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"issuingAuthority\":\"가상청\",\"issuingCountry\":\"KR\",\"logo\":{\"data\":\"data:image/png;base64,iVBORw0KGgo=\",\"type\":\"dataURL\"},\"name\":\"가상 발급기관\",\"url\":\"https://issuer.invalid\"},\"language\":\"ko\",\"parentId\":\"p-1\",\"signKeyId\":\"iss.260101\",\"timezone\":\"Asia/Seoul\",\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"vcDef\":\"vcdef-1\",\"version\":\"2.0\"}",
+      "signedSha256": "04ee7c2a43fd0998470bd366d5e977457e6497801651dbba9491628bc3bcdb0f"
+    },
+    {
+      "name": "a logo type the model does not know, and an explicit null",
+      "vc": {
+        "@context": [
+          "https://www.w3.org/2018/credentials/v1"
+        ],
+        "id": "a1b2c3d4-0000-4000-8000-0000000000a4",
+        "type": [
+          "VerifiableCredential",
+          "TestCredential"
+        ],
+        "version": "2.0",
+        "issuanceDate": "2026-01-01T00:00:00",
+        "expirationDate": "2030-12-31T23:59:59",
+        "assertion": {
+          "code": "devtestmdl2",
+          "name": "운전면허증"
+        },
+        "issuer": {
+          "id": "did:kr:mobileid:TestGovKeyAbcd1234xyz",
+          "name": "가상 발급기관",
+          "logo": {
+            "type": "svg",
+            "data": "x"
+          }
+        },
+        "credentialSubject": {
+          "id": "did:kr:mobileid:TestHoLderKeyAbcd1234",
+          "privacy": [
+            {
+              "type": "name",
+              "value": "홍길동"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-01-01T00:00:00",
+          "creator": "did:kr:mobileid:TestGovKeyAbcd1234xyz#iss.260101",
+          "signatureValue": "SIG_R1_KimXVnMcjjTtNSTVwn9xuiSADeTrFvumdSi81aXefFmttTGwZsDvnApyBf5EfNH43KvapWrwCpu2M2fW97SLXFXi1Q97ZD",
+          "type": "Secp256r1VerificationKey2018"
+        }
+      },
+      "signedText": "{\"@context\":[\"https://www.w3.org/2018/credentials/v1\"],\"assertion\":{\"code\":\"devtestmdl2\",\"name\":\"운전면허증\"},\"credentialSubject\":{\"id\":\"did:kr:mobileid:TestHoLderKeyAbcd1234\",\"privacy\":[{\"type\":\"name\",\"value\":\"홍길동\"}]},\"expirationDate\":\"2030-12-31T23:59:59\",\"id\":\"a1b2c3d4-0000-4000-8000-0000000000a4\",\"issuanceDate\":\"2026-01-01T00:00:00\",\"issuer\":{\"id\":\"did:kr:mobileid:TestGovKeyAbcd1234xyz\",\"logo\":{\"data\":\"x\"},\"name\":\"가상 발급기관\"},\"type\":[\"VerifiableCredential\",\"TestCredential\"],\"version\":\"2.0\"}",
+      "signedSha256": "25e11194b5c65d6909c1715400022e04507ebe97ab81a5a9711a4f5d2d7b835e"
+    }
+  ]
+}
