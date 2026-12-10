@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Linking, ScrollView, StyleSheet, View} from 'react-native';
-import {lookupNetwork, type VerifyOutcome} from '@kproof/sdk';
+import {lookupNetwork, type Check, type VerifyOutcome} from '@kproof/sdk';
 import {BUILD_ENV} from '../config/buildEnv';
 import {verifyInAppAnswer, type InAppRequest} from '../services/inAppProof';
 import {SafeAreaView} from 'react-native-safe-area-context';
@@ -18,13 +18,26 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 type Verdict = {state: 'running'} | {state: 'done'; outcome: VerifyOutcome} | {state: 'failed'; detail: string};
 
-const CHECK_NAMES = ['status', 'circuit', 'public_input_count', 'public_input_format', 'scope', 'birth_range', 'region', 'on_chain'] as const;
-type CheckName = (typeof CHECK_NAMES)[number];
+/** Every check the SDK reports has a label: a name the SDK adds fails the type check here until it gets one. */
+const CHECK_LABELED: Readonly<Record<Check['name'], true>> = {
+  status: true,
+  circuit: true,
+  public_input_count: true,
+  public_input_format: true,
+  scope: true,
+  anonymous: true,
+  birth_conditions: true,
+  region: true,
+  issuer_root: true,
+  status_key: true,
+  valid_on: true,
+  on_chain: true,
+};
 
-/** A verification check's label; a check this build has no label for shows its own name. */
+/** A verification check's label; a name from a newer SDK than this build shows as itself (display only). */
 function checkName(name: string): string {
-  if (!(CHECK_NAMES as readonly string[]).includes(name)) return name;
-  return i18n.t(`done.check.${name as CheckName}`);
+  if (!Object.prototype.hasOwnProperty.call(CHECK_LABELED, name)) return name;
+  return i18n.t(`done.check.${name as Check['name']}`);
 }
 
 function StatusText({ok, text}: {ok: boolean | null; text: string}) {

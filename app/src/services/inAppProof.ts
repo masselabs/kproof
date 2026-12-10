@@ -13,14 +13,16 @@
 import {NETWORKS, RelayClient, buildInputs, lookupNetwork, verifyAnswer, type BirthCondition, type Environment, type RegionArea, type VerifyOutcome} from '@kproof/sdk';
 import type {CircuitId} from '../config/circuits';
 
-/** The scope every in-app proof uses; the nullifier is the same for each of a person's in-app proofs. */
+/** The scope the proofs tab starts with; the person can change it there, as on the demo page. */
 export const IN_APP_SCOPE = 'kproof-app:in-app-proof';
 export const IN_APP_DAPP_NAME = 'KProof 앱';
 
-export type InAppAsk =
+/** What the proofs tab asks for. The scope decides the nullifiers: the same person and scope give the same values. */
+export type InAppAsk = {scope: string} & (
   | {circuitId: 'mdl_kr_ownership'}
   | {circuitId: 'mdl_kr_age'; label: string; conditions: BirthCondition[]}
-  | {circuitId: 'mdl_kr_region'; regions: RegionArea[]};
+  | {circuitId: 'mdl_kr_region'; regions: RegionArea[]}
+);
 
 export interface InAppRequest {
   requestId: string;
@@ -42,7 +44,7 @@ function relayFor(deps: InAppDeps): RelayClient {
 
 export async function createInAppRequest(deps: InAppDeps, ask: InAppAsk): Promise<InAppRequest> {
   const inputs = buildInputs(ask.circuitId, {
-    scope: IN_APP_SCOPE,
+    scope: ask.scope,
     ...(ask.circuitId === 'mdl_kr_age' && {label: ask.label, conditions: ask.conditions}),
     ...(ask.circuitId === 'mdl_kr_region' && {regions: ask.regions}),
   });

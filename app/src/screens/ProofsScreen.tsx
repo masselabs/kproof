@@ -9,9 +9,11 @@ import {
   MAX_CONDITIONS,
   MAX_LABEL_LENGTH,
   MAX_REGIONS,
+  MAX_TEXT_LENGTH,
   PLACE_TEXT,
   PRESETS,
   RelayError,
+  InputError,
   SI_DO,
   SWIPE_DISTANCE,
   activePreset,
@@ -39,7 +41,7 @@ import {kv} from '../app/deps';
 import {handleIncomingUrl} from '../app/deepLinks';
 import {BUILD_ENV} from '../config/buildEnv';
 import {AppError, toAppError} from '../errors';
-import {createInAppRequest, type InAppAsk} from '../services/inAppProof';
+import {IN_APP_SCOPE, createInAppRequest, type InAppAsk} from '../services/inAppProof';
 import {searchPage, searchPlaces} from '../services/placeSearch';
 import {initialCard, nextCard, readPrefs, writePrefs, type CardPrefs} from '../state/prefs';
 import {session, useSession} from '../state/session';
@@ -49,6 +51,8 @@ import {ConditionEditor} from '../ui/ConditionEditor';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
 
 function relayErrorCode(err: unknown): AppError {
+  // A value the request cannot carry (the scope typed on this tab, for one) is the request's fault, not the relay's.
+  if (err instanceof InputError) return new AppError('E1005', `${err.field}: ${err.problem}`);
   if (err instanceof RelayError) {
     if (err.kind === 'network') return new AppError('E3001', `relay: ${err.message}`);
     if (err.kind === 'refused') return new AppError('E3002', `relay HTTP ${err.status}: ${err.message}`);
@@ -64,6 +68,9 @@ export function ProofsScreen() {
   const [prefs, setPrefs] = useState<CardPrefs>({});
   // One question at a time, as on the demo page: its settings, then the request card.
   const [selected, setSelected] = useState<CircuitId>('mdl_kr_age');
+  // The scope, as the demo page's folded field: the nullifiers follow it.
+  const [scope, setScope] = useState(IN_APP_SCOPE);
+  const [scopeOpen, setScopeOpen] = useState(false);
   // The age question, drawn from the SDK's form as the demo page is: a preset
   // fills the active block only; the label follows the blocks until typed.
   const lang = useCurrentLanguage();
@@ -225,16 +232,16 @@ export function ProofsScreen() {
   );
 
   const card = initialCard(prefs, selected, imported);
-  const tryDisabled = (selected === 'mdl_kr_region' && places.length === 0) || (selected === 'mdl_kr_age' && !age.ok);
+  const tryDisabled = scope.trim() === '' || (selected === 'mdl_kr_region' && places.length === 0) || (selected === 'mdl_kr_age' && !age.ok);
   const tryNow = () => {
-    if (starting !== null || card === null) return;
-    if (selected === 'mdl_kr_ownership') void startInApp({circuitId: selected});
+    if (starting !== null || card === null || scope.trim() === '') return;
+    if (selected === 'mdl_kr_ownership') void startInApp({scope, circuitId: selected});
     // International age today, as a birth-date range (the circuit reads no clock).
     else if (selected === 'mdl_kr_age') {
       if (!age.ok) session.showError('E1005', age.problems.join(' '));
-      else void startInApp({circuitId: selected, label: age.label, conditions: age.conditions});
+      else void startInApp({scope, circuitId: selected, label: age.label, conditions: age.conditions});
     } else if (places.length === 0) session.showError('E1005', 'add a place first');
-    else void startInApp({circuitId: selected, regions: places});
+    else void startInApp({scope, circuitId: selected, regions: places});
   };
   const typedTitle = labelOf(ageForm, lang).trim();
 
@@ -498,6 +505,42 @@ export function ProofsScreen() {
           </Panel>
         ) : null}
 
+        <Panel style={styles.scopePanel}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{expanded: scopeOpen}}
+            onPress={() => setScopeOpen(!scopeOpen)}
+            hitSlop={8}
+            testID="proofs-scope-toggle"
+            style={styles.scopeHead}>
+            <Txt weight="semibold" size={14} style={styles.flexShrink}>
+              {t('proofs.scope')}
+            </Txt>
+            <Txt size={13} color={colors.muted} numberOfLines={1} style={styles.scopeValue}>
+              {scope}
+            </Txt>
+            <View style={scopeOpen ? styles.flipped : undefined}>
+              <Icon name="chevronDown" size={16} color={colors.muted} />
+            </View>
+          </Pressable>
+          {scopeOpen ? (
+            <View style={styles.labelBox}>
+              <TextInput
+                value={scope}
+                onChangeText={setScope}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={MAX_TEXT_LENGTH}
+                style={[styles.searchInput, styles.titleInput]}
+                testID="proofs-scope"
+              />
+              <Txt size={12} color={colors.muted}>
+                {t('proofs.scopeHelp')}
+              </Txt>
+            </View>
+          ) : null}
+        </Panel>
+
         {/* The request as it will be asked: the one bold surface on the tab. */}
         <View style={styles.ticket} testID="proofs-ticket">
           <View style={styles.ticketStripe}>
@@ -578,6 +621,14 @@ export function ProofsScreen() {
               {card === null || imported.length < 2 ? null : <Icon name="chevronDown" size={14} color={colors.onNight} />}
             </Pressable>
           </View>
+          <View style={styles.ticketCardRow}>
+            <Txt size={13} color={colors.onNight} style={styles.flexShrink}>
+              {t('proofs.scope')}
+            </Txt>
+            <Txt weight="semibold" size={13} color={colors.white} numberOfLines={1} style={styles.scopeValue} testID="proofs-ticket-scope">
+              {scope}
+            </Txt>
+          </View>
           <Txt size={12} color={colors.onNight}>
             {t(`proofs.withheld.${selected}`)}
           </Txt>
@@ -618,6 +669,10 @@ const styles = StyleSheet.create({
   ticketCardRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap'},
   tryButton: {marginTop: 6, minHeight: 52, borderRadius: 999, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
   flexShrink: {flexShrink: 1},
+  scopePanel: {padding: 16, gap: 10},
+  flipped: {transform: [{rotate: '180deg'}]},
+  scopeHead: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  scopeValue: {flex: 1, textAlign: 'right'},
   picker: {
     minHeight: 36,
     maxWidth: '100%',

@@ -64,6 +64,7 @@ jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView'
 jest.mock('../../app/deps', () => ({kv: {getItem: async () => null, setItem: async () => undefined}}));
 jest.mock('../../app/deepLinks', () => ({handleIncomingUrl: async () => undefined}));
 jest.mock('../../services/inAppProof', () => ({
+  IN_APP_SCOPE: 'kproof-app:in-app-proof',
   createInAppRequest: async (_deps: unknown, ask: unknown) => {
     mockAsks.push(ask);
     return {requestId: 'r', deepLink: 'kproof://proof-request?data=x', circuitId: 'mdl_kr_region', inputs: {}};
@@ -164,7 +165,7 @@ describe('age: presets, the condition editor, the label', () => {
     expect(byId(root, `proofs-age-${key}`)!.props.accessibilityState).toEqual({selected: true});
     expect(byId(root, 'proofs-age-label')!.props.value).toBe(label);
     await press(root, 'proofs-try-mdl_kr_age');
-    expect(asked()).toEqual({circuitId: 'mdl_kr_age', label, conditions: make()});
+    expect(asked()).toEqual({scope: 'kproof-app:in-app-proof', circuitId: 'mdl_kr_age', label, conditions: make()});
   });
 
   it('the preview shows the label and every condition line; a preset replaces only the active row', async () => {
@@ -193,7 +194,7 @@ describe('age: presets, the condition editor, the label', () => {
     expect(byId(root, 'proofs-age-twenties')!.props.accessibilityState).toEqual({selected: false});
     await typeIn(root, 'proofs-age-label', '1990년대생 이벤트');
     await press(root, 'proofs-try-mdl_kr_age');
-    expect(asked()).toEqual({circuitId: 'mdl_kr_age', label: '1990년대생 이벤트', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '19900305', to: '19991231', group: 0}]});
+    expect(asked()).toEqual({scope: 'kproof-app:in-app-proof', circuitId: 'mdl_kr_age', label: '1990년대생 이벤트', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '19900305', to: '19991231', group: 0}]});
   });
 
   it('on iOS cancel leaves the end as it was', async () => {
@@ -240,6 +241,7 @@ describe('age: presets, the condition editor, the label', () => {
     await typeIn(root, 'proofs-age-label', '짝수 해 1월생 또는 연말연시생');
     await press(root, 'proofs-try-mdl_kr_age');
     expect(asked()).toEqual({
+      scope: 'kproof-app:in-app-proof',
       circuitId: 'mdl_kr_age',
       label: '짝수 해 1월생 또는 연말연시생',
       conditions: [
@@ -347,7 +349,7 @@ describe('region', () => {
     await press(root, 'proofs-add-경기도 가상시 가상동');
     expect(places(root)).toEqual(['경기도 가상시 가상동']);
     await press(root, 'proofs-try-mdl_kr_region');
-    expect(mockAsks).toEqual([{circuitId: 'mdl_kr_region', regions: [{area: '경기도 가상시', dong: '가상동'}]}]);
+    expect(mockAsks).toEqual([{scope: 'kproof-app:in-app-proof', circuitId: 'mdl_kr_region', regions: [{area: '경기도 가상시', dong: '가상동'}]}]);
   });
 
   it('at the building depth a building is picked before the complex can be added', async () => {
@@ -361,7 +363,7 @@ describe('region', () => {
     expect(byId(root, `proofs-add-${label}`)!.props.disabled).toBe(false);
     await press(root, `proofs-add-${label}`);
     await press(root, 'proofs-try-mdl_kr_region');
-    expect(mockAsks).toEqual([{circuitId: 'mdl_kr_region', regions: [{area: '경기도 가상시', dong: '가상동', complex: '가상마을 아파트', building: '102동'}]}]);
+    expect(mockAsks).toEqual([{scope: 'kproof-app:in-app-proof', circuitId: 'mdl_kr_region', regions: [{area: '경기도 가상시', dong: '가상동', complex: '가상마을 아파트', building: '102동'}]}]);
   });
 
   it('changing the depth empties the places', async () => {
@@ -560,5 +562,35 @@ describe('region', () => {
     await press(root, 'proofs-search');
     expect(session.get().error?.code).toBe('E3005');
     expect(places(root)).toEqual([]);
+  });
+});
+
+describe('scope', () => {
+  async function typeIn(root: ReactTestRenderer, id: string, text: string) {
+    await act(async () => {
+      byId(root, id)!.props.onChangeText(text);
+    });
+  }
+  it('starts at the in-app scope, is shown on the request card, and the typed scope is the one asked', async () => {
+    const root = await render();
+    expect(textOf(byId(root, 'proofs-ticket-scope')!)).toBe('kproof-app:in-app-proof');
+    expect(byId(root, 'proofs-scope')).toBeUndefined();
+    await press(root, 'proofs-scope-toggle');
+    await typeIn(root, 'proofs-scope', 'my-shop:adult-check');
+    expect(textOf(byId(root, 'proofs-ticket-scope')!)).toBe('my-shop:adult-check');
+    await press(root, 'proofs-try-mdl_kr_age');
+    expect((mockAsks[mockAsks.length - 1] as {scope: string}).scope).toBe('my-shop:adult-check');
+  });
+
+  it('an empty or whitespace-only scope turns the button off and asks nothing', async () => {
+    for (const blank of ['', '   ']) {
+      const root = await render();
+      const before = mockAsks.length;
+      await press(root, 'proofs-scope-toggle');
+      await typeIn(root, 'proofs-scope', blank);
+      expect(byId(root, 'proofs-try-mdl_kr_age')!.props.accessibilityState.disabled).toBe(true);
+      await press(root, 'proofs-try-mdl_kr_age');
+      expect(mockAsks.length).toBe(before);
+    }
   });
 });

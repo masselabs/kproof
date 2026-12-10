@@ -119,6 +119,8 @@
     "titleNeeded": "요청 제목을 적으세요",
     "placesNeeded": "확인할 곳을 추가하세요",
     "withCard": "증명할 신분증",
+    "scope": "서비스 범위(scope)",
+    "scopeHelp": "같은 사람이 같은 범위로 다시 증명하면 같은 중복 확인 값이 나옵니다.",
     "noCard": "신분증 없음",
     "tryInApp": "앱에서 증명해 보기",
     "starting": "요청 만드는 중…",
@@ -215,8 +217,12 @@
       "public_input_count": "공개 입력 수",
       "public_input_format": "형식",
       "scope": "서비스 범위",
-      "birth_range": "출생일 범위",
+      "anonymous": "익명 응답",
+      "birth_conditions": "생년월일 조건",
       "region": "지역",
+      "issuer_root": "발급 기관 키",
+      "status_key": "상태 확인 키",
+      "valid_on": "증명 날짜",
       "on_chain": "온체인 검증"
     }
   },

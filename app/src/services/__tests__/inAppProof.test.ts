@@ -33,7 +33,7 @@ function bodyOf(call: Call): Record<string, unknown> {
 describe('createInAppRequest', () => {
   test('creates a real request on the build environment relay, with the in-app scope and name', async () => {
     const {fetchImpl, calls} = fakeFetch(creating());
-    const r = await createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_ownership'});
+    const r = await createInAppRequest({environment: 'staging', fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_ownership'});
     expect(calls.map((c) => c.url)).toEqual([`${RELAY}/challenge`, `${RELAY}/proof/request`]);
     const body = bodyOf(calls[1]);
     expect(body).toMatchObject({circuitId: 'mdl_kr_ownership', inputs: {scope: IN_APP_SCOPE}, dappName: IN_APP_DAPP_NAME, challenge: 'c'.repeat(64)});
@@ -47,11 +47,25 @@ describe('createInAppRequest', () => {
       {kind: 'range' as const, digits: 'MM', from: '01', to: '01', group: 0},
       {kind: 'set' as const, digits: '___Y', allowed: [0, 2], group: 1},
     ];
-    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_age', label: '성인 1월생 또는 짝수 해', conditions});
+    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_age', label: '성인 1월생 또는 짝수 해', conditions});
     expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, label: '성인 1월생 또는 짝수 해', conditions});
     f = fakeFetch(creating());
-    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {circuitId: 'mdl_kr_region', regions: [{area: '전북특별자치도'}]});
+    await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_region', regions: [{area: '전북특별자치도'}]});
     expect(bodyOf(f.calls[1]).inputs).toEqual({scope: IN_APP_SCOPE, regions: [{area: '전북특별자치도'}]});
+  });
+
+  test('the scope typed on the tab is the one sent; a scope the SDK refuses never reaches the relay', async () => {
+    for (const scope of ['my-shop:adult-check', '가게:성인', 'a'.repeat(64)]) {
+      const f = fakeFetch(creating());
+      const r = await createInAppRequest({environment: 'staging', fetchImpl: f.fetchImpl}, {scope, circuitId: 'mdl_kr_ownership'});
+      expect(bodyOf(f.calls[1]).inputs).toEqual({scope});
+      expect(r.inputs).toEqual({scope});
+    }
+    for (const scope of ['', ' ', 'a\nb', 'a\tb', 'x'.repeat(10_000)]) {
+      const {fetchImpl, calls} = fakeFetch(creating());
+      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {scope, circuitId: 'mdl_kr_ownership'})).rejects.toBeInstanceOf(InputError);
+      expect(calls).toHaveLength(0);
+    }
   });
 
   test('an age request the SDK refuses never reaches the relay', async () => {
@@ -65,7 +79,7 @@ describe('createInAppRequest', () => {
     ];
     for (const ask of refused) {
       const {fetchImpl, calls} = fakeFetch(creating());
-      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_age', ...ask})).rejects.toBeInstanceOf(InputError);
+      await expect(createInAppRequest({environment: 'staging', fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_age', ...ask})).rejects.toBeInstanceOf(InputError);
       expect(calls).toHaveLength(0);
     }
   });
@@ -73,14 +87,14 @@ describe('createInAppRequest', () => {
   test('an environment the SDK has no network for throws, naming it', async () => {
     for (const env of ['development', 'prod', '__proto__', '']) {
       const {fetchImpl, calls} = fakeFetch(creating());
-      await expect(createInAppRequest({environment: env, fetchImpl}, {circuitId: 'mdl_kr_ownership'})).rejects.toThrow(`'${env}'`);
+      await expect(createInAppRequest({environment: env, fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_ownership'})).rejects.toThrow(`'${env}'`);
       expect(calls).toHaveLength(0);
     }
   });
 
   test('a relay that is down surfaces its error', async () => {
     const {fetchImpl} = fakeFetch({[`${RELAY}/challenge`]: [new TypeError('Network request failed')]});
-    await expect(createInAppRequest({environment: 'staging', fetchImpl}, {circuitId: 'mdl_kr_ownership'})).rejects.toThrow();
+    await expect(createInAppRequest({environment: 'staging', fetchImpl}, {scope: IN_APP_SCOPE, circuitId: 'mdl_kr_ownership'})).rejects.toThrow();
   });
 });
 

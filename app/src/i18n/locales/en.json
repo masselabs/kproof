@@ -119,6 +119,8 @@
     "titleNeeded": "Write a request title",
     "placesNeeded": "Add a place to check",
     "withCard": "Prove with",
+    "scope": "Service scope",
+    "scopeHelp": "The same person proving again with the same scope gives the same duplicate-check values.",
     "noCard": "No ID",
     "tryInApp": "Try it in the app",
     "starting": "Creating request…",
@@ -215,8 +217,12 @@
       "public_input_count": "Public input count",
       "public_input_format": "Format",
       "scope": "Service scope",
-      "birth_range": "Birth-date range",
+      "anonymous": "Anonymous answer",
+      "birth_conditions": "Birth-date conditions",
       "region": "Region",
+      "issuer_root": "Issuer key",
+      "status_key": "Status key",
+      "valid_on": "Proof date",
       "on_chain": "On-chain verification"
     }
   },
