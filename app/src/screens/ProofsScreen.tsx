@@ -20,7 +20,6 @@ import {
   formRequest,
   formText,
   labelOf,
-  prefilledLabel,
   startForm,
   typeLabel,
   FormError,
@@ -63,6 +62,8 @@ export function ProofsScreen() {
   const vault = useSession((s) => s.vault);
   const imported = (vault?.cards ?? []).map((c) => c.type);
   const [prefs, setPrefs] = useState<CardPrefs>({});
+  // One question at a time, as on the demo page: its settings, then the request card.
+  const [selected, setSelected] = useState<CircuitId>('mdl_kr_age');
   // The age question, drawn from the SDK's form as the demo page is: a preset
   // fills the active block only; the label follows the blocks until typed.
   const lang = useCurrentLanguage();
@@ -223,344 +224,377 @@ export function ProofsScreen() {
     [prefs, imported],
   );
 
+  const card = initialCard(prefs, selected, imported);
+  const tryDisabled = (selected === 'mdl_kr_region' && places.length === 0) || (selected === 'mdl_kr_age' && !age.ok);
+  const tryNow = () => {
+    if (starting !== null || card === null) return;
+    if (selected === 'mdl_kr_ownership') void startInApp({circuitId: selected});
+    // International age today, as a birth-date range (the circuit reads no clock).
+    else if (selected === 'mdl_kr_age') {
+      if (!age.ok) session.showError('E1005', age.problems.join(' '));
+      else void startInApp({circuitId: selected, label: age.label, conditions: age.conditions});
+    } else if (places.length === 0) session.showError('E1005', 'add a place first');
+    else void startInApp({circuitId: selected, regions: places});
+  };
+  const typedTitle = labelOf(ageForm, lang).trim();
+
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Txt weight="bold" size={26}>
-          {t('proofs.title')}
-        </Txt>
-        <Txt size={14} color={colors.muted}>
-          {t('proofs.intro')}
-        </Txt>
-        <Panel style={styles.howTo}>
-          <Txt size={14}>{t('proofs.howTo')}</Txt>
-        </Panel>
-        <Txt weight="bold" size={14} color={colors.muted} style={styles.label}>
-          {t('proofs.canProve')}
-        </Txt>
-        {CIRCUIT_IDS.map((circuit) => {
-          const card = initialCard(prefs, circuit, imported);
-          return (
-            <Panel key={circuit} style={styles.row}>
-              <View style={styles.rowHead}>
-                <Txt weight="bold" size={16} style={styles.rowTitle}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={styles.head}>
+          <Txt weight="bold" size={28}>
+            {t('proofs.title')}
+          </Txt>
+          <Txt size={14} color={colors.muted}>
+            {t('proofs.intro')}
+          </Txt>
+        </View>
+
+        <View style={styles.choices} accessibilityRole="radiogroup">
+          {CIRCUIT_IDS.map((circuit) => {
+            const on = circuit === selected;
+            return (
+              <Pressable
+                key={circuit}
+                accessibilityRole="radio"
+                accessibilityState={{selected: on}}
+                onPress={() => setSelected(circuit)}
+                testID={`proofs-choose-${circuit}`}
+                style={({pressed}) => [styles.choice, on && styles.choiceOn, {opacity: pressed ? 0.8 : 1}]}>
+                <Txt weight="bold" size={15} color={on ? colors.blue : colors.ink}>
                   {t(`facts.${circuit}`)}
                 </Txt>
-                {/* Wraps under the title when both do not fit on one line (English card names are long). */}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{disabled: card === null}}
-                  style={({pressed}) => [styles.picker, {opacity: pressed ? 0.7 : 1}]}
-                  hitSlop={{top: 4, bottom: 4}}
-                  onPress={() => cycle(circuit)}
-                  disabled={card === null}
-                  testID={`proofs-card-${circuit}`}>
-                  <View style={[styles.swatch, {backgroundColor: card === null ? colors.faint : cardColor(card)}]} />
-                  <Txt weight="semibold" size={13} style={styles.pickerLabel} numberOfLines={1}>
-                    {card === null ? t('proofs.noCard') : cardPlain(card)}
-                  </Txt>
-                  {card === null || imported.length < 2 ? null : <Icon name="chevronDown" size={14} color={colors.muted} />}
-                </Pressable>
-              </View>
-              <Txt size={14} color={colors.muted}>
-                {t(`factDesc.${circuit}`)}
+                <Txt size={12} color={colors.muted}>
+                  {t(`proofs.ask.${circuit}`)}
+                </Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {selected === 'mdl_kr_age' ? (
+          <Panel style={styles.builder}>
+            <View style={styles.labelBox}>
+              <Txt weight="bold" size={16}>
+                {T.ui.labelTitle}
               </Txt>
-              {circuit === 'mdl_kr_age' ? (
-                <View style={styles.block}>
-                  <Txt size={12} color={colors.muted}>
-                    {T.ui.presetsHelp}
+              <TextInput
+                value={labelOf(ageForm, lang)}
+                onChangeText={(text) => changeAge(typeLabel(ageForm, text))}
+                maxLength={MAX_LABEL_LENGTH}
+                placeholder={T.ui.labelPlaceholder}
+                placeholderTextColor={colors.faint}
+                style={[styles.searchInput, styles.titleInput]}
+                testID="proofs-age-label"
+              />
+            </View>
+            <View style={styles.options}>
+              {PRESETS.map((p) => {
+                const on = activePreset(ageForm) === p.key;
+                return (
+                  <Pressable
+                    key={p.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{selected: on}}
+                    onPress={() => choosePreset(p.key)}
+                    hitSlop={{top: 4, bottom: 4}}
+                    testID={`proofs-age-${p.key}`}
+                    style={[styles.option, on && styles.optionOn]}>
+                    <Txt weight={on ? 'bold' : 'regular'} size={13} color={on ? colors.white : colors.ink}>
+                      {T.presets[p.key]}
+                    </Txt>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <ConditionEditor form={ageForm} lang={lang} onChange={changeAge} onRefused={setAgeRefusal} />
+            {ageRefusal === null ? null : (
+              <Txt weight="semibold" size={13} color={colors.red} testID="proofs-age-refusal">
+                {ageRefusal}
+              </Txt>
+            )}
+            {agePreview.problems.length === 0 ? null : (
+              <View style={styles.previewGroup} testID="proofs-age-problems">
+                {agePreview.problems.map((p, i) => (
+                  <Txt key={i} weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
+                    {p}
                   </Txt>
-                  <View style={styles.options}>
-                    {PRESETS.map((p) => {
-                      const on = activePreset(ageForm) === p.key;
-                      return (
-                        <Pressable
-                          key={p.key}
-                          accessibilityRole="radio"
-                          accessibilityState={{selected: on}}
-                          onPress={() => choosePreset(p.key)}
-                          hitSlop={{top: 4, bottom: 4}}
-                          testID={`proofs-age-${p.key}`}
-                          style={[styles.option, on && styles.optionOn]}>
-                          <Txt weight={on ? 'bold' : 'regular'} size={13} color={on ? colors.white : colors.ink}>
-                            {T.presets[p.key]}
-                          </Txt>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <ConditionEditor form={ageForm} lang={lang} onChange={changeAge} onRefused={setAgeRefusal} />
-                  {ageRefusal === null ? null : (
-                    <Txt weight="semibold" size={13} color={colors.red} testID="proofs-age-refusal">
-                      {ageRefusal}
+                ))}
+              </View>
+            )}
+          </Panel>
+        ) : null}
+
+        {selected === 'mdl_kr_region' ? (
+          <Panel style={styles.builder}>
+              <View style={styles.options}>
+                {DEPTHS.map((d) => (
+                  <Pressable
+                    key={d}
+                    accessibilityRole="radio"
+                    accessibilityState={{selected: depth === d}}
+                    onPress={() => chooseDepth(d)}
+                    hitSlop={{top: 4, bottom: 4}}
+                    testID={`proofs-depth-${d}`}
+                    style={[styles.option, depth === d && styles.optionOn]}>
+                    <Txt weight={depth === d ? 'bold' : 'regular'} size={13} color={depth === d ? colors.white : colors.ink}>
+                      {P.depths[d]}
                     </Txt>
-                  )}
-                  <View style={styles.labelBox}>
-                    <Txt weight="semibold" size={13}>
-                      {T.ui.labelTitle} ({T.ui.labelLimit(MAX_LABEL_LENGTH)})
-                    </Txt>
+                  </Pressable>
+                ))}
+              </View>
+              {depth === 'sido' ? (
+                <View style={styles.options}>
+                  {SI_DO.map((s) => (
+                    <Pressable
+                      key={s}
+                      accessibilityRole="button"
+                      onPress={() => addPlace({area: s})}
+                      hitSlop={{top: 4, bottom: 4}}
+                      testID={`proofs-sido-${s}`}
+                      style={styles.option}>
+                      <Txt size={13}>{regionName(s)}</Txt>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.block}>
+                  <View style={styles.searchRow}>
                     <TextInput
-                      value={labelOf(ageForm, lang)}
-                      onChangeText={(text) => changeAge(typeLabel(ageForm, text))}
-                      maxLength={MAX_LABEL_LENGTH}
-                      placeholder={T.ui.labelPlaceholder}
-                      placeholderTextColor={colors.faint}
+                      value={query}
+                      onChangeText={setQuery}
+                      onSubmitEditing={() => void runSearch()}
+                      placeholder={P.searchPlaceholder}
+                      placeholderTextColor={colors.muted}
+                      returnKeyType="search"
+                      autoCorrect={false}
+                      maxLength={60}
                       style={styles.searchInput}
-                      testID="proofs-age-label"
+                      testID="proofs-search-input"
                     />
-                    <Txt size={12} color={colors.muted} testID="proofs-age-label-help">
-                      {ageForm.typedLabel !== null ? T.ui.labelHelpTyped : prefilledLabel(ageForm, lang) !== null ? T.ui.labelHelpPrefilled : T.ui.labelHelpNeed}
-                    </Txt>
+                    <OutlineButton label={P.search} onPress={() => void runSearch()} disabled={searching || query.trim().length < 2} testID="proofs-search" />
                   </View>
-                  {agePreview.conditions === null ? null : (
-                    <View style={styles.preview} testID="proofs-age-preview">
-                      <Txt weight="semibold" size={13} color={colors.muted}>
-                        {T.ui.previewTitle}
+                  {results === null || results.total === 0 ? null : (
+                    <View style={styles.resultsHead}>
+                      <Txt size={13} color={colors.muted} style={styles.flex}>
+                        {P.resultsCount(results.total, options.length)}
+                        {paging && shown.length > 0 ? ` · ${P.range(view * PLACES_PER_VIEW + 1, view * PLACES_PER_VIEW + shown.length)}` : ''}
+                        {results.note === 'none' ? ` · ${P.moreNone}` : results.note === 'end' ? ` · ${P.noMorePlaces}` : ''}
                       </Txt>
-                      {agePreview.label === '' ? null : (
-                        <Txt weight="bold" size={15}>
-                          {agePreview.label}
-                        </Txt>
-                      )}
-                      {conditionLines(agePreview.conditions).map((lines, g) => (
-                        <View key={g} style={styles.previewGroup}>
-                          {g > 0 ? (
-                            <Txt weight="bold" size={12} color={colors.blue}>
-                              {T.ui.or}
-                            </Txt>
-                          ) : null}
-                          {lines.map((line, i) => (
-                            <Txt key={i} size={13} testID="proofs-age-line">
-                              {i === 0 ? '• ' : `${T.ui.and} `}
-                              {line}
-                            </Txt>
-                          ))}
+                      {paging ? (
+                        <View style={styles.arrows}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={P.prevPlaces}
+                            accessibilityState={{disabled: searching || !canPrev}}
+                            disabled={searching || !canPrev}
+                            onPress={goPrev}
+                            hitSlop={8}
+                            testID="proofs-prev"
+                            style={[styles.arrow, (searching || !canPrev) && styles.arrowOff]}>
+                            <Icon name="chevronLeft" size={18} color={colors.blue} />
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={P.nextPlaces}
+                            accessibilityState={{disabled: searching || !canNext}}
+                            disabled={searching || !canNext}
+                            onPress={() => void goNext()}
+                            hitSlop={8}
+                            testID="proofs-next"
+                            style={[styles.arrow, (searching || !canNext) && styles.arrowOff]}>
+                            <Icon name="chevronRight" size={18} color={colors.blue} />
+                          </Pressable>
                         </View>
-                      ))}
+                      ) : null}
                     </View>
                   )}
-                  {agePreview.problems.length === 0 ? null : (
-                    <View style={styles.previewGroup} testID="proofs-age-problems">
-                      {agePreview.problems.map((p, i) => (
-                        <Txt key={i} weight="semibold" size={13} color={colors.red} testID="proofs-age-problem">
-                          {p}
-                        </Txt>
-                      ))}
-                    </View>
-                  )}
-                </View>
-              ) : null}
-              {circuit === 'mdl_kr_region' ? (
-                <View style={styles.block}>
-                  <Txt size={13} color={colors.muted} testID="proofs-region-help">
-                    {P.help.map((part, i) => (
-                      <Txt key={i} size={13} weight={part.bold ? 'bold' : 'regular'} color={part.bold ? colors.ink : colors.muted}>
-                        {part.text}
+                  {roads.length === 0 ? null : (
+                    <View style={styles.roads} testID="proofs-roads">
+                      <Txt size={13} color={colors.muted}>
+                        {P.roadHint}
                       </Txt>
-                    ))}
-                  </Txt>
-                  <View style={styles.options}>
-                    {DEPTHS.map((d) => (
-                      <Pressable
-                        key={d}
-                        accessibilityRole="radio"
-                        accessibilityState={{selected: depth === d}}
-                        onPress={() => chooseDepth(d)}
-                        hitSlop={{top: 4, bottom: 4}}
-                        testID={`proofs-depth-${d}`}
-                        style={[styles.option, depth === d && styles.optionOn]}>
-                        <Txt weight={depth === d ? 'bold' : 'regular'} size={13} color={depth === d ? colors.white : colors.ink}>
-                          {P.depths[d]}
-                        </Txt>
-                      </Pressable>
-                    ))}
-                  </View>
-                  {depth === 'sido' ? (
-                    <View style={styles.options}>
-                      {SI_DO.map((s) => (
+                      {roads.map((r) => (
                         <Pressable
-                          key={s}
+                          key={r.query}
                           accessibilityRole="button"
-                          onPress={() => addPlace({area: s})}
-                          hitSlop={{top: 4, bottom: 4}}
-                          testID={`proofs-sido-${s}`}
-                          style={styles.option}>
-                          <Txt size={13}>{regionName(s)}</Txt>
+                          disabled={searching}
+                          onPress={() => {
+                            setQuery(r.query);
+                            void runSearch(r.query);
+                          }}
+                          testID={`proofs-road-${r.query}`}
+                          style={styles.roadChip}>
+                          <Txt size={13} color={colors.blue}>
+                            {r.query}
+                          </Txt>
                         </Pressable>
                       ))}
                     </View>
-                  ) : (
-                    <View style={styles.block}>
-                      <View style={styles.searchRow}>
-                        <TextInput
-                          value={query}
-                          onChangeText={setQuery}
-                          onSubmitEditing={() => void runSearch()}
-                          placeholder={P.searchPlaceholder}
-                          placeholderTextColor={colors.muted}
-                          returnKeyType="search"
-                          autoCorrect={false}
-                          maxLength={60}
-                          style={styles.searchInput}
-                          testID="proofs-search-input"
-                        />
-                        <OutlineButton label={P.search} onPress={() => void runSearch()} disabled={searching || query.trim().length < 2} testID="proofs-search" />
-                      </View>
-                      {results === null || results.total === 0 ? null : (
-                        <View style={styles.resultsHead}>
-                          <Txt size={13} color={colors.muted} style={styles.flex}>
-                            {P.resultsCount(results.total, options.length)}
-                            {paging && shown.length > 0 ? ` · ${P.range(view * PLACES_PER_VIEW + 1, view * PLACES_PER_VIEW + shown.length)}` : ''}
-                            {results.note === 'none' ? ` · ${P.moreNone}` : results.note === 'end' ? ` · ${P.noMorePlaces}` : ''}
-                          </Txt>
-                          {paging ? (
-                            <View style={styles.arrows}>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={P.prevPlaces}
-                                accessibilityState={{disabled: searching || !canPrev}}
-                                disabled={searching || !canPrev}
-                                onPress={goPrev}
-                                hitSlop={8}
-                                testID="proofs-prev"
-                                style={[styles.arrow, (searching || !canPrev) && styles.arrowOff]}>
-                                <Icon name="chevronLeft" size={18} color={colors.blue} />
-                              </Pressable>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={P.nextPlaces}
-                                accessibilityState={{disabled: searching || !canNext}}
-                                disabled={searching || !canNext}
-                                onPress={() => void goNext()}
-                                hitSlop={8}
-                                testID="proofs-next"
-                                style={[styles.arrow, (searching || !canNext) && styles.arrowOff]}>
-                                <Icon name="chevronRight" size={18} color={colors.blue} />
-                              </Pressable>
-                            </View>
-                          ) : null}
-                        </View>
-                      )}
-                      {roads.length === 0 ? null : (
-                        <View style={styles.roads} testID="proofs-roads">
-                          <Txt size={13} color={colors.muted}>
-                            {P.roadHint}
-                          </Txt>
-                          {roads.map((r) => (
-                            <Pressable
-                              key={r.query}
-                              accessibilityRole="button"
-                              disabled={searching}
-                              onPress={() => {
-                                setQuery(r.query);
-                                void runSearch(r.query);
-                              }}
-                              testID={`proofs-road-${r.query}`}
-                              style={styles.roadChip}>
-                              <Txt size={13} color={colors.blue}>
-                                {r.query}
-                              </Txt>
-                            </Pressable>
-                          ))}
-                        </View>
-                      )}
-                      {lacking.length === 0 ? null : (
-                        <Txt size={13} color={colors.muted} testID="proofs-no-buildings">
-                          {P.noBuildings(lacking)}
-                        </Txt>
-                      )}
-                      {results === null ? null : options.length === 0 ? (
-                        <Txt size={13} color={colors.muted}>
-                          {results.items.length === 0 ? P.searchEmpty : P.searchNone(P.depths[depth])}
-                        </Txt>
-                      ) : (
-                        <Animated.View {...swipe.panHandlers} testID="proofs-results" style={[styles.resultList, {transform: [{translateX: slide}]}]}>
-                        {shown.map((o) => (
-                          <View key={o.label} style={styles.result}>
-                            <Txt size={14} style={styles.flex}>
-                              {o.label}
-                            </Txt>
-                            {depth === 'building' ? (
-                              <View style={styles.options}>
-                                {o.buildings.map((b) => (
-                                  <Pressable
-                                    key={b}
-                                    accessibilityRole="radio"
-                                    accessibilityState={{selected: buildings[o.label] === b}}
-                                    onPress={() => setBuildings({...buildings, [o.label]: b})}
-                                    testID={`proofs-building-${o.label}-${b}`}
-                                    style={[styles.option, buildings[o.label] === b && styles.optionOn]}>
-                                    <Txt size={13} color={buildings[o.label] === b ? colors.white : colors.ink}>
-                                      {b}
-                                    </Txt>
-                                  </Pressable>
-                                ))}
-                              </View>
-                            ) : null}
-                            <OutlineButton
-                              label={P.add}
-                              // At the building depth a building of the complex must be picked first.
-                              disabled={places.length >= MAX_REGIONS || (depth === 'building' && buildings[o.label] === undefined)}
-                              onPress={() => addPlace(depth === 'building' ? {...o.region, building: buildings[o.label]!} : o.region)}
-                              testID={`proofs-add-${o.label}`}
-                            />
-                          </View>
-                        ))}
-                        </Animated.View>
-                      )}
-                    </View>
                   )}
-                  <Txt weight="bold" size={14}>
-                    {P.places}
-                  </Txt>
-                  {places.length === 0 ? (
+                  {lacking.length === 0 ? null : (
+                    <Txt size={13} color={colors.muted} testID="proofs-no-buildings">
+                      {P.noBuildings(lacking)}
+                    </Txt>
+                  )}
+                  {results === null ? null : options.length === 0 ? (
                     <Txt size={13} color={colors.muted}>
-                      {P.placesEmpty}
+                      {results.items.length === 0 ? P.searchEmpty : P.searchNone(P.depths[depth])}
                     </Txt>
                   ) : (
-                    places.map((p) => (
-                      <View key={regionLabel(p)} style={styles.result} testID="proofs-place">
+                    <Animated.View {...swipe.panHandlers} testID="proofs-results" style={[styles.resultList, {transform: [{translateX: slide}]}]}>
+                    {shown.map((o) => (
+                      <View key={o.label} style={styles.result}>
                         <Txt size={14} style={styles.flex}>
-                          {regionLabel(p)}
+                          {o.label}
                         </Txt>
-                        <OutlineButton label={P.remove} onPress={() => setPlaces(places.filter((x) => regionLabel(x) !== regionLabel(p)))} testID={`proofs-remove-${regionLabel(p)}`} />
+                        {depth === 'building' ? (
+                          <View style={styles.options}>
+                            {o.buildings.map((b) => (
+                              <Pressable
+                                key={b}
+                                accessibilityRole="radio"
+                                accessibilityState={{selected: buildings[o.label] === b}}
+                                onPress={() => setBuildings({...buildings, [o.label]: b})}
+                                testID={`proofs-building-${o.label}-${b}`}
+                                style={[styles.option, buildings[o.label] === b && styles.optionOn]}>
+                                <Txt size={13} color={buildings[o.label] === b ? colors.white : colors.ink}>
+                                  {b}
+                                </Txt>
+                              </Pressable>
+                            ))}
+                          </View>
+                        ) : null}
+                        <OutlineButton
+                          label={P.add}
+                          // At the building depth a building of the complex must be picked first.
+                          disabled={places.length >= MAX_REGIONS || (depth === 'building' && buildings[o.label] === undefined)}
+                          onPress={() => addPlace(depth === 'building' ? {...o.region, building: buildings[o.label]!} : o.region)}
+                          testID={`proofs-add-${o.label}`}
+                        />
                       </View>
-                    ))
+                    ))}
+                    </Animated.View>
                   )}
-                  <Txt size={12} color={colors.muted}>
-                    {P.placesNote(MAX_REGIONS)}
-                  </Txt>
                 </View>
-              ) : null}
-              {card === null ? null : (
-                <OutlineButton
-                  label={starting === circuit ? t('proofs.starting') : t('proofs.tryInApp')}
-                  // A region proof needs at least one place to ask about.
-                  // A region proof needs a place; an age proof a range the SDK accepts.
-                  disabled={(circuit === 'mdl_kr_region' && places.length === 0) || (circuit === 'mdl_kr_age' && !age.ok)}
-                  testID={`proofs-try-${circuit}`}
-                  onPress={() => {
-                    if (starting !== null) return;
-                    if (circuit === 'mdl_kr_ownership') void startInApp({circuitId: circuit});
-                    // International age today, as a birth-date range (the circuit reads no clock).
-                    else if (circuit === 'mdl_kr_age') {
-                      if (!age.ok) session.showError('E1005', age.problems.join(' '));
-                      else void startInApp({circuitId: circuit, label: age.label, conditions: age.conditions});
-                    }
-                    else if (places.length === 0) session.showError('E1005', 'add a place first');
-                    else void startInApp({circuitId: circuit, regions: places});
-                  }}
-                />
               )}
-            </Panel>
-          );
-        })}
-        <Txt size={12} color={colors.muted}>
-          {t('proofs.pickNote')}
-        </Txt>
-        <Txt size={12} color={colors.muted}>
-          {t('proofs.inAppNote')}
-        </Txt>
+            <Txt weight="bold" size={14}>
+              {P.places}
+            </Txt>
+            {places.length === 0 ? (
+              <Txt size={13} color={colors.muted}>
+                {P.placesEmpty}
+              </Txt>
+            ) : (
+              places.map((p) => (
+                <View key={regionLabel(p)} style={styles.result} testID="proofs-place">
+                  <Txt size={14} style={styles.flex}>
+                    {regionLabel(p)}
+                  </Txt>
+                  <OutlineButton label={P.remove} onPress={() => setPlaces(places.filter((x) => regionLabel(x) !== regionLabel(p)))} testID={`proofs-remove-${regionLabel(p)}`} />
+                </View>
+              ))
+            )}
+          </Panel>
+        ) : null}
+
+        {/* The request as it will be asked: the one bold surface on the tab. */}
+        <View style={styles.ticket} testID="proofs-ticket">
+          <View style={styles.ticketStripe}>
+            <View style={[styles.stripeHalf, {backgroundColor: colors.red}]} />
+            <View style={[styles.stripeHalf, {backgroundColor: colors.blue}]} />
+          </View>
+          <Txt size={13} color={colors.onNight}>
+            {t('proofs.requestKicker')}
+          </Txt>
+          {selected === 'mdl_kr_age' ? (
+            <Txt weight="bold" size={22} color={typedTitle === '' ? colors.onNight : colors.white} testID="proofs-ticket-title">
+              {typedTitle === '' ? t('proofs.titleNeeded') : typedTitle}
+            </Txt>
+          ) : (
+            <Txt weight="bold" size={22} color={colors.white} testID="proofs-ticket-title">
+              {t(`facts.${selected}`)}
+            </Txt>
+          )}
+          {selected === 'mdl_kr_age' && agePreview.conditions !== null ? (
+            <View style={styles.ticketBox} testID="proofs-age-preview">
+              {conditionLines(agePreview.conditions).map((lines, g) => (
+                <View key={g} style={styles.previewGroup}>
+                  {g > 0 ? (
+                    <View style={styles.orChip}>
+                      <Txt weight="bold" size={12} color={colors.white}>
+                        {T.ui.or}
+                      </Txt>
+                    </View>
+                  ) : null}
+                  {lines.map((line, i) => (
+                    <Txt key={i} weight="semibold" size={14} color={colors.white} testID="proofs-age-line">
+                      {i === 0 ? '• ' : `${T.ui.and} `}
+                      {line}
+                    </Txt>
+                  ))}
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {selected === 'mdl_kr_ownership' ? (
+            <Txt size={14} color={colors.onNight}>
+              {t('proofs.ask.mdl_kr_ownership')}
+            </Txt>
+          ) : null}
+          {selected === 'mdl_kr_region' ? (
+            places.length === 0 ? (
+              <Txt size={14} color={colors.onNight}>
+                {t('proofs.placesNeeded')}
+              </Txt>
+            ) : (
+              <View style={styles.ticketBox}>
+                {places.map((p) => (
+                  <Txt key={regionLabel(p)} weight="semibold" size={14} color={colors.white}>
+                    {'• '}
+                    {regionLabel(p)}
+                  </Txt>
+                ))}
+              </View>
+            )
+          ) : null}
+          <View style={styles.ticketRule} />
+          <View style={styles.ticketCardRow}>
+            <Txt size={13} color={colors.onNight} style={styles.flexShrink}>
+              {t('proofs.withCard')}
+            </Txt>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{disabled: card === null}}
+              style={({pressed}) => [styles.picker, {opacity: pressed ? 0.7 : 1}]}
+              hitSlop={{top: 4, bottom: 4}}
+              onPress={() => cycle(selected)}
+              disabled={card === null}
+              testID={`proofs-card-${selected}`}>
+              <View style={[styles.swatch, {backgroundColor: card === null ? colors.faint : cardColor(card)}]} />
+              <Txt weight="semibold" size={13} color={colors.white} style={styles.pickerLabel} numberOfLines={1}>
+                {card === null ? t('proofs.noCard') : cardPlain(card)}
+              </Txt>
+              {card === null || imported.length < 2 ? null : <Icon name="chevronDown" size={14} color={colors.onNight} />}
+            </Pressable>
+          </View>
+          <Txt size={12} color={colors.onNight}>
+            {t(`proofs.withheld.${selected}`)}
+          </Txt>
+          {card === null ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{disabled: tryDisabled}}
+              disabled={tryDisabled}
+              onPress={tryNow}
+              testID={`proofs-try-${selected}`}
+              style={({pressed}) => [styles.tryButton, {opacity: tryDisabled ? 0.45 : pressed ? 0.85 : 1}]}>
+              <Txt weight="bold" size={16} color={colors.night}>
+                {starting === selected ? t('proofs.starting') : t('proofs.tryInApp')}
+              </Txt>
+            </Pressable>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -568,19 +602,28 @@ export function ProofsScreen() {
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.paper},
-  scroll: {padding: 16, paddingTop: 12, paddingBottom: TAB_SCROLL_BOTTOM, gap: 10},
-  howTo: {padding: 16},
-  label: {marginTop: 8},
-  row: {padding: 16, gap: 8},
-  rowHead: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 8},
-  rowTitle: {maxWidth: '100%'},
+  scroll: {padding: 16, paddingTop: 12, paddingBottom: TAB_SCROLL_BOTTOM, gap: 14},
+  head: {gap: 4, marginBottom: 2},
+  choices: {flexDirection: 'row', gap: 8},
+  choice: {flex: 1, minHeight: 84, padding: 12, gap: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card},
+  choiceOn: {borderColor: colors.blue, backgroundColor: colors.blueTint},
+  builder: {padding: 16, gap: 12},
+  titleInput: {flex: 0, minHeight: 48, fontSize: 17},
+  ticket: {borderRadius: 20, backgroundColor: colors.night, padding: 20, paddingTop: 24, gap: 10, overflow: 'hidden'},
+  ticketStripe: {position: 'absolute', top: 0, left: 0, right: 0, height: 5, flexDirection: 'row'},
+  stripeHalf: {flex: 1},
+  ticketBox: {gap: 6, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)'},
+  orChip: {alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)', marginVertical: 2},
+  ticketRule: {height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.2)', marginTop: 4},
+  ticketCardRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap'},
+  tryButton: {marginTop: 6, minHeight: 52, borderRadius: 999, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
+  flexShrink: {flexShrink: 1},
   picker: {
     minHeight: 36,
     maxWidth: '100%',
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: 'rgba(255,255,255,0.3)',
     borderRadius: 999,
-    backgroundColor: colors.paper,
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -600,8 +643,7 @@ const styles = StyleSheet.create({
   arrowOff: {opacity: 0.35},
   roads: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6},
   labelBox: {gap: 6},
-  preview: {gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.blueTint},
-  previewGroup: {gap: 2},
+  previewGroup: {gap: 4},
   roadChip: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white},
   flex: {flex: 1, minWidth: 140},
   option: {minHeight: 36, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.paper},

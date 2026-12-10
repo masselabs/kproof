@@ -170,14 +170,17 @@ describe('age: presets, the condition editor, the label', () => {
   it('the preview shows the label and every condition line; a preset replaces only the active row', async () => {
     const root = await render();
     await press(root, 'proofs-age-twentiesJanuary');
-    const preview = textOf(byId(root, 'proofs-age-preview')!);
-    expect(preview).toContain('20대이면서 1월생');
+    // The request card's title is the title field, word for word; the conditions sit under it.
+    expect(textOf(byId(root, 'proofs-ticket-title')!)).toBe('20대이면서 1월생');
+    expect(byId(root, 'proofs-age-label')!.props.value).toBe('20대이면서 1월생');
     expect(lines(root)).toHaveLength(2);
     expect(lines(root)[1]).toBe('그리고 1월생');
     // The first of its two rows is active: 연말연시생 replaces it, the 1월 row stays (said row by row now).
     await press(root, 'proofs-age-yearEnd');
     expect(byId(root, 'proofs-age-label')!.props.value).toBe('');
+    expect(textOf(byId(root, 'proofs-ticket-title')!)).toBe('요청 제목을 적으세요');
     await typeIn(root, 'proofs-age-label', '연말연시 1월 이벤트');
+    expect(textOf(byId(root, 'proofs-ticket-title')!)).toBe('연말연시 1월 이벤트');
     expect(lines(root)).toEqual(['• 생일 12월 25일–1월 5일 (해를 넘김)', '그리고 1월생']);
   });
 
@@ -318,8 +321,15 @@ describe('age: presets, the condition editor, the label', () => {
 });
 
 describe('region', () => {
-  it('nothing is picked at first, nothing is taken from the card, and the try button is off', async () => {
+  // The tab shows one question at a time; these tests choose the region one first.
+  async function renderRegion(): Promise<ReactTestRenderer> {
     const root = await render();
+    await press(root, 'proofs-choose-mdl_kr_region');
+    return root;
+  }
+
+  it('nothing is picked at first, nothing is taken from the card, and the try button is off', async () => {
+    const root = await renderRegion();
     expect(places(root)).toEqual([]);
     expect(byId(root, 'proofs-try-mdl_kr_region')!.props.disabled).toBe(true);
     expect(byId(root, 'proofs-search-input')!.props.value).toBe('');
@@ -327,7 +337,7 @@ describe('region', () => {
   });
 
   it('a search result becomes a place at the chosen depth; only the typed word is sent', async () => {
-    const root = await render();
+    const root = await renderRegion();
     await press(root, 'proofs-depth-eupmyeondong');
     await type(root, '가상동');
     await press(root, 'proofs-search');
@@ -341,7 +351,7 @@ describe('region', () => {
   });
 
   it('at the building depth a building is picked before the complex can be added', async () => {
-    const root = await render();
+    const root = await renderRegion();
     await press(root, 'proofs-depth-building');
     await type(root, '가상마을');
     await press(root, 'proofs-search');
@@ -355,7 +365,7 @@ describe('region', () => {
   });
 
   it('changing the depth empties the places', async () => {
-    const root = await render();
+    const root = await renderRegion();
     await press(root, 'proofs-depth-sido');
     await press(root, 'proofs-sido-경기도');
     expect(places(root)).toEqual(['경기도']);
@@ -364,7 +374,7 @@ describe('region', () => {
   });
 
   it('at most 16 places: the 17th si/do is not added', async () => {
-    const root = await render();
+    const root = await renderRegion();
     await press(root, 'proofs-depth-sido');
     const sido = root.root.findAll((n) => isHost(n, 'Pressable') && typeof n.props.testID === 'string' && n.props.testID.startsWith('proofs-sido-'));
     expect(sido).toHaveLength(17);
@@ -419,7 +429,7 @@ describe('region', () => {
 
     it('every page holds ten places: the search reads on to fill the first, next shows the rest, previous goes back', async () => {
       pagesOf({1: range(1, 10), 2: range(11, 13)}, 200);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       // Ten places from the first addresses is not yet "more than ten": the second page is read to know.
       expect(pagesRead()).toEqual(['1', '2']);
@@ -439,7 +449,7 @@ describe('region', () => {
 
     it('a swipe left turns forward, a swipe right turns back; a short or mostly vertical move does nothing', async () => {
       pagesOf({1: range(1, 10), 2: range(11, 20)}, 200);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       await swipe(root, -30);
       expect(countLine(root)).toBe('주소 200건에서 고를 곳 20곳 · 1–10번째');
@@ -458,7 +468,7 @@ describe('region', () => {
       const lone = (n: number) => [complexNo(n), {...complexNo(n), roadAddress: `경기도 가상시 가상로 ${n}-1 (가상동, 가상${n}단지)`}];
       // Two addresses per page, both in one complex: one place a page.
       pagesOf(Object.fromEntries(Array.from({length: 30}, (_, i) => [i + 1, lone(i + 1)])), 3000);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       // The first address page, then at most five more in the same turn: six places, not ten.
       expect(pagesRead()).toEqual(['1', '2', '3', '4', '5', '6']);
@@ -471,7 +481,7 @@ describe('region', () => {
 
     it('a turn that finds nothing new says so; once the addresses run out it says there are no more', async () => {
       pagesOf({1: [COMPLEX]}, 1000);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       expect(pagesRead()).toEqual(['1', '2', '3', '4', '5', '6']);
       expect(countLine(root)).toBe('주소 1,000건에서 고를 곳 1곳 · 1–1번째');
@@ -484,7 +494,7 @@ describe('region', () => {
 
     it('a turn capped before the addresses run out says nothing new came and keeps next on', async () => {
       pagesOf({1: [COMPLEX]}, 2000);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       await press(root, 'proofs-next');
       expect(pagesRead()).toHaveLength(11);
@@ -494,7 +504,7 @@ describe('region', () => {
 
     it('a few places from one page of addresses: no arrows at all', async () => {
       pagesOf({1: [COMPLEX, PLAIN]}, 2);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       expect(countLine(root)).toBe('주소 2건에서 고를 곳 1곳');
       expect(byId(root, 'proofs-next')).toBeUndefined();
@@ -503,7 +513,7 @@ describe('region', () => {
 
     it('a new depth starts again at the first ten', async () => {
       pagesOf({1: range(1, 10), 2: range(11, 20)}, 200);
-      const root = await render();
+      const root = await renderRegion();
       await search(root);
       await press(root, 'proofs-next');
       await press(root, 'proofs-depth-building');
@@ -513,7 +523,7 @@ describe('region', () => {
     it('at the building depth a complex with no building listed is left out and named, at most three by name', async () => {
       const bare = (n: number) => ({...complexNo(n), buildingList: ''});
       pagesOf({1: [COMPLEX, bare(1), bare(2), bare(3), bare(4)]}, 5);
-      const root = await render();
+      const root = await renderRegion();
       await search(root, 'building');
       expect(byId(root, 'proofs-add-경기도 가상시 가상동 가상1단지')).toBeUndefined();
       expect(byId(root, 'proofs-add-경기도 가상시 가상동 가상마을 아파트')).toBeDefined();
@@ -530,7 +540,7 @@ describe('region', () => {
   it('at the complex depth the complexes\' roads are offered as searches; pressing one searches that road', async () => {
     const twin = {...COMPLEX, sigungu: '안산시 상록구', roadAddress: '경기도 안산시 상록구 본오로2길 12 (가상동, 가상마을 아파트)'};
     mockAnswer = {status: 200, body: {total: 1, page: 1, items: [twin]}};
-    const root = await render();
+    const root = await renderRegion();
     await press(root, 'proofs-depth-complex');
     await type(root, '가상');
     await press(root, 'proofs-search');
@@ -545,7 +555,7 @@ describe('region', () => {
 
   it('a refused search shows its code in the ErrorModal and adds nothing', async () => {
     mockAnswer = {status: 400, body: {error: 'x', reason: 'too_broad'}};
-    const root = await render();
+    const root = await renderRegion();
     await type(root, '경기도');
     await press(root, 'proofs-search');
     expect(session.get().error?.code).toBe('E3005');

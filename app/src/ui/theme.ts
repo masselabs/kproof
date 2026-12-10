@@ -16,6 +16,9 @@ export const colors = {
   photo: '#EDEEF2',
   photoInk: '#B5B7C2',
   white: '#FFFFFF',
+  /** The request card on the proofs tab (the demo page's request card). */
+  night: '#10204B',
+  onNight: '#BFC1CE',
   scrim: 'rgba(22,22,25,0.45)',
   /** Behind a dialog that must hold the eye (the status check): the screen recedes, the dialog stands out. */
   scrimStrong: 'rgba(12,14,22,0.72)',

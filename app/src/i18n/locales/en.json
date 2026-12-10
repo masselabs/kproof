@@ -104,18 +104,28 @@
   },
   "proofs": {
     "title": "Proofs",
-    "intro": "You answer only the one question a service asks. Nothing on your ID is shared.",
-    "howTo": "Tap a \"Prove with KProof\" button or link on a service, or scan its QR code with the scan button in the middle, and the request comes to this app.",
-    "canProve": "What you can prove",
-    "pickNote": "Choose which ID to prove with. When a request arrives, this choice is selected for you.",
+    "intro": "You answer only the one question a service asks. Make a request here to try it.",
+    "ask": {
+      "mdl_kr_ownership": "Do you hold a valid ID?",
+      "mdl_kr_age": "Does your birth date meet the conditions?",
+      "mdl_kr_region": "Do you live in one of the places?"
+    },
+    "withheld": {
+      "mdl_kr_ownership": "Your name, birth date and address are not sent.",
+      "mdl_kr_age": "Your birth date is not sent.",
+      "mdl_kr_region": "Neither your address nor which place is sent."
+    },
+    "requestKicker": "What you will prove",
+    "titleNeeded": "Write a request title",
+    "placesNeeded": "Add a place to check",
+    "withCard": "Prove with",
     "noCard": "No ID",
     "tryInApp": "Try it in the app",
     "starting": "Creating request…",
     "noLimit": "No limit",
     "clearDate": "Clear {{label}}",
     "cancel": "Cancel",
-    "done": "Done",
-    "inAppNote": "\"Try it in the app\" creates a real request, just like the demo site, proves it in this app, and then shows the proof being verified on chain."
+    "done": "Done"
   },
   "request": {
     "badge": "Proof request",
