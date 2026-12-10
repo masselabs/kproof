@@ -1,16 +1,16 @@
 {
   "circuit": "mdl_kr_region",
   "contract": "HonkVerifier",
-  "address": "0xbb430a01ad1e9550d983302963392c1d3d09e62f",
-  "txHash": "0x4267a40c7fd2347d21581507c62874cf7733eb77ff2187c83302ef64e967416e",
-  "blockNumber": 43400347,
+  "address": "0x75b568a3aad541e172312d0f2c24614a7055c9f6",
+  "txHash": "0x13d56a4b11ae12bb042114004e1587c060d968ec55f67e5cf058edaec69e42ce",
+  "blockNumber": 43528553,
   "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
   "network": "giwa-sepolia",
   "chainId": 91342,
   "bbVersion": "6.0.0",
   "nargoVersion": "1.0.0",
-  "sourceCommit": "8aeeee5f69a3eb66badc7d9103af1d54de094a20",
-  "runtimeCodeHash": "0xda0959adfd7c69ef7fbd0795a89f10446e2314de13a4d1123f3567ab71a78f96",
+  "sourceCommit": "1b568f00afc8533121ec99e2eba404c19c053316",
+  "runtimeCodeHash": "0x7aa8de25c86a81120896d920e67ff35a17f46d59e702b61efba2402d89f59c98",
   "libraries": {
     "RelationsLib": {
       "address": "0x8c4db6fba1bca34ff4420ab2dc36d564bbd09b28",
@@ -22,22 +22,22 @@
     }
   },
   "deployedFrom": "mdl/kr-region/target/MdlKrRegion.sol",
-  "sourceSha256": "33688a9ff74ccce191162400e6a596f52bc84c3fb63d91a27f4e8047098637de",
-  "vkHash": "0x277a89d477c079386bad37b1342f6b3be8f903dee7e01bd335af609a95c03148",
+  "sourceSha256": "8501438046b60cd1af9e27bb5071be08b43f4347ef8133058e276cfa2816aa49",
+  "vkHash": "0x1f286e5a7cd0a54d8ffd9774adc5d6f4fef9b512952c352d1c857c2593ac336f",
   "sourceModified": false,
   "replaces": {
     "circuit": "mdl_kr_region",
     "contract": "HonkVerifier",
-    "address": "0x90d89a56433a91cfd81b888e38976320d2a4e39e",
-    "txHash": "0xb040ef2ab84d3f97c4ec2585b9068bf252afdea07af36e6f9595140fc50f8fb7",
-    "blockNumber": 43389547,
+    "address": "0xbb430a01ad1e9550d983302963392c1d3d09e62f",
+    "txHash": "0x4267a40c7fd2347d21581507c62874cf7733eb77ff2187c83302ef64e967416e",
+    "blockNumber": 43400347,
     "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
     "network": "giwa-sepolia",
     "chainId": 91342,
     "bbVersion": "6.0.0",
     "nargoVersion": "1.0.0",
-    "sourceCommit": "49b39a5cc9beaf547687dab275774da0e4736a24",
-    "runtimeCodeHash": "0xc46071c69fa0f49786834e27e7584f576ba97345552e4c09949fe25e5457b27a",
+    "sourceCommit": "8aeeee5f69a3eb66badc7d9103af1d54de094a20",
+    "runtimeCodeHash": "0xda0959adfd7c69ef7fbd0795a89f10446e2314de13a4d1123f3567ab71a78f96",
     "libraries": {
       "RelationsLib": {
         "address": "0x8c4db6fba1bca34ff4420ab2dc36d564bbd09b28",
@@ -49,8 +49,8 @@
       }
     },
     "deployedFrom": "mdl/kr-region/target/MdlKrRegion.sol",
-    "sourceSha256": "58777f2e5b1c1a2facd405ff6516a1e829daae530732570632eef6d29c891894",
-    "vkHash": "0x1355a757a1a22205da2b800bc8fa0c713ae89194e878132f7259dda8f90c1040",
+    "sourceSha256": "33688a9ff74ccce191162400e6a596f52bc84c3fb63d91a27f4e8047098637de",
+    "vkHash": "0x277a89d477c079386bad37b1342f6b3be8f903dee7e01bd335af609a95c03148",
     "sourceModified": false
   }
 }

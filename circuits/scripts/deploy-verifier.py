@@ -59,6 +59,7 @@ missing.
 Needs: forge and cast (Foundry 1.4.3), python3, the pinned bb
 (scripts/install-toolchain.sh), and the circuits built (scripts/build.sh).
 """
+import time
 import hashlib
 import json
 import os
@@ -73,6 +74,10 @@ import verifier_deploy as vd  # noqa: E402
 CIRCUITS_DIR = vd.CIRCUITS_DIR
 fail = vd.fail
 
+
+
+CODE_WAIT_TRIES = 12
+CODE_WAIT_SECONDS = 5
 
 def toolchain():
     if os.environ.get('BB_ALLOW_VERSION_MISMATCH') == '1':
@@ -162,9 +167,18 @@ def send_creation(label, init_code, rpc, rpc_url, key, chain_id, work):
     sent = bytes.fromhex(rpc.transaction(tx_hash)['input'].removeprefix('0x'))
     if sent != init_code:
         fail(f'{label}: transaction {tx_hash} carried other init code than the one built here; not recorded')
+    # The receipt can come from one RPC node and the code read from another
+    # that has not caught up yet (giwa-sepolia, 2026-12-10: no code right after
+    # a successful receipt, 17,742 bytes a minute later). Wait, then decide.
     code = rpc.code(address)
+    for _ in range(CODE_WAIT_TRIES):
+        if code:
+            break
+        time.sleep(CODE_WAIT_SECONDS)
+        code = rpc.code(address)
     if not code:
-        fail(f'{label}: no code at {address} after {tx_hash}; not recorded')
+        fail(f'{label}: no code at {address} after {tx_hash} '
+             f'({CODE_WAIT_TRIES * CODE_WAIT_SECONDS}s); not recorded')
     if status != 0:
         print(f'Warning: forge exited {status}, but {tx_hash} created {address} as intended.', file=sys.stderr)
     return {

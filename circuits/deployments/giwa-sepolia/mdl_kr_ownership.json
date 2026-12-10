@@ -1,16 +1,16 @@
 {
   "circuit": "mdl_kr_ownership",
   "contract": "HonkVerifier",
-  "address": "0x36b354b6d41a2f124d020588b561bbf621031d52",
-  "txHash": "0xd62e24574dedcbad3d92bc753a1752c2eb60fcf6fb4591c182656642fc4e162a",
-  "blockNumber": 42409717,
+  "address": "0x17ed7935981ee1aa78fd56f792fed5feed8b367a",
+  "txHash": "0xfb6adcb000fe8f66029294cf103674c3e8dae04ac83715a00cad7f45741838d6",
+  "blockNumber": 43528523,
   "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
   "network": "giwa-sepolia",
   "chainId": 91342,
   "bbVersion": "6.0.0",
   "nargoVersion": "1.0.0",
-  "sourceCommit": "b8bb6071c122d9bbfc5ce2f3f240878dc1b7882f",
-  "runtimeCodeHash": "0x9d14bca8654c7fbebc27e572bd54d660e46d07331b444c44441c40134fb6533e",
+  "sourceCommit": "1b568f00afc8533121ec99e2eba404c19c053316",
+  "runtimeCodeHash": "0x387b4da0a60cee3abed313a45b41d10c3ce3b1bd8e85c361ba32fbc81c575c29",
   "libraries": {
     "RelationsLib": {
       "address": "0x8c4db6fba1bca34ff4420ab2dc36d564bbd09b28",
@@ -22,7 +22,35 @@
     }
   },
   "deployedFrom": "mdl/kr-ownership/target/MdlKrOwnership.sol",
-  "sourceSha256": "b540486af061e71b715eb469fa62a726480ed791cb74b900f1767d2d10a760b7",
-  "vkHash": "0x05119c0705af83f5601623cde6d34412274df5f495ce29408dd6cdb61d805b95",
-  "sourceModified": false
+  "sourceSha256": "fcf12b6d629da3f7d9f9fdfeb280f1b8dae21f007c0ee2901ae2bf62bf0c244d",
+  "vkHash": "0x0ac22cc90b59e6422864ac10d5fcb5dd44fdeaed44e2a9bc06ab4e06fe9ff211",
+  "sourceModified": false,
+  "replaces": {
+    "circuit": "mdl_kr_ownership",
+    "contract": "HonkVerifier",
+    "address": "0x36b354b6d41a2f124d020588b561bbf621031d52",
+    "txHash": "0xd62e24574dedcbad3d92bc753a1752c2eb60fcf6fb4591c182656642fc4e162a",
+    "blockNumber": 42409717,
+    "deployer": "0x5a3e649208ae15ec52496c1ae23b2ff89ac02f0c",
+    "network": "giwa-sepolia",
+    "chainId": 91342,
+    "bbVersion": "6.0.0",
+    "nargoVersion": "1.0.0",
+    "sourceCommit": "b8bb6071c122d9bbfc5ce2f3f240878dc1b7882f",
+    "runtimeCodeHash": "0x9d14bca8654c7fbebc27e572bd54d660e46d07331b444c44441c40134fb6533e",
+    "libraries": {
+      "RelationsLib": {
+        "address": "0x8c4db6fba1bca34ff4420ab2dc36d564bbd09b28",
+        "codeHash": "0x91e4ccccff025d5ee202982e4a4fea35e96d2818acdb48f1e59dbff288e3b45c"
+      },
+      "ZKTranscriptLib": {
+        "address": "0xd7249069059eac415aaa7beacb0afbc2096c1f38",
+        "codeHash": "0x8a95d4156510e08db99e2410003fb6f3fb8c3411507d8513f34c912c26c6a53e"
+      }
+    },
+    "deployedFrom": "mdl/kr-ownership/target/MdlKrOwnership.sol",
+    "sourceSha256": "b540486af061e71b715eb469fa62a726480ed791cb74b900f1767d2d10a760b7",
+    "vkHash": "0x05119c0705af83f5601623cde6d34412274df5f495ce29408dd6cdb61d805b95",
+    "sourceModified": false
+  }
 }
