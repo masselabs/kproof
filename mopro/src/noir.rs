@@ -893,7 +893,7 @@ mod srs_order_tests {
     /// The order barretenberg 6.0.0's in-memory loader could not serve:
     /// small, large, small, large in one process. Every proof verifies, and
     /// the shared reference-string file grows once (to the region .srs's
-    /// 2^19 + 1 points) and never shrinks.
+    /// 2^20 + 1 points) and never shrinks.
     #[test]
     #[serial_test::serial]
     fn small_large_small_large_all_prove_in_one_process() {
@@ -904,7 +904,7 @@ mod srs_order_tests {
         let large = region();
         let small_points = tv::points_in(&tv::path(small.name, ".srs"));
         let large_points = tv::points_in(&tv::path(large.name, ".srs"));
-        assert_eq!((small_points, large_points), (513, (1 << 19) + 1));
+        assert_eq!((small_points, large_points), (513, (1 << 20) + 1));
 
         assert_eq!(bb_api::srs_points_available(), 0);
         prove_and_verify(&small, 1);
