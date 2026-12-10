@@ -281,6 +281,16 @@ describe('an age request on the request screen', () => {
     await act(async () => screen.unmount());
   });
 
+  it('shows the scope the duplicate-check values are made for, as text', async () => {
+    for (const scope of ['my-shop:adult-check', '<b>가게</b>:성인']) {
+      session.setPendingRequest({...age('성인', [{kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071209', group: 0}]), inputs: {circuitId: 'mdl_kr_age', scope, label: '성인', conditions: [{kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071209', group: 0}]} as never});
+      const screen = await render(RequestScreen);
+      const node = screen.root.findAll((n) => n.props.testID === 'request-scope' && isHost(n, 'Text'))[0];
+      expect(node?.children.join('')).toBe(scope);
+      expect(shownText(screen)).toContain('서비스 범위(scope)');
+    }
+  });
+
   it('a label of markup is shown as text', async () => {
     const hostile = '<b>만 19세</b> & \'; DROP';
     session.setPendingRequest(age(hostile, [{kind: 'range', digits: 'YYYYMMDD', from: '00000000', to: '20071209', group: 0}]));

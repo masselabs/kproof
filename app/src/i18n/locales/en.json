@@ -155,6 +155,7 @@
     },
     "sendsNullifier": "A duplicate-check value used only by this service",
     "sendsNullifierNote": "Comparing it with other services can't tell them it's the same person",
+    "scope": "Service scope",
     "notSent": "What they don't receive",
     "notSentItems": ["Name", "Date of birth", "Address", "ID number", "Photo"],
     "message": "Message from the service",

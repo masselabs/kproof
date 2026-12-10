@@ -220,6 +220,15 @@ export function RequestScreen() {
               <Txt size={13} color={colors.muted}>
                 {t('request.sendsNullifierNote')}
               </Txt>
+              {/* The scope the values are made for: the same person and scope always give the same values. */}
+              <View style={styles.scopeChip}>
+                <Txt size={12} color={colors.muted}>
+                  {t('request.scope')}
+                </Txt>
+                <Txt weight="semibold" size={13} style={styles.flex} testID="request-scope">
+                  {request.inputs.scope}
+                </Txt>
+              </View>
             </View>
           </View>
         </Panel>
@@ -283,6 +292,7 @@ export function RequestScreen() {
 }
 
 const styles = StyleSheet.create({
+  scopeChip: {flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.paper},
   root: {flex: 1, backgroundColor: colors.paper},
   scroll: {padding: 20, gap: 16},
   topRow: {flexDirection: 'row', justifyContent: 'space-between'},
