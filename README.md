@@ -12,7 +12,7 @@ on the device.
 
 ## Status
 
-In testing on staging.
+In testing.
 
 ## Structure
 
@@ -27,8 +27,8 @@ mopro/      Rust crate for the on-device prover; scripts/mopro_build.sh builds a
 demo/       Demo page: creates a proof request and waits for the answer
 ```
 
-The server (proof request relay and the SP module that talks to KOMSCO) lives in
-a separate, private repository, `kproof-server`.
+The server (proof request relay and the module that talks to the mobile ID
+system) lives in a separate, private repository, `kproof-server`.
 
 ## Building the prover and circuits
 
@@ -47,9 +47,9 @@ a separate, private repository, `kproof-server`.
 
 ## Links
 
-- Website: [koreanproof.com](https://koreanproof.com) (in preparation)
-- Server API: `api.koreanproof.com` (planned), staging `stg-api.koreanproof.com`
-- Demo (staging): [stg-demo.koreanproof.com](https://stg-demo.koreanproof.com)
+- Website: [koreanproof.com](https://koreanproof.com)
+- Server API: `api.koreanproof.com`, staging `stg-api.koreanproof.com`
+- Demo: [demo.koreanproof.com](https://demo.koreanproof.com), staging [stg-demo.koreanproof.com](https://stg-demo.koreanproof.com)
 
 ## License
 

@@ -17,8 +17,9 @@ from services with a zero-knowledge proof generated on the device.
 |---|---|---|
 | The public half of a key pair made for one import (RSA-2048; the private half stays in the phone's native code and is discarded after the import) | The KProof server, which signs the request the mobile ID app shows | Only while importing an ID ("신분증 추가") |
 | App attestation for that import: on iOS, once per install, the hardware key's attestation and its id, and for each import a signature over a one-time server challenge, the import's public key and the service code; on Android, for each import, the certificate chain of a hardware key made for that import and deleted afterwards (no ID data, no device identifier) | The KProof server, which checks the request comes from the KProof app on a real device | While importing an ID, before the request is signed |
-| The ids of the credentials the mobile ID app returned (no ID data) | The KProof server, which checks whether each one is still valid | Once per import, after the phone has opened the answer |
-| A proof and its public inputs (scope hash, nullifier, the requested birth-date range or area-list hash) | The callback URL of the request, which must be a KProof relay on the allow-list | When the person approves a request |
+| The ids of the credentials the mobile ID app returned (no ID data) | The KProof server, which checks whether each one is still valid and signs a status statement the proof uses | After an import, and when a card's statement is missing or expired: at launch, on coming to the foreground, on an opened link, at proof time |
+| Nothing (plain reads) | The KProof server: the accepted issuer-key tree, and the key status statements are signed with | The tree when a proof starts; the key with each status check |
+| A proof and its public inputs (scope hash, two nullifiers, the hash of the requested birth-date conditions or areas, the issuer-key tree root, the proof's date, the status key hash) | The callback URL of the request, which must be a KProof relay on the allow-list | When the person approves a request |
 | `generating`, `cancelled`, `error` + an error code | Same callback | While answering a request |
 | The name and birth date of the stored IDs, only when every stored ID names the same person (they are then fixed on the verification page) | The KProof server, which opens a phone identity verification session | When the person starts phone identity verification |
 | What the person enters on the phone identity verification page, and the certificate app they choose there | That page (served by the KProof server) and the certificate app | During phone identity verification |
@@ -84,7 +85,7 @@ the app downloads nothing to prove. `src/config/circuitFiles.json` lists every
 packaged file with its source under this repository's `circuits/` and its
 sha256 (equal to that build's `SHA256SUMS`); `src/config/circuits.ts` reads it.
 The ownership and age circuits use byte-identical SRS files, so the app carries
-that file once: eight files, about 38 MB.
+that file once: eight files, about 106 MB.
 
 The build copies them from `circuits/mdl/*/target/` with
 `scripts/stage-circuit-files.js`, which refuses to build when a source is
@@ -108,7 +109,7 @@ read-only. On Android every file is copied once from the assets to
 then renamed, so a copy cut short is redone, never used. Files earlier versions
 downloaded to `Documents/circuits/` are deleted at launch.
 
-The files are this repository's CI build (nargo 1.0.0, bb 6.0.0); the Base
+The files are this repository's CI build (nargo 1.0.0, bb 6.0.0); the GIWA
 Sepolia verifiers the SDK checks against were deployed from them
 (`circuits/deployments/giwa-sepolia/`), and each verifier's bytecode embeds the
 `vk_hash` of the pinned key. Settings shows a fingerprint of the packaged file
@@ -169,8 +170,8 @@ build App Store Connect has. App Store Connect app: KProof (6827592413).
 
 ## Environments
 
-`src/config/env.ts` holds one row per environment (`development`, `staging`):
-the relay callback allow-list, the mobile ID import (the KProof server
+`src/config/env.ts` holds one row per environment (`development`, `staging`,
+`production`): the relay callback allow-list, the mobile ID import (the KProof server
 origin, the service code, the mobile ID app's package and URL scheme) and the
 phone identity verification origin (`identity`). An unknown environment name,
 or a row without `identity`, throws. The build's environment is set in
@@ -298,7 +299,7 @@ Proving and answering (`src/services/answerFlow.ts`, `src/services/relayAnswer.t
 | `generating` is sent before the proof, `completed` carries `proof`, `publicInputs`, `circuit` | exact bodies asserted | `answerFlow.test.ts`, `relayAnswer.test.ts` "bodies match kproof-server callback fields" |
 | In-app proof (증명 tab, "앱에서 증명해 보기"): the SDK creates a real request on the build environment's relay with scope `kproof-app:in-app-proof`; its deep link goes through the ordinary link handler | exact relay calls and bodies asserted | `inAppProof.test.ts` "creates a real request ...", "age and region carry exactly their own input" |
 | In-app proof with an age the SDK refuses (0, 151, 19.5, NaN) | refused before any relay call | `inAppProof.test.ts` "an age the SDK refuses never reaches the relay" |
-| In-app proof in an environment the SDK has no network for (`development`, `production`, `__proto__`, empty) | throws naming it, no relay call | `inAppProof.test.ts` "an environment the SDK has no network for" |
+| In-app proof in an environment the SDK has no network for (`development`, `prod`, `__proto__`, empty) | throws naming it, no relay call | `inAppProof.test.ts` "an environment the SDK has no network for" |
 | In-app proof with the relay down | the relay error is shown (E3001 / E3002 / E3003) | `inAppProof.test.ts` "a relay that is down surfaces its error"; the code mapping is on the screen and was checked on the device only |
 | After answering an in-app request, the done screen reads the answer back from the relay and runs the SDK's `verifyAnswer` (including `eth_call` on the verifier) | each check shown; a non-completed answer or a wrong scope is not valid | `inAppProof.test.ts` "reads the answer back ...", "a completed answer with the wrong scope is not valid"; a real proof end to end only on the device |
 | Delete one card from the Home screen | confirmation sheet; only that card leaves the vault; history stays | `vault.test.ts` "... deleting a card"; the screen was checked on the device only |
@@ -392,36 +393,24 @@ not stored, and the person is told to make the chosen card their
 representative card (E6007). The server then checks each credential's status
 by its id. The key pair is discarded whatever the outcome.
 
-### The circuits' `ci` input
+### Nullifiers
 
-Every circuit derives its one-per-person value from a private 88-byte input
-named `ci`: `nullifier = keccak(keccak(ci) ‖ keccak(scope))`. When the person
-holds a valid phone identity verification of the card's holder, its
-one-per-person value fills it (`identity` below) and the card's own material is
-not read (`ciSlotForProof` in `src/domain/ciSlot.ts`). Otherwise the import
-decides what fills it, with one rule in every environment:
+Every proof carries two nullifiers, both computed in the circuit from the
+government-signed entries of the card (`src/domain/mdlInputs.ts`):
 
-1. The card carries a resident registration number: a hash of name, birth date
-   and the number (`name_birth_rrn`).
-2. Otherwise the card carries CI: the CI itself (`ci`).
-3. Neither: the card is not stored (E6006).
+- name and birth date: keccak256(keccak256(`kproof/nullifier/name-birth/v1` ‖
+  name ‖ birth date) ‖ keccak256(scope));
+- holder: keccak256(keccak256(`kproof/nullifier/holder-did/v1` ‖ holder DID)
+  ‖ keccak256(scope)).
 
-The material is recorded on the card (`ciSource`); CI is stored only when it is
-the material. A card whose fields later select another material must be
-imported again before it proves (E2005). Layout:
+The import still records a material on the card (`ciSource`, from
+`src/domain/ciSlot.ts`): a hash of name, birth date and resident registration
+number (`name_birth_rrn`), else CI (`ci`), else, only in the development and
+staging rows, a hash of name and birth date (`name_birth_test`); a card with
+none of these is not stored (E6006). No proof reads it.
 
-| Material | 88 bytes |
-|---|---|
-| `identity` | `0x03` ‖ keccak256(`kproof:ci-slot:identity:v1` ‖ `0x00` ‖ the verification's 32-byte value) ‖ 55 zero bytes |
-| `ci` | the CI as 88 ASCII bytes (86 base64 characters, then `==`) |
-| `name_birth_rrn` | `0x01` ‖ keccak256(preimage) ‖ 55 zero bytes; preimage = `kproof:ci-slot:name-birth-rrn:v1` ‖ `0x00` ‖ name length (1 byte) ‖ name (Unicode NFC, UTF-8, at most 64 bytes) ‖ birth date (`YYYYMMDD`, 8 ASCII digits) ‖ registration number (13 ASCII digits whose first six are the birth date's `YYMMDD`) |
-
-The first byte separates the materials: every CI byte is in `0x2B`-`0x7A`. CI
-arrives after the request's nonce in the holder's signed nonce, as hex of
-UTF-8 `<ci>[&<phone>]`; the phone number is dropped.
-
-The age proof compares birth year with the current year (연 나이); the UI says
-"N세 이상 (출생 연도 기준)".
+Age requests are birth-date conditions; the request screen shows the service's
+label and every condition line the proof checks.
 
 ## License
 

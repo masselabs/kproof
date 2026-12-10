@@ -12,7 +12,7 @@ KProof는 한국의 신원 증명 수단으로 영지식 증명(zero-knowledge p
 
 ## 진행 상황
 
-스테이징에서 테스트 중입니다.
+테스트 중입니다.
 
 ## 구조
 
@@ -27,7 +27,7 @@ mopro/      기기 안 증명기 Rust 크레이트. scripts/mopro_build.sh가 ap
 demo/       데모 페이지: 증명 요청을 만들고 응답을 기다림
 ```
 
-서버(증명 요청 relay와 KOMSCO와 통신하는 SP 모듈)는 별도의 비공개 저장소
+서버(증명 요청 relay와 모바일 신분증 시스템과 통신하는 모듈)는 별도의 비공개 저장소
 `kproof-server`에 있습니다.
 
 ## 증명기와 회로 빌드
@@ -44,9 +44,9 @@ demo/       데모 페이지: 증명 요청을 만들고 응답을 기다림
 
 ## 링크
 
-- 웹사이트: [koreanproof.com](https://koreanproof.com) (준비 중)
-- 서버 API: `api.koreanproof.com` (예정), 스테이징 `stg-api.koreanproof.com`
-- 데모(스테이징): [stg-demo.koreanproof.com](https://stg-demo.koreanproof.com)
+- 웹사이트: [koreanproof.com](https://koreanproof.com)
+- 서버 API: `api.koreanproof.com`, 스테이징 `stg-api.koreanproof.com`
+- 데모: [demo.koreanproof.com](https://demo.koreanproof.com), 스테이징 [stg-demo.koreanproof.com](https://stg-demo.koreanproof.com)
 
 ## 라이선스
 

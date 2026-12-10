@@ -3,18 +3,24 @@
 **English** | [한국어](README.ko.md)
 
 A static page that plays the part of a service asking for a Korea Mobile ID
-proof, built on `@kproof/sdk` (`../sdk`). It picks a question (ID ownership, birth-date conditions with a label the app shows, or place of residence),
-asks kproof-server's relay for a request, shows the deep link as a QR code and
-a button, and waits for the KProof app's answer over Socket.IO, polling as a
-fallback. When an answer arrives, the page verifies it twice and shows each
-result as it settles: off-chain in the browser against the circuit's
-verification key, and on-chain through the circuit's verifier contract on GIWA
-Sepolia, followed by every other check (scope, age or region, year). Directly
-under the verdict the page says whether the GIWA Sepolia contract verified the
-proof, with the contract address linked to the GIWA Sepolia explorer; the CU
-checkout shows the same in its payment receipt and on-chain card.
+proof, built on `@kproof/sdk` (`../sdk`). The proof tab has two columns: on the
+left the builder picks a question (ID ownership, birth-date conditions with a
+label the app shows, or place of residence found by address search); on the
+right a card shows the request as the user will receive it, with the button
+that creates it. The page then asks kproof-server's relay for a request, shows
+the deep link as a QR code and a button, and waits for the KProof app's answer
+over Socket.IO, polling as a fallback. When an answer arrives, the page
+verifies it twice: off-chain in the browser against the circuit's verification
+key, and on-chain through the circuit's verifier contract on GIWA Sepolia.
+Under the verdict it says whether the GIWA Sepolia contract verified the proof,
+with the contract address linked to the GIWA Sepolia explorer. The rest is
+folded under "검증 세부 정보": proof size and input count, both verifications,
+the chain, every other check (scope, anonymous answer, birth-date conditions or
+region, issuer key, status key, proof date) and both nullifiers. The CU
+checkout shows the contract in its payment receipt and on-chain card.
 
 Staging: https://stg-demo.koreanproof.com, talking to https://stg-api.koreanproof.com.
+Production: https://demo.koreanproof.com, talking to https://api.koreanproof.com.
 
 ## Tabs
 
@@ -66,10 +72,10 @@ checks that `/version.txt` on the public page reports the commit it built.
 | The contract block for each circuit: "verified by the GIWA Sepolia contract" only when the on-chain check passed, otherwise checking / not verified; address and explorer link from the SDK's network row; a chain with no explorer row, an unknown environment or circuit is an error | `src/__tests__/view.test.ts`, `src/__tests__/contract.test.ts` |
 | Both verifications start for a completed answer only; an older request's late result never overwrites a newer one; nothing draws after reset; a check that throws settles as failed | `src/__tests__/verification.test.ts` |
 | Real relay: each circuit's deep link carries exactly the request built; app answers generating then cancelled reach the page; a second answer is refused; hostile error text stays data; unknown circuit and a completed answer without a proof are refused | `e2e/demo.e2e.test.ts` |
-| A completed answer with a REAL proof: relay → SDK → GIWA Sepolia verifier returns true; only the unknown fixture scope fails | `e2e/demo.e2e.test.ts` |
+| A completed answer with a REAL proof: relay → SDK → GIWA Sepolia verifier returns true; only the fixture's scope, its test issuer root and its test status key fail | `e2e/demo.e2e.test.ts` |
 | Served page: built for this relay only, CSP limits connections to the relay and the verification RPC, brand assets and font served | `e2e/demo.e2e.test.ts` |
 | Tabs: bare address, each tab id, unknown values (empty, case, `toString`, `__proto__`, markup, UTF-8, 10 000 chars) never resolve to a tab; unknown text stays text; click, Back, modified click; CU loads once, lazily, and retries after a failed load; tab bar follows the checkout language | `src/__tests__/tabs.test.ts` |
-| CU checkout: request shape and fresh scope, the page's relay and environment, the two-second hold, cancel/expire/unmount leaks, each verifier alone and both, mismatched scope/age/year/circuit and malformed answers refused before any verifier, verifier failure and timeout, the presentation receipt only after on-chain success, the GIWA Sepolia contract (address, explorer link, the same address the call asked) stated as the verifier only after on-chain success, Korean/English | `src/__tests__/cu.test.tsx` |
+| CU checkout: request shape and fresh scope, the page's relay and environment, the two-second hold, cancel/expire/unmount leaks, each verifier alone and both, mismatched scope/birth-date range/circuit and malformed answers refused before any verifier, verifier failure and timeout, the presentation receipt only after on-chain success, the GIWA Sepolia contract (address, explorer link, the same address the call asked) stated as the verifier only after on-chain success, Korean/English | `src/__tests__/cu.test.tsx` |
 | CU on the real relay: Korean and English request names reach the deep link exactly; a real proof made for another request is refused by `checkAnswer`; its assets and lazy chunk are served, and the chunk names no relay of its own | `e2e/demo.e2e.test.ts` |
 
 Brand assets in `public/brand` and the Pretendard font in `public/fonts` come

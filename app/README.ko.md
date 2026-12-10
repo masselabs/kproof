@@ -16,8 +16,9 @@ KProof 모바일 앱입니다(React Native 0.81.4, iOS 우선). 모바일 신분
 |---|---|---|
 | 가져오기 한 번을 위해 만든 키 쌍의 공개키(RSA-2048. 개인키는 휴대폰의 네이티브 코드에만 있고 가져오기가 끝나면 버립니다) | KProof 서버. 모바일 신분증 앱이 보여 줄 요청에 서명합니다 | 신분증을 가져올 때만("신분증 추가") |
 | 그 가져오기의 앱 출처 확인: iOS는 설치당 한 번 하드웨어 키의 증명서와 그 id, 가져오기마다 서버가 준 일회용 값·가져오기 공개키·서비스 코드에 대한 서명. Android는 가져오기마다 그때 만들고 바로 지우는 하드웨어 키의 인증서 사슬(신분증 정보와 기기 식별값 없음) | KProof 서버. 요청이 실제 기기의 KProof 앱에서 왔는지 확인합니다 | 신분증을 가져올 때, 요청에 서명받기 전 |
-| 모바일 신분증 앱이 돌려준 credential의 id(신분증 정보 아님) | KProof 서버. 각각이 아직 유효한지 확인합니다 | 가져오기마다 한 번, 휴대폰이 답을 연 뒤 |
-| 증명과 공개 입력(scope 해시, nullifier, 요청한 생년월일 조건 목록 해시나 지역 목록 해시) | 요청의 callback URL. 허용 목록에 있는 KProof relay여야 합니다 | 사용자가 요청을 승인할 때 |
+| 모바일 신분증 앱이 돌려준 credential의 id(신분증 정보 아님) | KProof 서버. 각각이 유효한지 확인하고 증명에 쓰는 상태 확인 문장에 서명합니다 | 가져온 뒤, 그리고 신분증의 문장이 없거나 만료됐을 때: 앱 실행, 포그라운드 복귀, 링크를 열 때, 증명할 때 |
+| 없음(읽기만) | KProof 서버: 허용된 발급기관 키 트리, 상태 확인 문장에 서명한 키 | 트리는 증명을 시작할 때, 키는 상태를 확인할 때마다 |
+| 증명과 공개 입력(scope 해시, 중복 확인 값 둘, 요청한 생년월일 조건이나 지역의 해시, 발급기관 키 트리의 root, 증명 날짜, 상태 확인 키 해시) | 요청의 callback URL. 허용 목록에 있는 KProof relay여야 합니다 | 사용자가 요청을 승인할 때 |
 | `generating`, `cancelled`, `error`와 오류 코드 | 같은 callback | 요청에 답하는 동안 |
 | 저장한 신분증의 이름과 생년월일. 저장한 신분증이 모두 같은 사람일 때만(본인확인 화면에서 고칠 수 없게 채워집니다) | KProof 서버. 휴대폰 본인확인 세션을 엽니다 | 휴대폰 본인확인을 시작할 때 |
 | 휴대폰 본인확인 화면에 사용자가 입력하는 것과 거기서 고른 인증 앱 | 그 화면(KProof 서버가 제공)과 인증 앱 | 휴대폰 본인확인 중 |
@@ -74,7 +75,7 @@ barretenberg)로 빌드하고 `../scripts/sync-mopro-bindings.sh`가 여기에 �
 없습니다. `src/config/circuitFiles.json`이 앱에 넣는 파일마다 이 저장소 `circuits/`
 아래의 원본 경로와 sha256(그 빌드의 `SHA256SUMS`와 같은 값)을 적어 두고,
 `src/config/circuits.ts`가 이 표를 읽습니다. ownership과 age 회로의 SRS 파일은
-바이트 단위로 같아서 앱에는 한 번만 넣습니다. 모두 여덟 파일, 약 38 MB입니다.
+바이트 단위로 같아서 앱에는 한 번만 넣습니다. 모두 여덟 파일, 약 106 MB입니다.
 
 빌드가 `scripts/stage-circuit-files.js`로 `circuits/mdl/*/target/`에서 복사합니다.
 원본 파일이 없거나 sha256이 표와 다르면(age의 SRS가 공유 SRS와 달라져도) 빌드를
@@ -150,7 +151,7 @@ Connect 앱: KProof (6827592413).
 
 ## 환경
 
-`src/config/env.ts`에 환경(`development`, `staging`)마다 한 행이 있습니다: relay
+`src/config/env.ts`에 환경(`development`, `staging`, `production`)마다 한 행이 있습니다: relay
 callback 허용 목록, 모바일 신분증 가져오기(KProof 서버 origin, 서비스 코드,
 모바일 신분증 앱의 패키지와 URL scheme), 휴대폰 본인확인 origin(`identity`). 모르는
 환경 이름이나 `identity`가 없는 행은 예외를 던집니다. 빌드의
@@ -211,33 +212,23 @@ iOS: `kproof://verify`로 돌아오는 URL scheme). 휴대폰이 네이티브 �
 저장하지 않고, 고른 신분증을 대표 신분증으로 바꾼 뒤 다시 가져오라고 안내합니다(E6007).
 이어서 서버가 credential마다 id로 상태를 확인합니다. 키 쌍은 결과와 상관없이 버립니다.
 
-### 회로의 `ci` 입력
+### 중복 확인 값(nullifier)
 
-모든 회로는 비공개 88바이트 입력 `ci`로 사람마다 하나인 값을 만듭니다:
-`nullifier = keccak(keccak(ci) ‖ keccak(scope))`. 신분증 주인의 유효한 휴대폰
-본인확인이 있으면 그 사람마다 하나인 값이 들어가고(아래 `identity`) 신분증 자체의 재료는
-읽지 않습니다(`src/domain/ciSlot.ts`의 `ciSlotForProof`). 없으면 가져올 때 정하고,
-규칙은 환경과 상관없이 하나입니다.
+모든 증명은 중복 확인 값 둘을 담고, 둘 다 회로가 신분증의 정부 서명 항목에서 계산합니다
+(`src/domain/mdlInputs.ts`).
 
-1. 신분증에 주민등록번호가 있으면: 이름, 생년월일, 주민등록번호의 해시(`name_birth_rrn`).
-2. 없고 CI가 있으면: CI 그대로(`ci`).
-3. 둘 다 없으면: 저장하지 않습니다(E6006).
+- 이름·생년월일: keccak256(keccak256(`kproof/nullifier/name-birth/v1` ‖ 이름 ‖ 생년월일) ‖
+  keccak256(scope))
+- 신분증 소지자: keccak256(keccak256(`kproof/nullifier/holder-did/v1` ‖ 소지자 DID) ‖
+  keccak256(scope))
 
-어떤 재료를 썼는지 신분증에 기록합니다(`ciSource`). CI는 그것이 재료일 때만 저장합니다.
-나중에 항목이 다른 재료를 고르게 된 신분증은 다시 가져와야 증명할 수 있습니다(E2005).
-배치:
+가져오기는 여전히 신분증에 재료 하나를 기록합니다(`ciSource`, `src/domain/ciSlot.ts`): 이름·
+생년월일·주민등록번호의 해시(`name_birth_rrn`), 없으면 CI(`ci`), 그것도 없으면 development와
+staging 행에서만 이름·생년월일의 해시(`name_birth_test`). 어느 것도 없는 신분증은 저장하지
+않습니다(E6006). 이 재료를 읽는 증명은 없습니다.
 
-| 재료 | 88바이트 |
-|---|---|
-| `identity` | `0x03` ‖ keccak256(`kproof:ci-slot:identity:v1` ‖ `0x00` ‖ 본인확인의 32바이트 값) ‖ 0 55바이트 |
-| `ci` | CI의 ASCII 88바이트(base64 86자 뒤에 `==`) |
-| `name_birth_rrn` | `0x01` ‖ keccak256(preimage) ‖ 0 55바이트; preimage = `kproof:ci-slot:name-birth-rrn:v1` ‖ `0x00` ‖ 이름 길이(1바이트) ‖ 이름(유니코드 NFC, UTF-8, 64바이트 이하) ‖ 생년월일(`YYYYMMDD`, ASCII 숫자 8자) ‖ 주민등록번호(ASCII 숫자 13자, 앞 6자리가 생년월일의 `YYMMDD`) |
-
-첫 바이트가 재료를 가릅니다: CI의 바이트는 모두 `0x2B`-`0x7A` 안에 있습니다. CI는
-보유자가 서명한 nonce에서 요청 nonce 뒤에 UTF-8 `<ci>[&<전화번호>]`의 hex로 옵니다.
-전화번호는 버립니다.
-
-나이 증명은 출생 연도와 올해를 비교합니다(연 나이). 화면에도 "출생 연도 기준"이라고 씁니다.
+나이 요청은 생년월일 조건입니다. 요청 화면은 서비스가 쓴 제목과 증명이 확인하는 조건 줄을
+모두 보여 줍니다.
 
 ## 라이선스
 
