@@ -71,7 +71,7 @@ function setup(routes: Record<string, Reply | Reply[]>, vault: Vault = EMPTY_VAU
     now: () => NOW,
     save: async (record) => {
       const next = withIdentity(current, record);
-      await writeVault(kc, next);
+      await writeVault(kc, next, null);
       current = next;
     },
     log: (m) => logs.push(m),

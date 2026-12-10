@@ -6,7 +6,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useTranslation} from 'react-i18next';
 import {BUILD_ENV} from '../config/buildEnv';
 import {CIRCUIT_SET_FINGERPRINT} from '../config/circuits';
-import {answerFlowDeps, kv} from '../app/deps';
+import {answerFlowDeps, kv, writeReauth} from '../app/deps';
 import {toAppError} from '../errors';
 import {clearHistory} from '../services/history';
 import {keychain} from '../services/keychainAdapter';
@@ -102,7 +102,7 @@ export function SettingsScreen() {
     if (wiping.current) return;
     wiping.current = true;
     try {
-      await writeVault(keychain, EMPTY_VAULT);
+      await writeVault(keychain, EMPTY_VAULT, writeReauth());
       session.setVault(EMPTY_VAULT);
       await clearHistory(kv);
     } catch (err) {
@@ -123,7 +123,7 @@ export function SettingsScreen() {
     try {
       const current = await session.whenUnlocked();
       const next = withoutIdentity(current);
-      await writeVault(keychain, next);
+      await writeVault(keychain, next, writeReauth());
       session.setVault(next);
     } catch (err) {
       const e = toAppError(err, 'E5001');

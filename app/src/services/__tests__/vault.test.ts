@@ -49,17 +49,17 @@ describe('vault', () => {
 
   test('biometrics enrolled: BIOMETRY_CURRENT_SET; passcode only: DEVICE_PASSCODE', async () => {
     const bio = fakeKeychain();
-    await writeVault(bio.kc, EMPTY_VAULT);
+    await writeVault(bio.kc, EMPTY_VAULT, null);
     expect(bio.items.get(VAULT_SERVICE)!.accessControl).toBe('BiometryCurrentSet');
     const pass = fakeKeychain({getSupportedBiometryType: async () => null});
-    await writeVault(pass.kc, EMPTY_VAULT);
+    await writeVault(pass.kc, EMPTY_VAULT, null);
     expect(pass.items.get(VAULT_SERVICE)!.accessControl).toBe('DevicePasscode');
   });
 
   test('no device security is a blocker', async () => {
     const {kc, calls} = fakeKeychain({getSupportedBiometryType: async () => null, isPasscodeAuthAvailable: async () => false});
     expect(await codeOf(openVault(kc, PROMPT))).toBe('E4002');
-    expect(await codeOf(writeVault(kc, EMPTY_VAULT))).toBe('E4002');
+    expect(await codeOf(writeVault(kc, EMPTY_VAULT, null))).toBe('E4002');
     expect(calls).toEqual([]);
   });
 
@@ -110,9 +110,49 @@ describe('vault', () => {
 
   test('a write that fails is E5001', async () => {
     const {kc} = fakeKeychain({setGenericPassword: async () => false});
-    expect(await codeOf(writeVault(kc, EMPTY_VAULT))).toBe('E5001');
+    expect(await codeOf(writeVault(kc, EMPTY_VAULT, null))).toBe('E5001');
     const {kc: kc2} = fakeKeychain({setGenericPassword: async () => Promise.reject(new Error('disk'))});
-    expect(await codeOf(writeVault(kc2, EMPTY_VAULT))).toBe('E5001');
+    expect(await codeOf(writeVault(kc2, EMPTY_VAULT, null))).toBe('E5001');
+  });
+
+  test('Android: a write refused for want of a recent check prompts once and writes again', async () => {
+    const reauth = {prompt: {title: 'save', cancel: 'cancel'}};
+    let fails = 1;
+    const prompts: string[] = [];
+    const {kc, items} = fakeKeychain();
+    items.set(VAULT_SERVICE, {password: JSON.stringify(EMPTY_VAULT), accessControl: 'BiometryCurrentSet'});
+    const base = kc.setGenericPassword.bind(kc);
+    kc.setGenericPassword = async (...a) => {
+      if (fails-- > 0) throw new Error('Wrapped error: Keystore operation failed');
+      return base(...a);
+    };
+    const get = kc.getGenericPassword.bind(kc);
+    kc.getGenericPassword = async (o) => {
+      prompts.push(o.authenticationPrompt.title);
+      return get(o);
+    };
+    const v = withCard(EMPTY_VAULT, {type: 'comrc_v1_5', importedAt: 'x', fields: {name: 'n', birth: '19900101', rrn: '9001011234567'}} as never);
+    await writeVault(kc, v, reauth);
+    expect(prompts).toEqual(['save']);
+    expect(JSON.parse(items.get(VAULT_SERVICE)!.password).cards).toHaveLength(1);
+  });
+
+  test('Android: a cancelled re-check is E4001 and a second refusal is E5001; no retry without a prompt or a stored vault', async () => {
+    const reauth = {prompt: {title: 'save', cancel: 'cancel'}};
+    const refuse = async () => Promise.reject(new Error('Keystore operation failed'));
+    const a = fakeKeychain({setGenericPassword: refuse, getGenericPassword: async () => Promise.reject(new Error('cancel'))});
+    a.items.set(VAULT_SERVICE, {password: '{}', accessControl: 'BiometryCurrentSet'});
+    expect(await codeOf(writeVault(a.kc, EMPTY_VAULT, reauth))).toBe('E4001');
+    const b = fakeKeychain({setGenericPassword: refuse});
+    b.items.set(VAULT_SERVICE, {password: '{}', accessControl: 'BiometryCurrentSet'});
+    expect(await codeOf(writeVault(b.kc, EMPTY_VAULT, reauth))).toBe('E5001');
+    let promptsC = 0;
+    const c = fakeKeychain({setGenericPassword: refuse, getGenericPassword: async () => { promptsC++; return false; }});
+    c.items.set(VAULT_SERVICE, {password: '{}', accessControl: 'BiometryCurrentSet'});
+    expect(await codeOf(writeVault(c.kc, EMPTY_VAULT, null))).toBe('E5001');
+    const d = fakeKeychain({setGenericPassword: refuse, getGenericPassword: async () => { promptsC++; return false; }});
+    expect(await codeOf(writeVault(d.kc, EMPTY_VAULT, reauth))).toBe('E5001');
+    expect(promptsC).toBe(0);
   });
 
   test('round trip, replacing a card of the same type, and deleting a card', async () => {
@@ -120,7 +160,7 @@ describe('vault', () => {
     const v1 = withCard(EMPTY_VAULT, card);
     const v2 = withCard(v1, {...card, fields: {...card.fields, name: 'M'}});
     expect(v2.cards).toHaveLength(1);
-    await writeVault(kc, v2);
+    await writeVault(kc, v2, null);
     expect(await openVault(kc, PROMPT)).toEqual(v2);
     expect(withoutCard(v2, 'comrc_v1_5').cards).toEqual([]);
   });
@@ -130,7 +170,7 @@ describe('the server a card was imported through', () => {
   test('kept on the card and read back; a card without one reads as before', async () => {
     const {kc} = fakeKeychain();
     const here: StoredCard = {...card, importedFrom: 'https://api.example.test'};
-    await writeVault(kc, withCard(EMPTY_VAULT, here));
+    await writeVault(kc, withCard(EMPTY_VAULT, here), null);
     expect((await openVault(kc, PROMPT)).cards).toEqual([here]);
     expect('importedFrom' in parseVault(JSON.stringify({v: 1, cards: [card]})).cards[0]).toBe(false);
   });
@@ -168,7 +208,7 @@ describe('the phone identity verification in the vault item', () => {
 
   test('written and read back in the same item, with the same protection, through the same prompt', async () => {
     const {kc, items, calls} = fakeKeychain();
-    await writeVault(kc, withIdentity(withCard(EMPTY_VAULT, card), identity));
+    await writeVault(kc, withIdentity(withCard(EMPTY_VAULT, card), identity), null);
     expect(items.size).toBe(1);
     expect(items.get(VAULT_SERVICE)!.accessControl).toBe('BiometryCurrentSet');
     expect(await openVault(kc, PROMPT)).toEqual({v: 1, cards: [card], identity});
@@ -197,7 +237,7 @@ describe('the phone identity verification in the vault item', () => {
   test('the server it was verified by round-trips', async () => {
     const {kc} = fakeKeychain();
     const withOrigin = {...identity, origin: 'https://api.example.test'};
-    await writeVault(kc, withIdentity(EMPTY_VAULT, withOrigin));
+    await writeVault(kc, withIdentity(EMPTY_VAULT, withOrigin), null);
     expect((await openVault(kc, PROMPT)).identity).toEqual(withOrigin);
   });
 
@@ -234,7 +274,7 @@ describe('the credential ids and the status statement on a card', () => {
     const {kc} = fakeKeychain();
     const ids = ['vc-synthetic-0001', 'vc-synthetic-0002'];
     const kept: StoredCard = {...card, vcIds: ids, statusStatement: statementFor(ids, Date.UTC(2026, 11, 10))};
-    await writeVault(kc, withCard(EMPTY_VAULT, kept));
+    await writeVault(kc, withCard(EMPTY_VAULT, kept), null);
     expect((await openVault(kc, PROMPT)).cards).toEqual([kept]);
     const plain = parseVault(JSON.stringify({v: 1, cards: [card]})).cards[0];
     expect('vcIds' in plain).toBe(false);

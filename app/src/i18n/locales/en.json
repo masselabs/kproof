@@ -7,6 +7,7 @@
     "rule": "You'll confirm it's you every time you open the app, and whenever you come back after more than a minute in another app.",
     "prompt": "Unlock KProof",
     "proofPrompt": "Confirm it's you before creating a proof",
+    "savePrompt": "Confirm it's you before saving",
     "cancel": "Cancel",
     "wipe": "Erase IDs and start over",
     "wipeTitle": "Erase the saved IDs?",

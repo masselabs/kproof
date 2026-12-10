@@ -7,7 +7,7 @@ import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {currentEnv} from '../config/buildEnv';
 import {importableCards} from '../config/env';
-import {idImportDeps, statusCheck} from '../app/deps';
+import {idImportDeps, statusCheck, writeReauth} from '../app/deps';
 import {toAppError} from '../errors';
 import {CardMismatchError} from '../services/importCard';
 import {keychain} from '../services/keychainAdapter';
@@ -56,7 +56,7 @@ export function AddIdScreen() {
       // card is written only into the vault they unlock again.
       const current = await session.whenUnlocked();
       const next = withCard(current, card);
-      await writeVault(keychain, next);
+      await writeVault(keychain, next, writeReauth());
       session.setVault(next);
       // The new card's first status statement, so it can prove straight away.
       void statusCheck.run('import');

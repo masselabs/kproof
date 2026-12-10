@@ -54,7 +54,7 @@ jest.mock('../../config/buildEnv', () => {
   };
 });
 const mockStatusRun = jest.fn(async (_reason: string) => undefined);
-jest.mock('../../app/deps', () => ({idImportDeps: () => mockDeps, statusCheck: {run: (reason: string) => mockStatusRun(reason)}}));
+jest.mock('../../app/deps', () => ({idImportDeps: () => mockDeps, statusCheck: {run: (reason: string) => mockStatusRun(reason)}, writeReauth: () => null}));
 jest.mock('../../services/keychainAdapter', () => ({
   keychain: {
     getSupportedBiometryType: async () => 'FaceID',

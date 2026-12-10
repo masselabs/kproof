@@ -15,7 +15,7 @@ import {toAppError} from '../errors';
 import {keychain} from '../services/keychainAdapter';
 import {withoutCard, writeVault} from '../services/vault';
 import {cardStatusState} from '../services/statusRefresh';
-import {statusCheck} from '../app/deps';
+import {statusCheck, writeReauth} from '../app/deps';
 import type {RootStackParamList} from '../navigation/types';
 import {Chip, ConfirmSheet, DestructiveButton, Icon, InlineButton, Panel, PrimaryButton, Txt, Wordmark} from '../ui/components';
 import {birthDots, cardColor, cardName, cardShort, dateDots, maskName} from '../ui/describe';
@@ -63,7 +63,7 @@ export function HomeScreen() {
       // Written into the vault the person has unlocked; the in-memory copy follows the stored one.
       const current = await session.whenUnlocked();
       const next = withoutCard(current, type);
-      await writeVault(keychain, next);
+      await writeVault(keychain, next, writeReauth());
       session.setVault(next);
       setFront(null);
     } catch (err) {

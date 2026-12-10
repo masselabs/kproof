@@ -18,7 +18,7 @@ import {createAttestation} from '../services/appAttestation';
 import {androidIntegrity, iosIntegrity} from '../services/appAttestationAdapter';
 import {sessionKey} from '../services/sessionKeyAdapter';
 import type {RelayDeps} from '../services/relayAnswer';
-import {openVault, withIdentity, writeVault, type Vault} from '../services/vault';
+import {openVault, withIdentity, writeVault, type Vault, type WriteReauth} from '../services/vault';
 import {identityRow} from '../config/env';
 import type {IdentityDeps} from '../services/identityVerification';
 import {session} from '../state/session';
@@ -62,9 +62,14 @@ const statusRefreshDeps: StatusRefreshDeps = {
   log,
 };
 
+/** Android's vault key needs a recent fingerprint / passcode check to write (services/vault.ts). */
+export function writeReauth(): WriteReauth {
+  return Platform.OS === 'android' ? {prompt: {title: i18n.t('lock.savePrompt'), cancel: i18n.t('lock.cancel')}} : null;
+}
+
 /** Writes the vault; the in-memory copy follows when unlocked (a locked app holds no cards in memory). */
 async function saveVault(next: Vault): Promise<void> {
-  await writeVault(keychain, next);
+  await writeVault(keychain, next, writeReauth());
   const now = session.get();
   if (!now.lock.locked && now.vault !== null) session.setVault(next);
 }
@@ -181,7 +186,7 @@ export function identityDeps(): IdentityDeps {
     save: async (record) => {
       const current = await session.whenUnlocked();
       const next = withIdentity(current, record);
-      await writeVault(keychain, next);
+      await writeVault(keychain, next, writeReauth());
       session.setVault(next);
     },
     log,

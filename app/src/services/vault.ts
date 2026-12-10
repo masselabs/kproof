@@ -143,17 +143,43 @@ export function parseVault(text: string): Vault {
   return {v: 1, cards, identity};
 }
 
-export async function writeVault(kc: KeychainPort, vault: Vault): Promise<void> {
+/**
+ * How a write is retried when the OS refuses it for want of a recent
+ * fingerprint / passcode check. On Android the vault key allows writes only
+ * within a few seconds of one (react-native-keychain's AES-GCM key: 5 s), and
+ * some Keystore builds report the expired window as a plain failure
+ * (INVALID_AUTHORIZATION_TIMEOUT on a Galaxy A23, 2026-12-10) instead of
+ * asking. The retry reads the vault once through the prompt, which renews the
+ * window, then writes again. iOS never needs it: null.
+ */
+export type WriteReauth = {prompt: {title: string; cancel: string}} | null;
+
+export async function writeVault(kc: KeychainPort, vault: Vault, reauth: WriteReauth): Promise<void> {
   const security = await deviceSecurity(kc);
-  let result: false | object;
-  try {
-    result = await kc.setGenericPassword(VAULT_USER, JSON.stringify(vault), {
+  const write = () =>
+    kc.setGenericPassword(VAULT_USER, JSON.stringify(vault), {
       service: VAULT_SERVICE,
       accessControl: accessControlFor(security),
     });
+  const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  let result: false | object;
+  try {
+    result = await write();
   } catch (err) {
     if (err instanceof AppError) throw err;
-    throw new AppError('E5001', `Keychain write failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (reauth === null || !(await kc.hasGenericPassword({service: VAULT_SERVICE}))) {
+      throw new AppError('E5001', `Keychain write failed: ${message(err)}`);
+    }
+    try {
+      await kc.getGenericPassword({service: VAULT_SERVICE, authenticationPrompt: reauth.prompt});
+    } catch (authErr) {
+      throw new AppError('E4001', `authentication before saving did not complete: ${message(authErr)}`);
+    }
+    try {
+      result = await write();
+    } catch (again) {
+      throw new AppError('E5001', `Keychain write failed after re-authentication: ${message(again)} (first: ${message(err)})`);
+    }
   }
   if (result === false) throw new AppError('E5001', 'Keychain write returned false');
 }
@@ -172,7 +198,7 @@ export async function openVault(kc: KeychainPort, prompt: {title: string; cancel
   } catch (err) {
     throw new AppError('E4003', `Keychain lookup failed: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!exists) await writeVault(kc, EMPTY_VAULT);
+  if (!exists) await writeVault(kc, EMPTY_VAULT, null);
   let item: false | {password: string};
   try {
     item = await kc.getGenericPassword({service: VAULT_SERVICE, authenticationPrompt: prompt});
