@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "lint": "eslint .",
-    "postinstall": "patch-package"
+    "patches": "patch-package --error-on-fail"
   },
   "dependencies": {
     "@kproof/sdk": "file:../sdk",

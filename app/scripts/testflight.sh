@@ -46,6 +46,9 @@ echo "Logs: $WORK"
 
 REPO="$(git -C "$APP_DIR" rev-parse --show-toplevel)"
 (cd "$REPO" && env -u NODE_OPTIONS npm run build -w sdk > "$WORK/sdk-build.log" 2>&1) || { echo "SDK build failed:" >&2; cat "$WORK/sdk-build.log" >&2; exit 1; }
+# Library patches (patches/). .npmrc sets ignore-scripts, so no install hook
+# applies them; every build does, and stops if one no longer fits.
+(cd "$APP_DIR" && env -u NODE_OPTIONS npm run patches > "$WORK/patches.log" 2>&1) || { echo "Applying patches/ failed:" >&2; cat "$WORK/patches.log" >&2; exit 1; }
 [ -f "$REPO/sdk/dist/index.js" ] || { echo "SDK build left no sdk/dist/index.js" >&2; exit 1; }
 
 PROFILE_OUT="$(python3 "$APP_DIR/scripts/appstore-profile.py")" || { echo "$PROFILE_OUT" >&2; exit 1; }

@@ -53,6 +53,9 @@ mkdir -p "$LOG_DIR"
 
 REPO="$(git -C "$APP_DIR" rev-parse --show-toplevel)"
 (cd "$REPO" && env -u NODE_OPTIONS npm run build -w sdk > "$LOG_DIR/sdk-build.log" 2>&1) || { echo "SDK build failed:" >&2; cat "$LOG_DIR/sdk-build.log" >&2; exit 1; }
+# Library patches (patches/). .npmrc sets ignore-scripts, so no install hook
+# applies them; every build does, and stops if one no longer fits.
+(cd "$APP_DIR" && env -u NODE_OPTIONS npm run patches > "$LOG_DIR/patches.log" 2>&1) || { echo "Applying patches/ failed:" >&2; cat "$LOG_DIR/patches.log" >&2; exit 1; }
 [ -f "$REPO/sdk/dist/index.js" ] || { echo "SDK build left no sdk/dist/index.js" >&2; exit 1; }
 
 DERIVED="$APP_DIR/ios/build/simulator"
