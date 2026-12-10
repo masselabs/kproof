@@ -15,7 +15,7 @@ const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 
 relay.watch(requestId, async (status) => {
   if (status.status !== 'completed') return;
   const outcome = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs }, status, { environment: 'staging' });
-  // outcome.valid, outcome.checks(통과 여부와 상관없이 모든 검사), outcome.nullifier
+  // outcome.valid, outcome.checks(통과 여부와 상관없이 모든 검사), outcome.nullifier, outcome.nullifierHolder
 }, console.error);
 ```
 
@@ -27,9 +27,14 @@ relay.watch(requestId, async (status) => {
 | `mdl_kr_age` | 생년월일이 서비스가 정한 조건에 맞는다(만 나이, 나이대, 출생 연도, 월, 생일 등) | `scope`, `label`, `conditions` |
 | `mdl_kr_region` | 주소가 서비스가 정한 지역 중 한 곳이다(시·도부터 아파트 동까지) | `scope`, `regions` |
 
-모든 응답에는 **중복 확인 값(nullifier)** 이 들어 있습니다. 같은 사람이 같은 `scope`로 다시
-증명하면 같은 값이 나오므로, 누구인지 모른 채 중복만 알아볼 수 있습니다. scope가 다르면 서로
-관계없는 값이 나옵니다.
+모든 응답에는 **중복 확인 값(nullifier)** 이 두 개 들어 있어, 누구인지 모른 채 중복만 알아볼
+수 있습니다. 둘 다 `scope`에 묶여 있어 scope가 다르면 서로 관계없는 값이 나옵니다.
+
+- `nullifier`는 신분증 발급 기관이 서명한 이름과 생년월일로 만듭니다. 같은 사람이 같은 scope로
+  다시 증명하면 신분증을 재발급받은 뒤에도 같은 값이 나옵니다. 이름과 생년월일이 같은 두 사람은
+  같은 값을 갖습니다.
+- `nullifierHolder`는 신분증 소지자 식별자로 만듭니다. 이름과 생년월일이 같은 두 사람을
+  구별하고, 신분증이 새 소지자 식별자로 발급되면 바뀝니다.
 
 ### 본인 확인 요청
 
@@ -39,7 +44,7 @@ const { requestId, deepLink } = await relay.createRequest('mdl_kr_ownership', in
 ```
 
 신분증 내용은 보내지 않습니다. 증명은 유효한 모바일 신분증을 가진 사람이라는 것과, 서비스
-scope에 대한 중복 확인 값만 알려 줍니다.
+scope에 대한 중복 확인 값 두 개만 알려 줍니다.
 
 ### 나이 요청
 
@@ -205,8 +210,9 @@ verifyOnChain(rpcUrl: string, verifier: string, proofHex: string, publicInputs: 
 interface VerifyOutcome {
   valid: boolean;                 // 모든 검사를 통과해야 true
   checks: { name: string; ok: boolean; detail: string }[];
-  nullifier?: string;             // 0x로 시작하는 32바이트, 공개 입력을 읽을 수 있을 때
-  issuerVerified: false;
+  nullifier?: string;             // 이름·생년월일: 0x로 시작하는 32바이트, 공개 입력을 읽을 수 있을 때
+  nullifierHolder?: string;       // 신분증 소지자: 0x로 시작하는 32바이트, 공개 입력을 읽을 수 있을 때
+  issuerVerified: boolean;        // 증명이 검증되었고 환경이 받아들이는 발급 기관 키 루트를 담고 있음(checkAnswer에서는 항상 false)
   network: { chainId: number; verifier: string };
 }
 ```
@@ -218,12 +224,15 @@ interface VerifyOutcome {
 |---|---|
 | status | `completed`가 아닌 응답(그 뒤 검사는 하지 않음) |
 | circuit | 요청과 다른 회로의 응답 |
-| public_input_count | 회로에 맞지 않는 공개 입력 수(97 / 96 / 96) |
+| public_input_count | 회로에 맞지 않는 공개 입력 수(본인 확인 132, 나이 131, 지역 131) |
 | public_input_format | 32바이트 hex가 아닌 값, hex가 아닌 증명 |
 | scope | 다른 scope로 만든 증명(UTF-8 scope의 keccak256) |
 | anonymous | 신분증 주인의 항목을 대조하는 본인 확인 증명(`discloseFlags`가 0이 아니거나 `ownerCommit`이 0이 아님). 본인 확인 요청은 아무 항목도 묻지 않습니다 |
 | birth_conditions | 요청과 다른 생년월일 조건으로 만든 증명(`conditionSetHash`: 조건 16칸의 keccak256), 또는 문구(label)가 없는 요청 |
 | region | 다른 지역 목록으로 만든 증명(`regionSetHash`: 지역 항목을 정렬해 16개로 채운 keccak256) |
+| issuer_root | 환경이 받아들이지 않는 발급 기관 키 트리로 신분증 항목을 확인한 증명(`NETWORKS[env].issuerRoots`) |
+| status_key | 환경이 공개한 키가 아닌 다른 키가 서명한 신분증 상태 확인서로 만든 증명(`NETWORKS[env].statusKey.hash`) |
+| valid_on | 한국 시간 오늘이 아닌 날짜로 만든 증명. 앞뒤 하루는 받아들입니다(`VALID_ON_SLACK_DAYS`): 자정 직전에 만들어 자정 직후에 확인한 증명이나 시계가 조금 빠른 휴대폰의 증명도 통과합니다 |
 | on_chain | 회로별 검증 컨트랙트가 정확히 `true`를 돌려주지 않은 경우 |
 
 `checkAnswer`는 다른 요청의 응답을 먼저 거르고, 증명은 다른 방법(예: 오프체인)으로 확인할 때
@@ -232,8 +241,11 @@ interface VerifyOutcome {
 ### 네트워크와 회로
 
 `NETWORKS.staging`과 `NETWORKS.production`에는 각각 `chainId`, `name`, `rpcUrl`, `relayUrl`,
-`verifiers`(회로별 주소)가 있습니다. `lookupNetwork(environment)`는 그 밖의 이름이면 오류를
-냅니다. `CIRCUITS[circuitId]`에는 회로마다 공개 입력 배치와 검증 키의 SHA-256이 있고,
+`verifiers`(회로별 주소), `statusKey`(환경이 `/sp/v1/status-key`에 공개한 상태 확인 공개 키와,
+회로가 담는 그 해시), `issuerRoots`(환경이 받아들이는 발급 기관 키 트리 루트)가 있습니다.
+`lookupNetwork(environment)`는 그 밖의 이름이면, `lookupIssuerRoot(environment, network, root)`는
+환경이 받아들이지 않는 루트면, `checkStatusKey(environment, network, hash)`는 공개된 것과 다른
+상태 확인 키면 오류를 냅니다. `CIRCUITS[circuitId]`에는 회로마다 공개 입력 배치와 검증 키의 SHA-256이 있고,
 `lookupCircuit(id)`는 모르는 id면 오류를 냅니다.
 
 ## 요청 편집 화면 만들기

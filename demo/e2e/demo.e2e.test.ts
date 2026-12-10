@@ -10,7 +10,7 @@
  * app does, so the loop request -> deep link -> app answer -> page update runs
  * end to end on the real relay.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RelayClient, ageAtLeast, buildInputs, checkAnswer, verifyAnswer, type CircuitId, type RequestStatus } from '@kproof/sdk';
 import { CU_SCOPE_PREFIX } from '../src/cu/useCuProof';
@@ -160,9 +160,11 @@ describe('request -> app answer -> page update, on the real relay', () => {
   });
 
   it('a completed answer carrying a REAL proof is verified by the SDK on GIWA Sepolia', async () => {
-    // The age fixture proof (sdk/fixtures/mdl_age) was made for age 41 with a
-    // scope string we do not have, so every check passes except the scope:
-    // relay -> page -> SDK -> chain runs end to end on real services.
+    // The age fixture proof (sdk/fixtures/mdl_age) was made with a scope string
+    // we do not have, the circuits' test issuer tree and test status key, for
+    // 2026-12-10: so every check passes except those three, with the clock set
+    // to that day for the checks only. relay -> page -> SDK -> chain runs end
+    // to end on real services.
     const dir = new URL('../../sdk/fixtures/mdl_age/', import.meta.url);
     const proof = '0x' + readFileSync(new URL('proof', dir)).toString('hex');
     const raw = readFileSync(new URL('public_inputs', dir));
@@ -176,16 +178,26 @@ describe('request -> app answer -> page update, on the real relay', () => {
     const answer = await client.getStatus(created.requestId);
     expect(answer).toMatchObject({ status: 'completed', circuit: 'mdl_kr_age', proof, publicInputs });
 
-    const outcome = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs }, answer, { environment: 'staging' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T03:00:00Z'));
+    let outcome: Awaited<ReturnType<typeof verifyAnswer>>;
+    let refused: ReturnType<typeof checkAnswer>;
+    const cu = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, label: '만 19세 조건', conditions: ageAtLeast(19, new Date()) });
+    try {
+      outcome = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs }, answer, { environment: 'staging' });
+      refused = checkAnswer({ circuitId: 'mdl_kr_age', inputs: cu }, answer, { environment: 'staging' });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(outcome.valid).toBe(false);
-    expect(outcome.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope']);
+    expect(outcome.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'issuer_root', 'status_key']);
     expect(outcome.checks.find((c) => c.name === 'on_chain')).toMatchObject({ ok: true });
+    expect(outcome.nullifier).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(outcome.nullifierHolder).toMatch(/^0x[0-9a-f]{64}$/);
 
     // The CU checkout refuses the same real answer before any verifier runs: it is not for its request.
-    const cu = buildInputs('mdl_kr_age', { scope: `${CU_SCOPE_PREFIX}${crypto.randomUUID()}`, label: '만 19세 조건', conditions: ageAtLeast(19, new Date()) });
-    const refused = checkAnswer({ circuitId: 'mdl_kr_age', inputs: cu }, answer, { environment: 'staging' });
     expect(refused.valid).toBe(false);
-    expect(refused.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'birth_range']);
+    expect(refused.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'birth_conditions', 'issuer_root', 'status_key']);
     expect(refused.checks.some((c) => c.name === 'on_chain')).toBe(false);
   });
 

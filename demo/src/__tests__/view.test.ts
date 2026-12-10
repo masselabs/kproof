@@ -10,7 +10,7 @@ import { CHOICES, lookupChoice } from '../choices';
 const RID = '30924642-c99c-4349-b0bb-09e5641fe281';
 const completed: RequestStatus = {
   requestId: RID, status: 'completed', circuit: 'mdl_kr_age',
-  proof: '0x' + 'ab'.repeat(8768), publicInputs: Array.from({ length: 66 }, () => '0x' + '0'.repeat(64)),
+  proof: '0x' + 'ab'.repeat(9920), publicInputs: Array.from({ length: 131 }, () => '0x' + '0'.repeat(64)),
 };
 const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
   valid,
@@ -19,7 +19,8 @@ const outcome = (valid: boolean, onChain = true): VerifyOutcome => ({
     ...(onChain ? [{ name: 'on_chain' as const, ok: valid, detail: valid ? 'verifier returned true' : 'verifier returned 0x0' }] : []),
   ],
   nullifier: '0x' + '12'.repeat(32),
-  issuerVerified: false,
+  nullifierHolder: '0x' + '34'.repeat(32),
+  issuerVerified: valid,
   network: { chainId: 91342, verifier: '0x9432c87835c23d0a1dd88d1ba9f2b1996805b794' },
 });
 const CONTRACT = verifierContract('staging', 'mdl_kr_age');
@@ -47,8 +48,8 @@ describe('renderResult', () => {
   it('a completed answer shows its size and says it is being checked until the SDK answers', () => {
     const box = renderResult(document, completed);
     expect(box.className).toBe('result result-checking');
-    expect(box.textContent).toContain('8,768바이트');
-    expect(box.textContent).toContain('66개');
+    expect(box.textContent).toContain('9,920바이트');
+    expect(box.textContent).toContain('131개');
     expect(box.textContent).toContain('검증하는 중');
   });
 
@@ -61,10 +62,36 @@ describe('renderResult', () => {
     expect(line(box, '온체인 검증')).toEqual({ text: '통과', tone: 'pass' });
     expect(line(box, '체인').text).toBe('GIWA Sepolia (91342)');
     expect(line(box, '서비스 범위')).toEqual({ text: '통과 · matches the request', tone: 'pass' });
-    expect(line(box, '중복 확인 값').text).toBe('0x' + '12'.repeat(32));
+    expect(line(box, '중복 확인 값 (이름·생년월일)').text).toBe('0x' + '12'.repeat(32));
+    expect(line(box, '중복 확인 값 (신분증 소지자)').text).toBe('0x' + '34'.repeat(32));
     // The on-chain check is the headline line, not repeated among the others.
     expect(Array.from(box.querySelectorAll('dt')).filter((d) => d.textContent === '온체인 검증')).toHaveLength(1);
     expect(box.textContent).not.toContain('정부 서명');
+  });
+
+  it('shows each nullifier the SDK read, and no row for one it could not read', () => {
+    const only = v({ state: 'done', value: { valid: true, ms: 1 } }, { state: 'done', value: { ...outcome(true), nullifierHolder: undefined } });
+    const box = renderResult(document, completed, only);
+    expect(line(box, '중복 확인 값 (이름·생년월일)').text).toBe('0x' + '12'.repeat(32));
+    expect(box.textContent).not.toContain('중복 확인 값 (신분증 소지자)');
+    const { nullifier: _n, nullifierHolder: _h, ...none } = outcome(true);
+    const neither = renderResult(document, completed, v({ state: 'done', value: { valid: true, ms: 1 } }, { state: 'done', value: none }));
+    expect(neither.textContent).not.toContain('중복 확인 값');
+  });
+
+  it('labels the issuer root, status key and proof date checks', () => {
+    const value: VerifyOutcome = {
+      ...outcome(true),
+      checks: [
+        { name: 'issuer_root', ok: true, detail: '0x' + '25'.repeat(32) },
+        { name: 'status_key', ok: false, detail: 'status key 0x00 is not the one' },
+        { name: 'valid_on', ok: true, detail: '20261210 (today in Korea)' },
+      ],
+    };
+    const box = renderResult(document, completed, v({ state: 'done', value: { valid: true, ms: 1 } }, { state: 'done', value }));
+    expect(line(box, '발급 기관 키')).toEqual({ text: '통과 · 0x' + '25'.repeat(32), tone: 'pass' });
+    expect(line(box, '상태 확인 키')).toEqual({ text: '실패 · status key 0x00 is not the one', tone: 'fail' });
+    expect(line(box, '증명 날짜').text).toBe('통과 · 20261210 (today in Korea)');
   });
 
   it('both lines say they are checking until each settles', () => {

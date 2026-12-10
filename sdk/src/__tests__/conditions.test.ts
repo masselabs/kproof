@@ -136,7 +136,7 @@ describe('the circuit encoding (pinned against js-sha3)', () => {
   it('the real proof in fixtures/mdl_age commits the same condition_set the SDK computes (born in 1985)', () => {
     // circuits/mdl/kr-age/Prover.toml (gen.mjs): one slot, YYYYMMDD 19850101..19851231, group 0.
     const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fixtures', 'mdl_age', 'public_inputs'));
-    expect(raw.length).toBe(96 * 32);
+    expect(raw.length).toBe(131 * 32);
     const committed = Uint8Array.from({ length: 32 }, (_, i) => raw[(64 + i) * 32 + 31]!);
     expect(hex(committed)).toBe(hex(conditionSetHash([range('YYYYMMDD', '19850101', '19851231')])));
   });

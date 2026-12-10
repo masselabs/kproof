@@ -15,6 +15,9 @@ const CHECK_NAMES: Readonly<Record<CuCheck['name'], string>> = {
   anonymous: '익명 응답',
   birth_conditions: '만 19세 조건',
   region: '지역 조건',
+  issuer_root: '발급 기관 키',
+  status_key: '상태 확인 키',
+  valid_on: '증명 날짜',
   on_chain: '온체인 증명 검증',
   off_chain: '오프체인 증명 검증',
 };

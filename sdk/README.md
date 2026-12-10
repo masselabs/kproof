@@ -15,7 +15,7 @@ const { requestId, deepLink } = await relay.createRequest('mdl_kr_age', inputs, 
 relay.watch(requestId, async (status) => {
   if (status.status !== 'completed') return;
   const outcome = await verifyAnswer({ circuitId: 'mdl_kr_age', inputs }, status, { environment: 'staging' });
-  // outcome.valid, outcome.checks (every check, passed or not), outcome.nullifier
+  // outcome.valid, outcome.checks (every check, passed or not), outcome.nullifier, outcome.nullifierHolder
 }, console.error);
 ```
 
@@ -27,9 +27,16 @@ relay.watch(requestId, async (status) => {
 | `mdl_kr_age` | their birth date meets your conditions (age, age band, birth year, month, birthday, ...) | `scope`, `label`, `conditions` |
 | `mdl_kr_region` | their address is in one of your areas (si/do down to an apartment building) | `scope`, `regions` |
 
-Every answer carries a **nullifier**: the same person asked under the same
-`scope` gives the same value, so a service can tell a repeat without learning
-who it is. A different scope gives an unrelated value.
+Every answer carries two **nullifiers**, so a service can tell a repeat
+without learning who it is. Both are bound to the `scope`: a different scope
+gives unrelated values.
+
+- `nullifier` comes from the name and birth date the ID issuer signed. The
+  same person gives the same value under the same scope, also after their card
+  is re-issued. Two people with the same name and birth date share it.
+- `nullifierHolder` comes from the card holder's identifier. It tells two
+  people with the same name and birth date apart; it changes when a card is
+  issued to a new holder identifier.
 
 ### Ownership requests
 
@@ -39,7 +46,7 @@ const { requestId, deepLink } = await relay.createRequest('mdl_kr_ownership', in
 ```
 
 Nothing from the ID is sent; the proof says only that the person holds a
-valid Korea Mobile ID, plus the nullifier for your scope.
+valid Korea Mobile ID, plus the two nullifiers for your scope.
 
 ### Age requests
 
@@ -223,8 +230,9 @@ verifyOnChain(rpcUrl: string, verifier: string, proofHex: string, publicInputs: 
 interface VerifyOutcome {
   valid: boolean;                 // true only when every check passes
   checks: { name: string; ok: boolean; detail: string }[];
-  nullifier?: string;             // 0x-prefixed 32 bytes, when the public inputs could be read
-  issuerVerified: false;
+  nullifier?: string;             // name and birth date: 0x-prefixed 32 bytes, when the public inputs could be read
+  nullifierHolder?: string;       // card holder: 0x-prefixed 32 bytes, when the public inputs could be read
+  issuerVerified: boolean;        // the proof verified and names an issuer root the environment accepts (always false from checkAnswer)
   network: { chainId: number; verifier: string };
 }
 ```
@@ -236,12 +244,15 @@ carry from your inputs, never from the answer.
 |---|---|
 | status | an answer that is not `completed` (nothing else is checked) |
 | circuit | an answer for another circuit than the request's |
-| public_input_count | the wrong number of public inputs for the circuit (97 / 96 / 96) |
+| public_input_count | the wrong number of public inputs for the circuit (ownership 132, age 131, region 131) |
 | public_input_format | a word that is not 32-byte hex, a proof that is not hex |
 | scope | a proof made for another scope (keccak256 of the UTF-8 scope) |
 | anonymous | an ownership proof that compares attributes of the holder (`discloseFlags` not 0, or a non-zero `ownerCommit`): ownership requests ask for none |
 | birth_conditions | a proof for other birth-date conditions than requested (`conditionSetHash`: the 16 condition slots, keccak256), or a request without a label |
 | region | a proof for another list of areas (`regionSetHash`: the areas' entries sorted, padded to 16, keccak256) |
+| issuer_root | a proof whose ID entries were checked against an issuer-key tree the environment does not accept (`NETWORKS[env].issuerRoots`) |
+| status_key | a proof whose credential status statement was signed by another key than the one the environment publishes (`NETWORKS[env].statusKey.hash`) |
+| valid_on | a proof for a day other than today in Korea, one day either side (`VALID_ON_SLACK_DAYS`): a proof made just before midnight and checked just after, or on a phone whose clock is a little ahead, still passes |
 | on_chain | anything but an explicit `true` from the circuit's verifier |
 
 `checkAnswer` is for refusing an answer for another request before checking
@@ -250,8 +261,13 @@ its proof another way, for example off-chain.
 ### Networks and circuits
 
 `NETWORKS.staging` and `NETWORKS.production` each hold `chainId`, `name`,
-`rpcUrl`, `relayUrl` and `verifiers` (one address per circuit);
-`lookupNetwork(environment)` throws on any other name. `CIRCUITS[circuitId]`
+`rpcUrl`, `relayUrl`, `verifiers` (one address per circuit), `statusKey` (the
+status public key the environment publishes at `/sp/v1/status-key`, and its
+hash as the circuits commit to it) and `issuerRoots` (the issuer-key tree
+roots it accepts); `lookupNetwork(environment)` throws on any other name,
+`lookupIssuerRoot(environment, network, root)` on a root the environment does
+not accept, and `checkStatusKey(environment, network, hash)` on a status key
+other than the published one. `CIRCUITS[circuitId]`
 holds each circuit's public-input layout and the SHA-256 of its verification
 key; `lookupCircuit(id)` throws on an unknown id.
 

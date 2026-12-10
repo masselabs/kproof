@@ -68,6 +68,9 @@ export const CHECK_LABEL: Readonly<Record<Check['name'], string>> = {
   anonymous: '익명 응답',
   birth_conditions: '생년월일 조건',
   region: '지역',
+  issuer_root: '발급 기관 키',
+  status_key: '상태 확인 키',
+  valid_on: '증명 날짜',
   on_chain: '온체인 검증',
 };
 

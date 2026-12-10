@@ -25,7 +25,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { lookupCircuit, type CircuitId } from './circuits.js';
 import { VERIFICATION_KEYS } from './verificationKeys.js';
 
-/** Largest proof accepted, in bytes. The KProof circuits' proofs are 8768 and 9920 bytes. */
+/** Largest proof accepted, in bytes. The KProof circuits' proofs are 9920 and 10304 bytes. */
 export const MAX_PROOF_BYTES = 65_536;
 
 const WORD_RE = /^0x[0-9a-fA-F]{64}$/;

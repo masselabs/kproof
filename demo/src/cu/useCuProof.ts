@@ -40,7 +40,8 @@ async function verifyCheckout(
   } catch (err) {
     check = { name: 'off_chain', ok: false, detail: `could not verify: ${err instanceof Error ? err.message : String(err)}` };
   }
-  return { ...policy, valid: check.ok, checks: [...policy.checks, check] };
+  // policy.valid includes issuer_root, so a verified proof here is one whose issuer root the environment accepts.
+  return { ...policy, valid: check.ok, issuerVerified: check.ok, checks: [...policy.checks, check] };
 }
 
 export type CuPhase =

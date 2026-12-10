@@ -27,6 +27,20 @@ vi.mock('@kproof/sdk', async (original) => ({
   },
 }));
 vi.mock('@kproof/sdk/offchain', () => ({ verifyOffChain: external.offchain }));
+// The circuits' test issuer tree and status key (circuits/mdl/scripts/gen.mjs),
+// accepted for this file only: the SDK verifies against the environment's
+// table, which never holds test material.
+const TEST = vi.hoisted(() => ({
+  root: '0x25aba412eb9c49efad92f67b57520e6b6d72d055d7b17d6bfa3298d5f0831e06',
+  statusKey: '0x152941e93ddbb4116f3489c4e531ee12bf138e310412db5fce71d1d36370d457',
+}));
+vi.mock('../../../sdk/src/circuits', async (original) => {
+  const real = await original<typeof import('../../../sdk/src/circuits')>();
+  return {
+    ...real,
+    lookupNetwork: (environment: unknown) => ({ ...real.lookupNetwork(environment), issuerRoots: [TEST.root], statusKey: { publicKey: '(test key)', hash: TEST.statusKey } }),
+  };
+});
 const ENV: CuEnv = { apiUrl: 'https://relay.example', environment: 'staging' };
 const RPC = NETWORKS.staging.rpcUrl;
 vi.mock('qrcode', () => ({ toDataURL: external.qr }));
@@ -42,7 +56,11 @@ function answer(scope: string, conditions = born('00000000', '20071029')): Reque
     status: 'completed',
     circuit: 'mdl_kr_age',
     proof: '0x1234',
-    publicInputs: [...Array.from(scopeHash(scope), word), ...Array(32).fill(word(0)), ...Array.from(conditionSetHash(conditions), word)],
+    // scope, name-birth nullifier, conditions, holder nullifier, issuer root, valid_on (the test clock's day in Korea), status key.
+    publicInputs: [
+      ...Array.from(scopeHash(scope), word), ...Array(32).fill(word(1)), ...Array.from(conditionSetHash(conditions), word),
+      ...Array(32).fill(word(2)), TEST.root, word(20261029), TEST.statusKey,
+    ],
   };
 }
 async function click(label: string) {
@@ -129,7 +147,7 @@ describe('CU optional proof verification', () => {
     expect(modal().hasAttribute('open')).toBe(true);
     expect(status()).toContain('처리 방식 선택');
     expect(modal().textContent).toContain('2 bytes');
-    expect(modal().textContent).toContain('검증용 공개 입력 96개');
+    expect(modal().textContent).toContain('검증용 공개 입력 131개');
     expect(JSON.parse(modal().querySelector('pre')!.textContent!)).toEqual(
       answer(external.create.mock.calls[0]![1].scope)
     );

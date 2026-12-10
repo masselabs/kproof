@@ -5,16 +5,17 @@
  * exactly why an answer was refused. An answer is `valid` only when every
  * check passes.
  *
- * What this does NOT establish yet: that the ID data inside the proof came
- * from the government. The mobile ID circuits do not check an issuer
- * signature today (the KOMSCO message spec is not read yet), so `issuerVerified`
- * is always false and a proof shows that the prover KNEW data satisfying the
- * statement, not that a government issued it.
+ * The circuits check the government's signature over the ID entries they use
+ * against a tree of accepted issuer keys, and a status statement signed by the
+ * environment's status key for the day the proof is for. This file checks
+ * that the proof names a tree root the environment accepts, the status key the
+ * environment publishes, and a day that is today in Korea (one day either
+ * side accepted, see `VALID_ON_SLACK_DAYS`).
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import { lookupCircuit, lookupNetwork, type CircuitId, type CircuitLayout, type Environment } from './circuits.js';
+import { checkStatusKey, lookupCircuit, lookupIssuerRoot, lookupNetwork, type CircuitId, type CircuitLayout, type Environment, type Network } from './circuits.js';
 import { MAX_BUILDING_BYTES, MAX_REGIONS, checkRegions, checkText, compactComplex, regionLabel, type RegionArea } from './requests.js';
-import { checkConditions, checkLabel, conditionSetHash, describeConditionsText } from './conditions.js';
+import { checkConditions, checkLabel, conditionSetHash, describeConditionsText, koreanDate } from './conditions.js';
 
 export interface VerifyRequest {
   circuitId: CircuitId;
@@ -30,7 +31,9 @@ export interface VerifyAnswer {
 }
 
 export interface Check {
-  name: 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'anonymous' | 'birth_conditions' | 'region' | 'on_chain';
+  name:
+    | 'status' | 'circuit' | 'public_input_count' | 'public_input_format' | 'scope' | 'anonymous' | 'birth_conditions' | 'region'
+    | 'issuer_root' | 'status_key' | 'valid_on' | 'on_chain';
   ok: boolean;
   detail: string;
 }
@@ -38,9 +41,25 @@ export interface Check {
 export interface VerifyOutcome {
   valid: boolean;
   checks: Check[];
-  /** 0x-prefixed 32-byte nullifier, present when the public inputs could be read. */
+  /**
+   * The name and birth-date nullifier, 0x + 32 bytes, present when the public
+   * inputs could be read. The same person answering the same scope gets the
+   * same value, also with a re-issued card.
+   */
   nullifier?: string;
-  issuerVerified: false;
+  /**
+   * The holder nullifier, 0x + 32 bytes, present when the public inputs could
+   * be read. The same card holder answering the same scope gets the same
+   * value; it changes when the card is issued to a new holder identifier.
+   */
+  nullifierHolder?: string;
+  /**
+   * True when the proof itself verified and its issuer root is one this
+   * environment accepts: the ID entries it proves over were signed by an
+   * accepted issuer key. Always false from `checkAnswer`, which does not check
+   * the proof.
+   */
+  issuerVerified: boolean;
   network: { chainId: number; verifier: string };
 }
 
@@ -122,6 +141,50 @@ export function koreanYear(date: Date): number {
   return new Date(date.getTime() + 9 * 3600_000).getUTCFullYear();
 }
 
+/**
+ * Days either side of today (Korea) a proof's `validOn` may be. The app sets
+ * `validOn` to today in Korea when it proves; a proof made just before
+ * midnight and checked just after carries yesterday, and a phone clock a little
+ * ahead carries tomorrow. One day keeps both honest cases and adds at most a
+ * day to how long a revoked card's last statement can be used (the statement
+ * window itself already bounds it).
+ */
+export const VALID_ON_SLACK_DAYS = 1;
+
+/** The date in Korea at `date`, as the integer YYYYMMDD the circuits take. */
+function koreanDay(date: Date): number {
+  const { year, month, day } = koreanDate(date);
+  return year * 10_000 + month * 100 + day;
+}
+
+const DAY_WORDS: Readonly<Record<number, string>> = { [-1]: 'yesterday', 0: 'today', 1: 'tomorrow' };
+
+/** Days since 1970-01-01 of a YYYYMMDD integer; throws unless it is a real calendar date. */
+function dayNumber(yyyymmdd: bigint): number {
+  if (yyyymmdd < 10_000_101n || yyyymmdd > 99_991_231n) throw new Error(`${yyyymmdd} is not a date (YYYYMMDD)`);
+  const n = Number(yyyymmdd);
+  const y = Math.floor(n / 10_000);
+  const m = Math.floor(n / 100) % 100;
+  const d = n % 100;
+  const t = Date.UTC(y, m - 1, d);
+  const back = new Date(t);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) throw new Error(`${yyyymmdd} is not a date (YYYYMMDD)`);
+  return t / 86_400_000;
+}
+
+/** Throws unless `word` is a date within `VALID_ON_SLACK_DAYS` of today in Korea at `now`. */
+export function checkValidOn(word: string, now: Date): string {
+  const today = koreanDay(now);
+  const offset = dayNumber(BigInt(word)) - dayNumber(BigInt(today));
+  const shown = BigInt(word).toString();
+  if (Math.abs(offset) > VALID_ON_SLACK_DAYS) {
+    throw new Error(`the proof is for ${shown}; today in Korea is ${today} (one day either side accepted)`);
+  }
+  const day = DAY_WORDS[offset];
+  if (day === undefined) throw new Error(`no word for a day offset of ${offset}`);
+  return `${shown} (${day} in Korea)`;
+}
+
 function wordValue(word: string): bigint {
   return BigInt(word);
 }
@@ -187,7 +250,7 @@ function check(checks: Check[], name: Check['name'], fn: () => string): boolean 
   }
 }
 
-function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, words: string[], inputs: Record<string, unknown>): void {
+function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, words: string[], inputs: Record<string, unknown>, environment: string, network: Network): void {
   check(checks, 'scope', () => {
     const expected = scopeHash(checkText('scope', inputs.scope));
     if (!sameBytes(readBytes(words, layout.scope, 32), expected)) throw new Error('the proof was made for a different scope');
@@ -225,24 +288,39 @@ function circuitChecks(checks: Check[], id: CircuitId, layout: CircuitLayout, wo
       return regions.map(regionLabel).join(' | ');
     });
   }
+  check(checks, 'issuer_root', () => lookupIssuerRoot(environment, network, words[layout.issuerRoot]!));
+  check(checks, 'status_key', () => checkStatusKey(environment, network, words[layout.statusKey]!));
+  check(checks, 'valid_on', () => checkValidOn(words[layout.validOn]!, new Date()));
 }
 
 interface Checked {
   checks: Check[];
   nullifier?: string;
+  nullifierHolder?: string;
   network: VerifyOutcome['network'];
   /** Set only when the answer got far enough for its proof to be checked: shape and format passed. */
   proof?: { hex: string; words: string[] };
 }
 
-function outcomeOf({ checks, nullifier, network }: Checked): VerifyOutcome {
+function outcomeOf({ checks, nullifier, nullifierHolder, network }: Checked): VerifyOutcome {
+  const passed = (name: Check['name']) => checks.some((c) => c.name === name && c.ok);
   return {
     valid: checks.length > 0 && checks.every((c) => c.ok),
     checks,
     ...(nullifier !== undefined && { nullifier }),
-    issuerVerified: false,
+    ...(nullifierHolder !== undefined && { nullifierHolder }),
+    issuerVerified: passed('on_chain') && passed('issuer_root'),
     network,
   };
+}
+
+/** The 32 one-byte words at `offset` as 0x-hex, or undefined when a word is not a byte. */
+function readNullifier(words: readonly string[], offset: number): string | undefined {
+  try {
+    return `0x${toHex(readBytes(words, offset, 32))}`;
+  } catch {
+    return undefined;
+  }
 }
 
 function runChecks(request: VerifyRequest, answer: VerifyAnswer, options: CheckOptions): Checked {
@@ -273,20 +351,18 @@ function runChecks(request: VerifyRequest, answer: VerifyAnswer, options: CheckO
     return 'ok';
   })) return { checks, network: net };
 
-  let nullifier: string | undefined;
-  try {
-    nullifier = `0x${toHex(readBytes(words, layout.nullifier, 32))}`;
-  } catch {
-    nullifier = undefined;
-  }
-  circuitChecks(checks, id, layout, words, request.inputs);
-  return { checks, nullifier, network: net, proof: { hex: answer.proof!, words } };
+  const nullifier = readNullifier(words, layout.nullifier);
+  const nullifierHolder = readNullifier(words, layout.nullifierHolder);
+  circuitChecks(checks, id, layout, words, request.inputs, options.environment, network);
+  return { checks, nullifier, nullifierHolder, network: net, proof: { hex: answer.proof!, words } };
 }
 
 /**
  * Every check `verifyAnswer` makes EXCEPT the proof itself: the answer's
- * status, circuit, public-input shape, and that the public inputs say what the
- * request asked (scope, age or region, year). No network call. `valid` here
+ * status, circuit, public-input shape, that the public inputs say what the
+ * request asked (scope, birth-date conditions or areas), and that they name
+ * the environment's accepted issuer root, its status key and today. No
+ * network call. `valid` here
  * means the answer is for this request; it says nothing about the proof.
  *
  * For a caller that checks the proof another way (off-chain, with

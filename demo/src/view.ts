@@ -145,7 +145,8 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
         const entries: Array<[string, string, string?]> = outcome.checks
           .filter((c) => c.name !== 'on_chain')
           .map((c) => [checkLabel(c.name), c.ok ? `통과 · ${c.detail}` : `실패 · ${c.detail}`, c.ok ? 'pass' : 'fail']);
-        if (outcome.nullifier) entries.push(['중복 확인 값', outcome.nullifier]);
+        if (outcome.nullifier) entries.push(['중복 확인 값 (이름·생년월일)', outcome.nullifier]);
+        if (outcome.nullifierHolder) entries.push(['중복 확인 값 (신분증 소지자)', outcome.nullifierHolder]);
         box.append(rows(doc, entries, 'meta checks'));
       }
     }

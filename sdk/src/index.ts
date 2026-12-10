@@ -1,4 +1,4 @@
-export { CIRCUITS, NETWORKS, lookupCircuit, lookupNetwork } from './circuits.js';
+export { CIRCUITS, NETWORKS, lookupCircuit, lookupNetwork, lookupIssuerRoot, checkStatusKey } from './circuits.js';
 export type { CircuitId, CircuitLayout, Environment, Network } from './circuits.js';
 export {
   SI_DO, MAX_TEXT_LENGTH, MAX_REGIONS, MAX_REGION_WORDS, MAX_REGION_BYTES,
@@ -28,5 +28,5 @@ export type { FormLanguage, What, Row, Block, ConditionForm, PresetKey, PresetUn
 export { RelayClient, RelayError, TERMINAL, isTerminal } from './relay.js';
 export { checkReturnScheme, detectReturnScheme, MAX_RETURN_SCHEME_LENGTH } from './returnScheme.js';
 export type { CreatedRequest, RelayClientOptions, RelayErrorKind, RequestStatus, Status, Terminal } from './relay.js';
-export { checkAnswer, verifyAnswer, verifyOnChain, encodeVerifyCall, scopeHash, regionEntryHash, regionSetHash, regionSetBytes, koreanYear, readBytes } from './verify.js';
+export { checkAnswer, verifyAnswer, verifyOnChain, encodeVerifyCall, scopeHash, regionEntryHash, regionSetHash, regionSetBytes, koreanYear, readBytes, checkValidOn, VALID_ON_SLACK_DAYS } from './verify.js';
 export type { Check, CheckOptions, VerifyAnswer, VerifyOptions, VerifyOutcome, VerifyRequest } from './verify.js';

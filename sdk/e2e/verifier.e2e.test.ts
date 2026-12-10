@@ -6,13 +6,14 @@
  * 1.0.0 / bb 6.0.0), the same build the verifiers were deployed from. They
  * are binary files exactly as bb writes them: `proof` raw bytes,
  * `public_inputs` 32-byte words.
- * The age fixture's Prover.toml sets age_threshold = 41 and current_year =
- * 2026, which pins the layout offsets against a real proof.
+ * They come from circuits/mdl/scripts/gen.mjs defaults: the test issuer key's
+ * tree, the throwaway status key, valid_on 20261210, born in 1985 (age),
+ * 경기도 (region). Which pins the layout offsets against a real proof.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CIRCUITS, NETWORKS, type CircuitId } from '../src/circuits';
 import { conditionSetHash, type BirthCondition } from '../src/conditions';
 
@@ -66,22 +67,32 @@ describe('real proofs on the deployed verifiers', () => {
     expect(Array.from(readBytes(words, 0, 4))).toEqual([95, 31, 242, 61]); // Prover.toml scope[0..4]
   });
 
-  it('the region fixture proves a building in a complex, the areas the SDK hashes', () => {
+  it('the region fixture proves the area the SDK hashes', () => {
     const { words } = load('mdl_kr_region');
     const { regionSet } = CIRCUITS.mdl_kr_region.extra;
-    const area = { area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을 아파트', building: '101동' };
+    const area = { area: '경기도' };
     expect(Array.from(readBytes(words, regionSet!.offset, regionSet!.words))).toEqual(Array.from(regionSetHash([area])));
   });
 
-  it('verifyAnswer runs the whole path on a real proof; only the scope it cannot know fails', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('verifyAnswer runs the whole path on a real proof; it refuses the scope it cannot know and the test tree and status key', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T03:00:00Z'));
     const { proof, words } = load('mdl_kr_age');
     const out = await verifyAnswer(
       { circuitId: 'mdl_kr_age', inputs: { scope: 'not-the-fixture-scope', label: '1985년생', conditions: FIXTURE_CONDITIONS } },
       { status: 'completed', circuit: 'mdl_kr_age', proof, publicInputs: words },
       { environment: 'staging' },
     );
-    expect(out.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope']);
+    expect(out.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['scope', 'issuer_root', 'status_key']);
+    expect(out.checks.find((c) => c.name === 'valid_on')).toMatchObject({ ok: true });
     expect(out.checks.find((c) => c.name === 'on_chain')).toMatchObject({ ok: true });
     expect(out.nullifier).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(out.nullifierHolder).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(out.nullifierHolder).not.toBe(out.nullifier);
+    expect(out.issuerVerified).toBe(false);
   });
 });
