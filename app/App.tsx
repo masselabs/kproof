@@ -8,7 +8,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {useTranslation} from 'react-i18next';
 import {handleOpenedUrl} from './src/app/deepLinks';
-import {removeOldCircuitDownloads} from './src/app/deps';
+import {removeOldCircuitDownloads, statusCheck} from './src/app/deps';
 import {session, useSession} from './src/state/session';
 import type {RootStackParamList, TabParamList} from './src/navigation/types';
 import {ErrorModal} from './src/ui/ErrorModal';
@@ -104,10 +104,20 @@ function useAppLifecycle() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'background') session.background(Date.now());
-      if (next === 'active') session.foreground(Date.now());
+      if (next === 'active') {
+        session.foreground(Date.now());
+        // Still unlocked: check now. Locked again: the unlock below checks.
+        if (!session.get().lock.locked) void statusCheck.run('foreground');
+      }
     });
     return () => sub.remove();
   }, []);
+
+  // Launch, and every unlock after the app locked: the vault is readable only now.
+  const locked = useSession((s) => s.lock.locked);
+  useEffect(() => {
+    if (!locked) void statusCheck.run('unlock');
+  }, [locked]);
 
   useEffect(() => {
     Linking.getInitialURL().then(

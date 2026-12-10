@@ -15,8 +15,8 @@
  *      key; the native module unwraps them and the body is decrypted HERE;
  *   5. the card is built from the credentials, on the phone;
  *   6. POST {server}/sp/v1/revocation-checks with the credential ids only;
- *      the ids are kept with the card, so their status is asked again
- *      before every proof (credentialStatus.ts);
+ *      the ids are kept with the card, and a signed status statement for
+ *      them is fetched when the card has none valid today (statusRefresh.ts);
  *   7. GET {server}/sp/v1/issuer-keys with the issuer's DID only, and the
  *      government signature on each credential entry is checked HERE
  *      (issuerSignatureCheck.ts; whether a failure stops the import is

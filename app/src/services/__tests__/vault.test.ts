@@ -1,3 +1,4 @@
+import {statementFor} from './statusFixtures';
 import {AppError} from '../../errors';
 import {EMPTY_VAULT, VAULT_SERVICE, openVault, parseVault, withCard, withIdentity, withoutCard, withoutIdentity, writeVault, type KeychainPort} from '../vault';
 import type {StoredCard} from '../importCard';
@@ -228,15 +229,16 @@ describe('the phone identity verification in the vault item', () => {
   });
 });
 
-describe('the credential ids and the no-longer-valid mark on a card', () => {
+describe('the credential ids and the status statement on a card', () => {
   test('kept on the card and read back; a card without them reads as before', async () => {
     const {kc} = fakeKeychain();
-    const kept: StoredCard = {...card, vcIds: ['vc-synthetic-0001', 'vc-synthetic-0002'], notValidSince: '2026-12-10T01:02:03.000Z'};
+    const ids = ['vc-synthetic-0001', 'vc-synthetic-0002'];
+    const kept: StoredCard = {...card, vcIds: ids, statusStatement: statementFor(ids, Date.UTC(2026, 11, 10))};
     await writeVault(kc, withCard(EMPTY_VAULT, kept));
     expect((await openVault(kc, PROMPT)).cards).toEqual([kept]);
     const plain = parseVault(JSON.stringify({v: 1, cards: [card]})).cards[0];
     expect('vcIds' in plain).toBe(false);
-    expect('notValidSince' in plain).toBe(false);
+    expect('statusStatement' in plain).toBe(false);
   });
 
   test.each([
@@ -252,10 +254,30 @@ describe('the credential ids and the no-longer-valid mark on a card', () => {
     expect(() => parseVault(JSON.stringify({v: 1, cards: [{...card, vcIds}]}))).toThrow(expect.objectContaining({code: 'E4003'}));
   });
 
-  test.each([['empty', ''], ['a date only', '2026-12-10'], ['not a date', '2026-13-40T00:00:00Z'], ['a number', 1], ['null', null]])(
-    'a malformed mark (%s) is E4003',
-    (_label, notValidSince) => {
-      expect(() => parseVault(JSON.stringify({v: 1, cards: [{...card, notValidSince}]}))).toThrow(expect.objectContaining({code: 'E4003'}));
-    },
-  );
+  test('a statement that does not fit is left off and the card kept: it gets a new one at the next check', () => {
+    const ids = ['vc-synthetic-0001', 'vc-synthetic-0002'];
+    const st = statementFor(ids, Date.UTC(2026, 11, 10));
+    for (const bad of [
+      {...st, signatures: st.signatures.slice(0, 1)},
+      {...st, keyId: 'A'.repeat(43)},
+      {...st, notAfter: '2026-12-16'},
+      {...st, extra: 1},
+      'x',
+      null,
+    ]) {
+      const read = parseVault(JSON.stringify({v: 1, cards: [{...card, vcIds: ids, statusStatement: bad}]})).cards[0];
+      expect(read.vcIds).toEqual(ids);
+      expect(read.statusStatement).toBeUndefined();
+    }
+    // signatures for other ids than the card's: a statement for two credentials on a one-credential card
+    expect(parseVault(JSON.stringify({v: 1, cards: [{...card, vcIds: ids.slice(0, 1), statusStatement: st}]})).cards[0].statusStatement).toBeUndefined();
+    // a statement on a card without ids is not kept
+    expect(parseVault(JSON.stringify({v: 1, cards: [{...card, statusStatement: st}]})).cards[0].statusStatement).toBeUndefined();
+  });
+
+  test('a mark written by the earlier per-proof check is ignored, the card kept', () => {
+    const read = parseVault(JSON.stringify({v: 1, cards: [{...card, vcIds: ['vc-a'], notValidSince: '2026-12-10T01:02:03.000Z'}]})).cards[0];
+    expect('notValidSince' in read).toBe(false);
+    expect(read.vcIds).toEqual(['vc-a']);
+  });
 });

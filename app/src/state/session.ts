@@ -9,6 +9,7 @@ import type {ErrorCode} from '../errors';
 import type {DeviceSecurity, Vault} from '../services/vault';
 import type {InAppRequest} from '../services/inAppProof';
 import type {ReturnNoticeKind} from '../services/returnToRequester';
+import type {CardTypeKey} from '../config/cardTypes';
 
 export interface ShownError {
   code: ErrorCode;
@@ -41,6 +42,14 @@ export interface SessionState {
   error: ShownError | null;
   /** "Go back yourself" after an answer, when the app could not switch by itself. */
   returnNotice: ReturnNoticeKind | null;
+  /** The cards' status statements: a check running, and the cards the last check could not refresh. */
+  statusCheck: StatusCheckState;
+}
+
+export interface StatusCheckState {
+  checking: boolean;
+  /** Card types whose statement is still missing or expired because the last check got no answer. */
+  failed: CardTypeKey[];
 }
 
 let state: SessionState = {
@@ -55,6 +64,7 @@ let state: SessionState = {
   requestFocus: 0,
   error: null,
   returnNotice: null,
+  statusCheck: {checking: false, failed: []},
 };
 const errorClearedWaiters: Array<() => void> = [];
 const listeners = new Set<() => void>();
@@ -157,6 +167,9 @@ export const session = {
   },
   clearReturnNotice(): void {
     set({returnNotice: null});
+  },
+  setStatusCheck(statusCheck: StatusCheckState): void {
+    set({statusCheck});
   },
 };
 

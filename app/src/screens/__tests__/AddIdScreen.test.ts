@@ -53,7 +53,8 @@ jest.mock('../../config/buildEnv', () => {
     },
   };
 });
-jest.mock('../../app/deps', () => ({idImportDeps: () => mockDeps}));
+const mockStatusRun = jest.fn(async (_reason: string) => undefined);
+jest.mock('../../app/deps', () => ({idImportDeps: () => mockDeps, statusCheck: {run: (reason: string) => mockStatusRun(reason)}}));
 jest.mock('../../services/keychainAdapter', () => ({
   keychain: {
     getSupportedBiometryType: async () => 'FaceID',
@@ -141,6 +142,7 @@ beforeEach(async () => {
   mockDeps = null;
   mockWrites = [];
   mockGoBack.mockReset();
+  mockStatusRun.mockClear();
   mockRouteParams = undefined;
   session.clearError();
   session.unlocked({v: 1, cards: []});
@@ -284,6 +286,8 @@ describe('the session request carries the picked type\'s service code', () => {
     expect(session.get().vault?.cards.map((c) => c.type)).toEqual([key]);
     expect(mockWrites).toHaveLength(1);
     expect(mockGoBack).toHaveBeenCalledTimes(1);
+    // the new card's first status statement is asked for right away
+    expect(mockStatusRun).toHaveBeenCalledWith('import');
   });
 
   it('the ID app returning another type is E6007 naming both; nothing is stored', async () => {

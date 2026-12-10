@@ -10,7 +10,8 @@ const mockProofRequest = jest.fn(async (_url: string, _origin?: string) => 'show
 const mockShowError = jest.fn();
 
 jest.mock('../incoming', () => ({createIncomingHandler: () => (url: string, origin: string) => mockProofRequest(url, origin)}));
-jest.mock('../deps', () => ({answered: {}, answerFlowDeps: {}}));
+const mockStatusRun = jest.fn(async (_reason: string) => undefined);
+jest.mock('../deps', () => ({answered: {}, answerFlowDeps: {}, statusCheck: {run: (reason: string) => mockStatusRun(reason)}}));
 jest.mock('../../services/answerFlow', () => ({decline: jest.fn()}));
 jest.mock('../../services/relayAnswer', () => ({isClaimed: () => false}));
 jest.mock('../../config/buildEnv', () => ({currentEnv: () => ({})}));
@@ -19,6 +20,7 @@ jest.mock('../../state/session', () => ({session: {showError: (code: string, det
 beforeEach(() => {
   mockProofRequest.mockClear();
   mockShowError.mockClear();
+  mockStatusRun.mockClear();
 });
 
 describe('handleOpenedUrl', () => {
@@ -57,5 +59,11 @@ describe('handleOpenedUrl', () => {
     // A link the OS opened: the app goes back to whoever opened it after answering.
     expect(new Set(mockProofRequest.mock.calls.map((c) => c[1]))).toEqual(new Set(['link']));
     expect(mockShowError).not.toHaveBeenCalled();
+  });
+
+  it('every opened link, of every kind, brings expired status statements up to date once', async () => {
+    const urls = ['kproof://verify?success=true', 'kproof://identity', 'kproof://proof-request?data=x', ''];
+    for (const url of urls) await handleOpenedUrl(url);
+    expect(mockStatusRun.mock.calls).toEqual(urls.map(() => ['link']));
   });
 });

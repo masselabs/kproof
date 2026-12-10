@@ -13,6 +13,9 @@
  *   race      → a second confirm tap after the first writes once
  *   failure   → a Keychain write that fails shows E5001 and keeps the card in memory
  *   UTF-8     → both languages: the label is short and does not carry the card name
+ *   status    → a card whose status statement is missing or expired says so: a spinner
+ *               while a check runs, otherwise "needs a check" with a retry; a current
+ *               statement or a card without credential ids shows neither
  *   N/A authz / hostile input / large input: no input and no roles on this screen
  */
 import React from 'react';
@@ -29,6 +32,7 @@ jest.mock('react-native', () => {
     Text: 'Text',
     Pressable: 'Pressable',
     ScrollView: 'ScrollView',
+    ActivityIndicator: 'ActivityIndicator',
     // Children exist only while the sheet is shown, as on a device.
     Modal: ({visible, children}: {visible: boolean; children: unknown}) => (visible ? R.createElement('Modal', null, children) : null),
     StyleSheet: {create: (s: unknown) => s, absoluteFill: {}, absoluteFillObject: {}},
@@ -37,6 +41,8 @@ jest.mock('react-native', () => {
 jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect', SvgXml: 'SvgXml'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('@react-navigation/native', () => ({useNavigation: () => ({navigate: mockNavigate})}));
+const mockStatusRun = jest.fn(async (_reason: string) => undefined);
+jest.mock('../../app/deps', () => ({statusCheck: {run: (reason: string) => mockStatusRun(reason)}}));
 jest.mock('../../services/keychainAdapter', () => ({
   keychain: {
     getSupportedBiometryType: async () => 'FaceID',
@@ -56,6 +62,7 @@ import i18n from '../../i18n';
 import type {StoredCard} from '../../services/importCard';
 import {session} from '../../state/session';
 import {HomeScreen} from '../HomeScreen';
+import {statementFor} from '../../services/__tests__/statusFixtures';
 
 const RESIDENT: StoredCard = {
   type: 'comrc_v1_5',
@@ -190,5 +197,45 @@ describe('confirming the removal', () => {
     await press(byTestId(root, 'remove-sheet-confirm'));
     expect(session.get().error?.code).toBe('E5001');
     expect(session.get().vault?.cards).toHaveLength(2);
+  });
+});
+
+describe('the card\'s status statement', () => {
+  const IDS = ['vc-synthetic-0001'];
+  const withIds = (over: Partial<StoredCard> = {}): StoredCard => ({...RESIDENT, vcIds: IDS, ...over});
+  const has = (root: ReactTestRenderer, id: string) => root.root.findAll((n) => n.props.testID === id && isHost(n, 'View')).length > 0;
+
+  beforeEach(() => {
+    mockStatusRun.mockClear();
+    session.setStatusCheck({checking: false, failed: []});
+  });
+
+  it.each(['en', 'ko'] as const)('checking: a spinner and "checking the ID\'s status" (%s)', async (lang) => {
+    await i18n.changeLanguage(lang);
+    session.unlocked({v: 1, cards: [withIds()]});
+    session.setStatusCheck({checking: true, failed: []});
+    const root = await render();
+    expect(has(root, 'card-status-checking')).toBe(true);
+    expect(root.root.findAll((n) => isHost(n, 'ActivityIndicator'))).toHaveLength(1);
+    expect(textOf(root.root.find((n) => n.props.testID === 'card-status-checking' && isHost(n, 'View')))).toBe(lang === 'en' ? "Checking the ID's status" : '신분증 상태 확인 중');
+    expect(has(root, 'card-status-needed')).toBe(false);
+  });
+
+  it('not checking and still expired: "needs a check", and retry runs a check', async () => {
+    session.unlocked({v: 1, cards: [withIds()]});
+    session.setStatusCheck({checking: false, failed: ['comrc_v1_5']});
+    const root = await render();
+    expect(has(root, 'card-status-needed')).toBe(true);
+    await press(byTestId(root, 'card-status-retry'));
+    expect(mockStatusRun).toHaveBeenCalledWith('retry');
+  });
+
+  it('a current statement, or a card without credential ids, shows neither', async () => {
+    session.unlocked({v: 1, cards: [withIds({statusStatement: statementFor(IDS, Date.now())})]});
+    let root = await render();
+    expect(has(root, 'card-status-checking') || has(root, 'card-status-needed')).toBe(false);
+    session.unlocked({v: 1, cards: [RESIDENT]});
+    root = await render();
+    expect(has(root, 'card-status-checking') || has(root, 'card-status-needed')).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import {currentEnv} from '../config/buildEnv';
 import {decline} from '../services/answerFlow';
 import {isClaimed} from '../services/relayAnswer';
 import {session} from '../state/session';
-import {answered, answerFlowDeps} from './deps';
+import {answered, answerFlowDeps, statusCheck} from './deps';
 import {deliverIdAppReturn, isIdAppReturn} from '../services/idAppReturn';
 import {isIdentityReturn} from '../services/identityPage';
 import {createIncomingHandler} from './incoming';
@@ -55,6 +55,9 @@ export const handleIncomingUrl = handleInAppUrl;
  * nothing; everything else is a proof request.
  */
 export async function handleOpenedUrl(url: string): Promise<void> {
+  // Entering by any link is a moment to bring expired status statements up to
+  // date (a request may follow at once); it runs beside the link's handling.
+  void statusCheck.run('link');
   // A bank or certificate app returning to phone identity verification: the
   // OS has already brought the app forward and the page carries on by itself.
   if (isIdentityReturn(url)) return;

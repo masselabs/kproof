@@ -27,6 +27,7 @@ jest.mock('react-native', () => {
     Text: 'Text',
     Pressable: 'Pressable',
     ScrollView: 'ScrollView',
+    ActivityIndicator: 'ActivityIndicator',
     Modal: ({visible, children}: {visible: boolean; children: unknown}) => (visible ? R.createElement('Modal', null, children) : null),
     StyleSheet: {create: (s: unknown) => s, absoluteFill: {}, absoluteFillObject: {}},
     Linking: {openURL: (u: string) => mockOpenURL(u)},
@@ -36,6 +37,7 @@ jest.mock('react-native-svg', () => ({__esModule: true, default: 'Svg', Svg: 'Sv
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('@react-navigation/native', () => ({useNavigation: () => ({navigate: mockNavigate, goBack: mockGoBack})}));
 jest.mock('../../services/keychainAdapter', () => ({keychain: {}}));
+jest.mock('../../app/deps', () => ({statusCheck: {run: async () => undefined}}));
 jest.mock('../../config/buildEnv', () => {
   const {getEnv} = jest.requireActual('../../config/env');
   return {currentEnv: () => ({...getEnv('staging'), demoUrl: mockDemoUrl})};

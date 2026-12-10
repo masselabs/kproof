@@ -9,6 +9,7 @@ import type {CircuitStorage} from '../circuitFiles';
 import type {Vault} from '../vault';
 import {memoryKv} from '../../testing/memoryKv';
 import type {IdentityRecord} from '../../domain/identityStatement';
+import {fakeStatusServer, statementFor} from './statusFixtures';
 
 /** The test clock (setup's now) is 2026-10-27T12:00:00Z. */
 const NOW_MS = Date.parse('2026-10-27T12:00:00.000Z');
@@ -59,7 +60,7 @@ const request: ProofRequest = {
 };
 
 const vault: Vault = verified([
-  {type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}},
+  {type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, statusStatement: statementFor(VC_IDS, NOW_MS), fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}},
 ]);
 
 /** An Android-shaped package (every file copied out) whose files all match the pinned digests. */
@@ -90,8 +91,16 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
   const posts: Array<Record<string, unknown>> = [];
   const kv = memoryKv();
   const order: string[] = [];
-  /** Every credential status call: the arguments, and how many relay posts had been made by then. */
-  const statusCalls: Array<{args: unknown[]; postsBefore: number}> = [];
+  /** Every status server call, with how many relay posts had been made by then. */
+  const statusServer = fakeStatusServer(IMPORT_ORIGIN, () => NOW_MS);
+  const statusCalls: Array<{method: string; path: string; body: unknown; postsBefore: number}> = [];
+  const serverFetch = statusServer.fetch;
+  const statusFetch = (async (url: string, init?: RequestInit) => {
+    const r = await serverFetch(url, init);
+    const last = statusServer.sent[statusServer.sent.length - 1];
+    statusCalls.push({...last, postsBefore: posts.length});
+    return r;
+  }) as unknown as typeof fetch;
   const saved: Vault[] = [];
   const deps: AnswerFlowDeps = {
     relay: {
@@ -131,22 +140,11 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
     ciSlotPrecedence: ['name_birth_rrn', 'ci'],
     importOrigin: IMPORT_ORIGIN,
     identityOrigin: IDENTITY_ORIGIN,
-    credentialStatus: async (...args: unknown[]) => {
-      statusCalls.push({args, postsBefore: posts.length});
-      const ids = args[0] as string[];
-      return {accepted: true, statuses: ids.map(() => 'ACTIVE')};
-    },
+    statusRefresh: {fetch: statusFetch, serverOrigin: IMPORT_ORIGIN, sleep: async () => undefined, now: () => NOW_MS, log: () => undefined},
     saveVault: async (v) => void saved.push(v),
     ...over,
   };
-  if (over.credentialStatus) {
-    const inner = over.credentialStatus;
-    deps.credentialStatus = async (...args: unknown[]) => {
-      statusCalls.push({args, postsBefore: posts.length});
-      return inner(...(args as [string[]]));
-    };
-  }
-  return {deps, posts, kv, order, statusCalls, saved};
+  return {deps, posts, kv, order, statusCalls, saved, statusServer};
 }
 
 /** The 88 ci bytes in a flat input array, as hex, at the circuit's `ci` offset (mdlInputs.ts layouts). */
@@ -523,74 +521,90 @@ describe('phone identity verification before any proof', () => {
   });
 });
 
-describe('credential status before every proof', () => {
+describe('the status statement at proof time', () => {
   const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}};
+  const credentialCalls = (calls: Array<{path: string}>) => calls.filter((c) => c.path === '/sp/v1/credential-status');
 
-  test('every credential accepted: the proof proceeds; the check ran exactly once, before the relay heard anything, with the ids only', async () => {
-    const {deps, posts, statusCalls, saved} = setup({openVault: async () => verified([card])});
-    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    expect(statusCalls).toEqual([{args: [VC_IDS], postsBefore: 0}]);
+  test('a statement valid today: no call at all, the proof proceeds and the status step is skipped', async () => {
+    const steps: string[] = [];
+    const {deps, posts, statusCalls, saved} = setup({openVault: async () => verified([{...card, statusStatement: statementFor(VC_IDS, NOW_MS)}])});
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', (s) => void steps.push(s))).toMatchObject({ok: true});
+    expect(statusCalls).toEqual([]);
+    expect(steps[0]).toBe('files');
     expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
-    // nothing about the person goes with the ids
-    expect(JSON.stringify(statusCalls)).not.toMatch(/홍길동|19900101|9001011234567|성남/);
     expect(saved).toEqual([]);
   });
 
-  test('two proofs make two checks: one per proof start, never cached', async () => {
-    const {deps, statusCalls} = setup({openVault: async () => verified([card])});
+  test('two proofs on one valid statement make no calls (never one per proof)', async () => {
+    const {deps, statusCalls} = setup({openVault: async () => verified([{...card, statusStatement: statementFor(VC_IDS, NOW_MS)}])});
     await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
     resetClaimsForTests();
     await approveAndProve(deps, {...request, requestId: '4f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5c'}, 'comrc_v1_5', () => undefined);
-    expect(statusCalls).toHaveLength(2);
+    expect(statusCalls).toEqual([]);
   });
 
-  test('one credential not accepted: E2006, nothing sent, nothing proved, the card is marked', async () => {
-    const {deps, posts, order, saved} = setup({
-      openVault: async () => verified([card]),
-      credentialStatus: async () => ({accepted: false, statuses: ['ACTIVE', 'SUSPEND']}),
-    });
+  test.each([
+    ['missing', undefined],
+    ['expired yesterday', statementFor(VC_IDS, NOW_MS - 7 * 86_400_000)],
+    ['not yet valid', statementFor(VC_IDS, NOW_MS + 86_400_000)],
+  ])('a statement %s: refreshed first (status step), stored, then proved; ids only, before the relay hears anything', async (_label, statusStatement) => {
+    const steps: string[] = [];
+    const {deps, posts, statusCalls, saved} = setup({openVault: async () => verified([{...card, ...(statusStatement && {statusStatement})}])});
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', (s) => void steps.push(s))).toMatchObject({ok: true});
+    expect(steps.slice(0, 2)).toEqual(['status', 'files']);
+    expect(credentialCalls(statusCalls)).toEqual([{method: 'POST', path: '/sp/v1/credential-status', body: {vcIds: VC_IDS}, postsBefore: 0}]);
+    expect(JSON.stringify(statusCalls)).not.toMatch(/홍길동|19900101|9001011234567|성남/);
+    expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].cards[0].statusStatement).toMatchObject({notBefore: '20261027', notAfter: '20261102'});
+    expect(saved[0].identity).toBeDefined();
+  });
+
+  test('revoked: E2006, the card is DELETED, nothing sent, nothing proved', async () => {
+    const {deps, posts, order, saved, statusServer} = setup({openVault: async () => verified([card])});
+    statusServer.statuses.set(VC_IDS[1], 'SUSPEND');
     const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
     expect(r).toMatchObject({ok: false, answered: false, code: 'E2006'});
     expect(posts).toHaveLength(0);
-    // nothing proved: the prover was never reached
     expect(order).toEqual([]);
     expect(saved).toHaveLength(1);
-    expect(saved[0].cards[0]).toMatchObject({type: 'comrc_v1_5', vcIds: VC_IDS, notValidSince: '2026-10-27T12:00:00.000Z'});
+    expect(saved[0].cards).toEqual([]);
     // the identity verification is kept
     expect(saved[0].identity).toBeDefined();
   });
 
-  test('a mark that fails to save still stops the proof with E2006', async () => {
-    const {deps, posts} = setup({
-      openVault: async () => verified([card]),
-      credentialStatus: async () => ({accepted: false, statuses: ['REMOVE']}),
-      saveVault: async () => Promise.reject(new Error('keychain write failed')),
-    });
+  test('a deletion that fails to save still stops the proof with E2006', async () => {
+    const {deps, posts, statusServer} = setup({openVault: async () => verified([card]), saveVault: async () => Promise.reject(new Error('keychain write failed'))});
+    statusServer.statuses.set(VC_IDS[0], 'REMOVE');
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2006'});
     expect(posts).toHaveLength(0);
   });
 
-  test('a marked card whose credentials are accepted again proves and the mark is cleared', async () => {
-    const {deps, saved} = setup({openVault: async () => verified([{...card, notValidSince: '2026-10-26T00:00:00.000Z'}])});
+  test('a new statement that fails to save does not stop the proof (it is fetched again next time)', async () => {
+    const {deps, posts} = setup({openVault: async () => verified([card]), saveVault: async () => Promise.reject(new Error('keychain write failed'))});
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    expect(saved).toHaveLength(1);
-    expect(saved[0].cards[0].notValidSince).toBeUndefined();
+    expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
   });
 
   test.each([
-    ['a network failure', new AppError('E2007', 'credential-status: network error (TypeError, 3 tries)')],
-    ['an unexpected throw', new Error('bug')],
-  ])('%s: E2007, retryable, nothing sent, nothing proved, the card is not marked', async (_label, err) => {
-    const {deps, posts, order, saved} = setup({openVault: async () => verified([card]), credentialStatus: async () => Promise.reject(err)});
+    ['no network', (s: ReturnType<typeof fakeStatusServer>) => void (s.offline = true)],
+    ['the server cannot sign (502)', (s: ReturnType<typeof fakeStatusServer>) => void (s.override = () => ({status: 502, body: {reason: 'status_unavailable'}}))],
+    ['a malformed answer', (s: ReturnType<typeof fakeStatusServer>) => void (s.override = () => ({status: 200, body: {accepted: true}}))],
+  ])('%s: E2007, retryable, the card kept, nothing sent, nothing proved', async (_label, breakIt) => {
+    const {deps, posts, order, saved, statusServer} = setup({openVault: async () => verified([card])});
+    breakIt(statusServer);
     const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
     expect(r).toMatchObject({ok: false, answered: false, code: 'E2007'});
     expect(posts).toHaveLength(0);
-    // nothing proved: the prover was never reached
     expect(order).toEqual([]);
     expect(saved).toEqual([]);
+    // the same request, retried once the server answers, proves
+    statusServer.offline = false;
+    statusServer.override = null;
+    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
   });
 
-  test('a card without credential ids: E2008 (import again), no check attempted, nothing sent', async () => {
+  test('a card without credential ids: E2008 (import again), no call, nothing sent', async () => {
     const {vcIds: _drop, ...legacy} = card;
     const {deps, posts, statusCalls} = setup({openVault: async () => verified([legacy])});
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2008'});

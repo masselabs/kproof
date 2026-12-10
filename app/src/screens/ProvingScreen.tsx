@@ -17,10 +17,10 @@ import {colors} from '../ui/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const ORDER: ProvingStep[] = ['files', 'inputs', 'prove', 'verify', 'send'];
+const ORDER: ProvingStep[] = ['status', 'files', 'inputs', 'prove', 'verify', 'send'];
 
 /** How far the percentage may count while each step runs; it reaches 100 only when the answer is sent. */
-const CEILING: Record<ProvingStep, number> = {files: 20, inputs: 35, prove: 80, verify: 92, send: 99};
+const CEILING: Record<ProvingStep, number> = {status: 8, files: 20, inputs: 35, prove: 80, verify: 92, send: 99};
 /**
  * One percent per tick. The prover blocks the JS thread, so the count pauses
  * while it runs; when it is far behind its ceiling it ticks faster (still one
@@ -109,6 +109,7 @@ export function ProvingScreen() {
   if (!request) return <View style={styles.root} />;
   const who = serviceName(request.dappName);
   const labels: Record<ProvingStep, string> = {
+    status: t('proving.steps.status'),
     files: t('proving.steps.files'),
     inputs: t('proving.steps.inputs', {what: shortWhat(request.inputs)}),
     prove: t('proving.steps.prove'),

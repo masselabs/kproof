@@ -7,7 +7,7 @@ import {useTranslation} from 'react-i18next';
 import type {CardTypeKey} from '../config/cardTypes';
 import {currentEnv} from '../config/buildEnv';
 import {importableCards} from '../config/env';
-import {idImportDeps} from '../app/deps';
+import {idImportDeps, statusCheck} from '../app/deps';
 import {toAppError} from '../errors';
 import {CardMismatchError} from '../services/importCard';
 import {keychain} from '../services/keychainAdapter';
@@ -58,6 +58,8 @@ export function AddIdScreen() {
       const next = withCard(current, card);
       await writeVault(keychain, next);
       session.setVault(next);
+      // The new card's first status statement, so it can prove straight away.
+      void statusCheck.run('import');
       nav.goBack();
     } catch (err) {
       if (err instanceof CardMismatchError) {

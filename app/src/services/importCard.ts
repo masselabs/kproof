@@ -6,6 +6,7 @@ import {FIRST_BIRTH_DAY} from '@kproof/sdk';
 import {AppError} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 import type {IssuerSignatureRecord} from './issuerSignatureCheck';
+import type {CardStatusStatement} from '../domain/statusStatement';
 
 /** The mobile ID app sent a card of another type than the person chose. */
 export class CardMismatchError extends AppError {
@@ -51,17 +52,17 @@ export interface StoredCard {
   issuerSignature?: IssuerSignatureRecord;
   /**
    * The ids of the credentials the card was built from, and nothing else
-   * about them: the status of each is asked again before every proof
-   * (services/credentialStatus.ts). A card stored before the ids were kept
-   * has none and must be imported again before it can prove (E2008).
+   * about them: they are what the server is asked about for a status
+   * statement (services/statusRefresh.ts). A card stored before the ids were
+   * kept has none and must be imported again before it can prove (E2008).
    */
   vcIds?: string[];
   /**
-   * When a status check before a proof last found a credential no longer
-   * accepted (revoked or suspended): the card is shown as no longer valid.
-   * Cleared when a later check accepts every credential again.
+   * The server's signed statement that every credential was accepted, valid
+   * for a window of KST days (domain/statusStatement.ts). Absent until the
+   * first check; a card proves only while it covers today.
    */
-  notValidSince?: string;
+  statusStatement?: CardStatusStatement;
 }
 
 /** Whether a card was imported through this build's import server (exact origin match; absent is no). */

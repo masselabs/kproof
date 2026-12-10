@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {Image, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
@@ -14,6 +14,8 @@ import {session, useSession} from '../state/session';
 import {toAppError} from '../errors';
 import {keychain} from '../services/keychainAdapter';
 import {withoutCard, writeVault} from '../services/vault';
+import {cardStatusState} from '../services/statusRefresh';
+import {statusCheck} from '../app/deps';
 import type {RootStackParamList} from '../navigation/types';
 import {Chip, ConfirmSheet, DestructiveButton, Icon, InlineButton, Panel, PrimaryButton, Txt, Wordmark} from '../ui/components';
 import {birthDots, cardColor, cardName, cardShort, dateDots, maskName} from '../ui/describe';
@@ -73,6 +75,9 @@ export function HomeScreen() {
   };
 
   const frontCard = cards.find((c) => c.type === front) ?? cards[0];
+  const statusChecking = useSession((s) => s.statusCheck.checking);
+  // A card without credential ids never gets a statement; a proof tells the person to import it again (E2008).
+  const frontState = frontCard === undefined ? null : cardStatusState(frontCard, Date.now());
 
   return (
     <SafeAreaView style={styles.root} edges={['top']} testID="home-screen">
@@ -182,10 +187,21 @@ export function HomeScreen() {
                 <Txt size={12} color={colors.muted}>
                   {t('home.receivedFrom', {date: dateDots(frontCard.importedAt)})}
                 </Txt>
-                {frontCard.notValidSince !== undefined && (
-                  <Txt weight="bold" size={13} color={colors.red} testID="card-not-valid">
-                    {t('home.notValid')}
-                  </Txt>
+                {frontState === 'expired' && statusChecking && (
+                  <View style={styles.statusRow} testID="card-status-checking">
+                    <ActivityIndicator size="small" color={colors.blue} />
+                    <Txt size={13} color={colors.muted}>
+                      {t('home.statusChecking')}
+                    </Txt>
+                  </View>
+                )}
+                {frontState === 'expired' && !statusChecking && (
+                  <View style={styles.statusRow} testID="card-status-needed">
+                    <Txt weight="bold" size={13} color={colors.red} style={styles.flex}>
+                      {t('home.statusNeeded')}
+                    </Txt>
+                    <InlineButton label={t('home.statusRetry')} onPress={() => void statusCheck.run('retry')} testID="card-status-retry" />
+                  </View>
                 )}
                 {signatureLines(t, frontCard.issuerSignature).map((line) => (
                   <Txt key={line} size={12} color={colors.muted} testID="card-signature">
@@ -222,6 +238,7 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  statusRow: {flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4},
   root: {flex: 1, backgroundColor: colors.paper},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12},
   round: {

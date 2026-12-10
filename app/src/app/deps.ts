@@ -18,11 +18,12 @@ import {createAttestation} from '../services/appAttestation';
 import {androidIntegrity, iosIntegrity} from '../services/appAttestationAdapter';
 import {sessionKey} from '../services/sessionKeyAdapter';
 import type {RelayDeps} from '../services/relayAnswer';
-import {openVault, withIdentity, writeVault} from '../services/vault';
+import {openVault, withIdentity, writeVault, type Vault} from '../services/vault';
 import {identityRow} from '../config/env';
 import type {IdentityDeps} from '../services/identityVerification';
 import {session} from '../state/session';
-import {checkCredentialStatus} from '../services/credentialStatus';
+import type {StatusRefreshDeps} from '../services/statusRefresh';
+import {createStatusCheck} from './statusCheck';
 
 export const kv: KeyValueStore = {
   getItem: (k) => AsyncStorage.getItem(k),
@@ -52,6 +53,22 @@ const importLog = (message: string) => {
 
 export const answered = createAnsweredStore(kv, () => Date.now());
 
+/** The status statement calls (services/statusRefresh.ts): this build's import server, the card's credential ids only. */
+const statusRefreshDeps: StatusRefreshDeps = {
+  fetch: (...a) => fetch(...a),
+  serverOrigin: currentEnv().idImport.serverOrigin,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => Date.now(),
+  log,
+};
+
+/** Writes the vault; the in-memory copy follows when unlocked (a locked app holds no cards in memory). */
+async function saveVault(next: Vault): Promise<void> {
+  await writeVault(keychain, next);
+  const now = session.get();
+  if (!now.lock.locked && now.vault !== null) session.setVault(next);
+}
+
 export const relayDeps: RelayDeps = {fetch: (...a) => fetch(...a), answered, log};
 
 export const answerFlowDeps: AnswerFlowDeps = {
@@ -69,15 +86,26 @@ export const answerFlowDeps: AnswerFlowDeps = {
   ciSlotPrecedence: currentEnv().idImport.ciSlotPrecedence,
   importOrigin: currentEnv().idImport.serverOrigin,
   identityOrigin: identityRow(currentEnv()).serverOrigin,
-  credentialStatus: (vcIds) =>
-    checkCredentialStatus({fetch: (...a) => fetch(...a), serverOrigin: currentEnv().idImport.serverOrigin, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))}, vcIds),
-  saveVault: async (next) => {
-    await writeVault(keychain, next);
-    // A locked app holds no cards in memory; the next unlock reads the stored vault.
-    const now = session.get();
-    if (!now.lock.locked && now.vault !== null) session.setVault(next);
-  },
+  statusRefresh: statusRefreshDeps,
+  saveVault,
 };
+
+/**
+ * The cards' status statements, refreshed when missing or expired: after the
+ * unlock, on coming to the foreground, when a link opens the app (App.tsx,
+ * deepLinks.ts), and from the home screen's retry.
+ */
+export const statusCheck = createStatusCheck({
+  refresh: statusRefreshDeps,
+  vault: () => {
+    const now = session.get();
+    return now.lock.locked ? null : now.vault;
+  },
+  save: saveVault,
+  setState: (state) => session.setStatusCheck(state),
+  showError: (code, detail) => session.showError(code, detail),
+  log,
+});
 
 /**
  * Launch-time removal of the circuit files earlier versions downloaded
