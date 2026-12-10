@@ -49,7 +49,12 @@ export interface KeychainPort {
   setGenericPassword(
     username: string,
     password: string,
-    options: {service: string; accessControl: 'BiometryCurrentSet' | 'DevicePasscode'},
+    options: {
+      service: string;
+      accessControl: 'BiometryCurrentSet' | 'DevicePasscode';
+      /** Android: the prompt shown when the write needs a fresh check. */
+      authenticationPrompt?: {title: string; cancel: string};
+    },
   ): Promise<false | object>;
   resetGenericPassword(options: {service: string}): Promise<boolean>;
 }
@@ -160,6 +165,7 @@ export async function writeVault(kc: KeychainPort, vault: Vault, reauth: WriteRe
     kc.setGenericPassword(VAULT_USER, JSON.stringify(vault), {
       service: VAULT_SERVICE,
       accessControl: accessControlFor(security),
+      ...(reauth === null ? {} : {authenticationPrompt: reauth.prompt}),
     });
   const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
   let result: false | object;

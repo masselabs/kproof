@@ -1,0 +1,63 @@
+diff --git a/node_modules/react-native-keychain/android/src/main/java/com/oblador/keychain/cipherStorage/CipherStorageKeystoreAesGcm.kt b/node_modules/react-native-keychain/android/src/main/java/com/oblador/keychain/cipherStorage/CipherStorageKeystoreAesGcm.kt
+index 6b6e626..7f5ae81 100644
+--- a/node_modules/react-native-keychain/android/src/main/java/com/oblador/keychain/cipherStorage/CipherStorageKeystoreAesGcm.kt
++++ b/node_modules/react-native-keychain/android/src/main/java/com/oblador/keychain/cipherStorage/CipherStorageKeystoreAesGcm.kt
+@@ -107,7 +107,14 @@ class CipherStorageKeystoreAesGcm(
+ 
+             handler.askAccessPermissions(context)
+         } catch (fail: Throwable) {
+-            handler.onEncrypt(null, fail)
++            if (key != null && isAuthWindowExpired(fail)) {
++                Log.d(LOG_TAG, "Keystore reports an expired authentication window; asking again", fail)
++                handler.askAccessPermissions(
++                    CryptoContext(safeAlias, key, password.toByteArray(), username.toByteArray(), CryptoOperation.ENCRYPT)
++                )
++            } else {
++                handler.onEncrypt(null, fail)
++            }
+         }
+     }
+ 
+@@ -141,8 +148,13 @@ class CipherStorageKeystoreAesGcm(
+ 
+             handler.askAccessPermissions(context)
+         } catch (fail: Throwable) {
+-            // any other exception treated as a failure
+-            handler.onDecrypt(null, fail)
++            if (key != null && isAuthWindowExpired(fail)) {
++                Log.d(LOG_TAG, "Keystore reports an expired authentication window; asking again", fail)
++                handler.askAccessPermissions(CryptoContext(safeAlias, key, password, username, CryptoOperation.DECRYPT))
++            } else {
++                // any other exception treated as a failure
++                handler.onDecrypt(null, fail)
++            }
+         }
+     }
+ 
+@@ -151,6 +163,26 @@ class CipherStorageKeystoreAesGcm(
+     // region Implementation
+ 
+ 
++    /**
++     * Some Keystore builds (seen on a Galaxy A23, Android 14) refuse a key
++     * whose authentication window has run out with INVALID_AUTHORIZATION_TIMEOUT
++     * ("Invalid user authentication validity duration") at Cipher.init, not
++     * with UserNotAuthenticatedException. Both mean the person must
++     * authenticate again.
++     */
++    private fun isAuthWindowExpired(fail: Throwable): Boolean {
++        var e: Throwable? = fail
++        while (e != null) {
++            if (e is UserNotAuthenticatedException) return true
++            val m = e.message ?: ""
++            if (m.contains("Invalid user authentication validity duration") ||
++                m.contains("INVALID_AUTHORIZATION_TIMEOUT") ||
++                m.contains("Key user not authenticated")) return true
++            e = e.cause
++        }
++        return false
++    }
++
+     /** Get encryption algorithm specification builder instance. */
+     @Throws(GeneralSecurityException::class)
+     override fun getKeyGenSpecBuilder(
