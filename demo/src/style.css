@@ -375,3 +375,9 @@ p.cond-or { margin: 2px 0; justify-self: start; }
   .choices { grid-template-columns: 1fr; }
   .request-side { padding: var(--kp-space-4) var(--kp-space-3); }
 }
+.ticket-title.empty { color: var(--kp-color-on-dark); font-weight: 600; opacity: .7; }
+.field .cond-label-field { margin: 0 0 var(--kp-space-4); }
+.field .cond-label-field input { font-size: 18px; padding: 12px 14px; }
+.cond-lines li.cond-and-line { list-style: none; margin-left: -18px; }
+.cond-and-word { font-size: 13px; font-weight: 700; color: var(--kp-color-muted); }
+.ticket .cond-and-word { color: var(--kp-color-on-dark); }

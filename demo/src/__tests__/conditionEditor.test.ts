@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyForm, startForm, type ConditionForm } from '@kproof/sdk';
-import { mountAgeForm, type AgeFormParts } from '../conditionEditor';
+import { mountAgeForm, renderConditionLines, type AgeFormParts } from '../conditionEditor';
 
 function page(start: ConditionForm) {
   document.body.innerHTML = `
@@ -83,5 +83,26 @@ describe('the demo age form', () => {
     p.click(p.parts.clear);
     expect(p.form.get().blocks).toEqual(emptyForm().blocks);
     expect(p.parts.label.value).toBe('');
+  });
+});
+
+describe('renderConditionLines', () => {
+  it('writes 그리고 before every further line of a group and 또는 between groups, as the app does', () => {
+    const box = document.createElement('div');
+    renderConditionLines(box, [['생년월일 1996.12.11–2006.12.10', '월 01', '일 30'], ['생년월일 1961.12.10 이하']]);
+    const lists = Array.from(box.querySelectorAll('ul.cond-lines'));
+    expect(lists.map((ul) => Array.from(ul.querySelectorAll('li')).map((li) => li.textContent))).toEqual([
+      ['생년월일 1996.12.11–2006.12.10', '그리고 월 01', '그리고 일 30'],
+      ['생년월일 1961.12.10 이하'],
+    ]);
+    expect(Array.from(box.querySelectorAll('.cond-or')).map((e) => e.textContent)).toEqual(['또는']);
+    expect(box.querySelectorAll('li.cond-and-line')).toHaveLength(2);
+  });
+
+  it('one group of one line has neither word; a hostile line stays text', () => {
+    const box = document.createElement('div');
+    renderConditionLines(box, [['<img src=x onerror=alert(1)>']]);
+    expect(box.textContent).toBe('<img src=x onerror=alert(1)>');
+    expect(box.querySelector('img, .cond-or, .cond-and-word')).toBeNull();
   });
 });

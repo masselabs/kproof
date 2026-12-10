@@ -87,11 +87,19 @@ export function renderConditionLines(target: HTMLElement, lines: string[][]): vo
     }
     const ul = doc.createElement('ul');
     ul.className = 'cond-lines';
-    for (const line of group) {
+    // As the app's request screen writes them: a bullet, then 그리고 before every further line of the group.
+    group.forEach((line, i) => {
       const li = doc.createElement('li');
-      li.textContent = line;
+      if (i > 0) {
+        li.className = 'cond-and-line';
+        const and = doc.createElement('span');
+        and.className = 'cond-and-word';
+        and.textContent = T.ui.and;
+        li.append(and, doc.createTextNode(' '));
+      }
+      li.append(doc.createTextNode(line));
       ul.append(li);
-    }
+    });
     target.append(ul);
   });
 }

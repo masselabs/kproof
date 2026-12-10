@@ -410,7 +410,10 @@ function updateTicket(): void {
   const isAge = selected === 'mdl_kr_age';
   const isRegion = selected === 'mdl_kr_region';
   const label = el<HTMLInputElement>('cond-label').value.trim();
-  el('ticket-title').textContent = isAge && label.length > 0 ? label : spec.title;
+  const title = el('ticket-title');
+  // The age request's title is exactly what the title field holds; an empty field shows as empty, not as a stand-in.
+  title.textContent = isAge ? (label.length > 0 ? label : '요청 제목을 적으세요') : spec.title;
+  title.classList.toggle('empty', isAge && label.length === 0);
   const question = el('ticket-question');
   question.textContent = spec.question;
   question.hidden = isAge;
