@@ -2,7 +2,7 @@
 # Gate count and proving size of one or more Noir packages, with the pinned
 # toolchain. Deterministic (no timing), so it is safe on a loaded machine.
 #
-#   scripts/measure-gates.sh <dir> [<dir> ...]    e.g. mdl/kr-age mdl/kr-issuer-sig-probe/birth
+#   scripts/measure-gates.sh <dir> [<dir> ...]    e.g. mdl/kr-age mdl/kr-region
 #
 # A <dir> is relative to circuits/ or absolute. Prints, per package:
 #   circuit_size   `bb gates` circuit_size (gates incl. lookup tables)

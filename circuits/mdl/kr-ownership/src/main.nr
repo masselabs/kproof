@@ -1,63 +1,60 @@
-// KProof: Korea Mobile ID - Ownership predicate (privacy-preserving) v4.
+// KProof: Korea Mobile ID - Ownership predicate v5 (issuer-signed).
 //
-// v4 change: nullifier formula changed to keccak(keccak(ci) || scope),
-// matching the OIDC-domain-attestation pattern. signal_hash removed.
-// cx_integrity_root, cx_jti, cx_pri commented out pending HS256 registration.
+// The prover holds a mobile ID whose `name` and `birth` entries an accepted
+// issuer key signed (tree under `issuer_root`), for one holder, not expired
+// on `valid_on`. The two nullifiers are computed from those signed values
+// (mdl_kr_issuer_sig), not supplied. The credential the two entries share (one
+// VC id) carries a status statement the KProof server signed, whose window
+// holds `valid_on`.
 //
-// The prover holds a valid mobile ID answer. The user (or dApp) decides
-// which attributes to disclose via disclose_flags (NAME / BIRTH / SEX /
-// TELNO bits) and PRE-COMPUTES owner_commit OFF-CIRCUIT as
+// Disclosure: the user (or dApp) decides which attributes to disclose via
+// disclose_flags (NAME / BIRTH / SEX / TELNO bits) and PRE-COMPUTES
+// owner_commit OFF-CIRCUIT as
 //   keccak(flag || masked(name) || masked(telno) || masked(birth) || masked(sex))
-// over the expected attribute values. owner_commit is the only public
-// commitment that travels with the proof; the expected plaintext values
-// are NEVER inputs to the circuit, so the proof and witness contain no
-// user PII.
-//
-// The circuit reproduces the same hash from the mDL values it received
-// (private) and asserts equality with the public owner_commit. A wrong
-// expected tuple yields a wrong owner_commit and verification fails.
-//
-// Anonymous mode (disclose_flags == 0) forces owner_commit = zero.
+// over the expected attribute values. The circuit reproduces the same hash
+// from the values it holds and asserts equality. name and birth are the
+// signed values; telno and sex are NOT on any signed entry, so they are free
+// private inputs and a commitment that discloses them proves nothing about
+// the ID (open item in the design document). KProof answers anonymously
+// (disclose_flags == 0 forces owner_commit = zero).
+// Design: docs/issuer-signature-circuit-design.md in kproof-dev.
 
-use mdl_kr_common::{
-    verify_nullifier,
-    assert_owner_commit,
+use mdl_kr_common::assert_owner_commit;
+use mdl_kr_issuer_sig::{
+    assert_nullifiers, assert_status, assert_status_key, BIRTH_ENTRY_MAX, NAME_ENTRY_MAX,
+    signed_name_birth, SignedEntry, StatusStatement,
 };
 
 fn main(
     // ============ Public Inputs ============
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // signal_hash:       pub [u8; 32],
-    scope:             pub [u8; 32],
-    nullifier_value:   pub [u8; 32],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_integrity_root: pub [u8; 32],
-    disclose_flags:    pub u8,
-    owner_commit:      pub [u8; 32],
+    scope:                pub [u8; 32],
+    // keccak(keccak("kproof/nullifier/name-birth/v1" || name64 || birth8) || scope)
+    nullifier_name_birth: pub [u8; 32],
+    disclose_flags:       pub u8,
+    owner_commit:         pub [u8; 32],
+    // keccak(keccak("kproof/nullifier/holder-did/v1" || holder96) || scope)
+    nullifier_holder:     pub [u8; 32],
+    // Root of the accepted-issuer-key tree (Poseidon2).
+    issuer_root:          pub Field,
+    // YYYYMMDD; no entry may have expired before it. The service checks it is today.
+    valid_on:             pub u32,
+    // Poseidon2([2, x_hi, x_lo, y_hi, y_lo]) of the server's status key; the SDK
+    // checks it against the key the environment publishes.
+    status_key:           pub Field,
     // ============ Private Inputs ============
-    ci:                [u8; 88],
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // cx_jti:            [u8; 40],
-    // cx_pri:            [u8; 44],
-    // address:           [u8; 256],  // ownership doesn't need address for nullifier
-    name:              [u8; 64],
-    birth_date:        [u8; 8],
-    telno:             [u8; 16],
-    sex:               u8,
+    name_entry:           SignedEntry<NAME_ENTRY_MAX>,
+    birth_entry:          SignedEntry<BIRTH_ENTRY_MAX>,
+    telno:                [u8; 16],
+    sex:                  u8,
+    status_key_x:         [u8; 32],
+    status_key_y:         [u8; 32],
+    // The statement for the credential the name and birth entries come from.
+    status:               StatusStatement,
 ) {
-    // TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-    // secret. Currently disabled because no off-chain HS256 verifier exists,
-    // so cx_integrity_root cannot anchor anything meaningfully.
-    // verify_cx_integrity(cx_jti, cx_pri, cx_integrity_root);
-    // let self_id_20 = derive_self_id_20(ci, cx_jti, cx_pri, birth_date, address);
-    // nullifier::verify_nullifier(self_id_20, signal_hash, scope, nullifier_value);
-
-    verify_nullifier(ci, scope, nullifier_value);
+    let (name, birth_date, holder, vc_id, vc_id_len) =
+        signed_name_birth(name_entry, birth_entry, issuer_root, valid_on);
+    assert_status_key(status_key_x, status_key_y, status_key);
+    assert_status(vc_id, vc_id_len, status, status_key_x, status_key_y, valid_on);
+    assert_nullifiers(name, birth_date, holder, scope, nullifier_name_birth, nullifier_holder);
     assert_owner_commit(disclose_flags, name, birth_date, sex, telno, owner_commit);
 }

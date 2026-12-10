@@ -1,83 +1,107 @@
 #!/usr/bin/env node
-// Generate Prover.toml for mdl_kr_ownership / mdl_kr_age / mdl_kr_region
-// from an mobile ID answer. Writes Prover.toml directly into the
-// matching circuit directory.
+// Generate Prover.toml for mdl_kr_ownership (v5) / mdl_kr_age (v8) /
+// mdl_kr_region (v7): issuer-signed name, birth (and address) entries, the
+// accepted-issuer-key tree, the two nullifiers, and each circuit's predicate
+// inputs. Writes Prover.toml into the matching circuit directory.
+//
+// A made-up holder (홍길동, born 1985-06-15, 경기도 성남시 분당구 가상로 100,
+// the holder DID of the library's vectors). The entries are signed with a
+// throwaway test key (signed-entries.mjs); `--library-vectors` uses the
+// verifier library's own signed name and birth vectors (born 1990-01-01)
+// instead. Never put a real person's values here: this repository is public.
 //
 // Usage:
 //   node scripts/gen.mjs --circuit ownership [options]
 //   node scripts/gen.mjs --circuit age       [options]
 //   node scripts/gen.mjs --circuit region    [options]
 //
-// Options:
-//   --input <id-answer.json>  use a real mobile ID answer (else demo)
+// The ID:
+//   --name <STR>                  name entry value (default 홍길동)
+//   --birth <STR>                 birth entry value (default 19850615; signed as given)
+//   --address-override <STR>      address entry value (default the demo address)
+//   --holder <DID>                holder DID of every entry
+//   --entry-holder <type>=<DID>   one entry signed for another holder
+//   --entry-expiration <type>=<ISO>  one entry's expirationDate
+//   --expiration <ISO>            every entry's expirationDate (default 2030-12-31T23:59:59)
+//   --library-vectors             name + birth entries are the library's signed vectors
+//   --valid-on <YYYYMMDD>         public valid_on (default 20261210)
+//   --entry-vc-id <type>=<ID>     one entry carries another credential (VC) id
+//   --envelope <BYTES>            every entry's signed text without its value is exactly this
+//                                 long (the issuer's desc is filled); default: the library
+//                                 envelope (487). A real entry measured 866-874 (2026-12-10).
+//
+// Tampering with an entry after it was signed (';'-separated <type>:<kind>):
+//   --tamper "birth:high-s;address:value-byte"
+//     high-s           s replaced by n - s (the same signature in high form)
+//     text-byte        one envelope byte (offset 10) flipped
+//     value-byte       the value's first byte flipped (the predicate would read another value)
+//     value-byte-last  the value's last byte flipped
+//     wrong-index      key_index one lower, same path
+//     index-too-large  key_index + 2^DEPTH (aliases the same leaf)
+//     unaccepted-key   signed by a key that is not in the tree, with the test key's path
+//     holder-len-short holder_len one shorter
+//     read-past-len    a forged subject appended after len, subject_at pointing at it
+//     len-extended     the same, with len stretched over it
+//     value-len-short  value_len one shorter (drops the last byte)
+//     value-len-over   value_len = the value buffer + 1
+//     len-over-buffer  len = the text buffer + 1
+//     expiry-offset    expiry_at one byte later
+//     id-len-short     id_len one shorter (the id no longer ends at ","issuanceDate")
+//     id-past-len      a forged ,"id":"…","issuanceDate":" appended after len, id_at pointing at it
+//     as-name / as-birth / as-address   this slot holds that type's (genuinely signed) entry
+//
+// Credential status (the KProof server's statement per credential):
+//   --status-window <nb>:<na>     the name/birth credential's window (default valid_on:valid_on)
+//   --address-status-window <nb>:<na>   region: the address credential's window (default the same)
+//   --status-tamper "<which>:<kind>[;...]"  which = main | address; kind =
+//     other-key   signed by a key that is not the published status key
+//     other-vc    a statement for another credential id
+//     high-s      s replaced by n - s
+//   --wrong-status-key            public status_key of another key
+//
+// Public inputs:
 //   --scope <STR>                 default "openstoa:login:v1"
-//   --signal-hash-hex <0x...>     INERT in v4 — accepted but value is dropped.
-//                                 Used by D1 re-login determinism test to prove
-//                                 that nullifier is independent of signal_hash.
+//   --corrupt-scope               randomize the public scope after deriving the nullifiers
+//   --corrupt-nullifier           randomize nullifier_name_birth
+//   --corrupt-holder-nullifier    randomize nullifier_holder
+//   --nullifier-from <name>:<birth>  nullifier_name_birth from other values than the signed ones
+//   --holder-nullifier-from <DID> nullifier_holder from another DID
+//   --wrong-root                  issuer_root of a tree that does not hold the keys
+//
+// Predicates (unchanged from v7 age / v6 region / v4 ownership):
 //   --flags 0x0F                  ownership: disclose_flags
-//   --conditions "<c>;<c>;..."    age (v7): the service's conditions, in order, each
-//                                 range:<digits>:<from>:<to>:<group> or
-//                                 set:<digits>:<d>.<d>...:<group>
-//                                 <digits> is an 8-character pattern over YYYYMMDD
-//                                 with '_' for a position not selected (`____MMDD`,
-//                                 `___Y____`), or one of YYYYMMDD YYYY MMDD MM DD.
-//                                 from/to are the digits as written ("0130").
+//   --expected-name/-birth/-sex/-telno  ownership: values in the off-circuit owner_commit
+//   --corrupt-owner-commit / --anon-with-nonzero / --nonanon-with-zero   ownership
+//   --conditions "<c>;<c>;..."    age: range:<digits>:<from>:<to>:<group> or
+//                                 set:<digits>:<d>.<d>...:<group>; <digits> is an
+//                                 8-character pattern over YYYYMMDD with '_' for a
+//                                 position not selected, or YYYYMMDD YYYY MMDD MM DD.
 //                                 Default "range:YYYYMMDD:19850101:19851231:0".
-//   --conditions-raw "<kind>,<mask>,<group>,<reserved>,<from>,<to>;..."
-//                                 age: slots as raw numbers, unchecked (malformed
-//                                 cases); a slot "0,0,0,0,0,0" is an unused one
-//   --corrupt-set                 age: randomize the public condition_set
-//   --regions "<area>[:<dong>[:<complex>[:<building>]]];..."  region: the
-//                                 service's list, e.g.
-//                                 "경기도 성남시 분당구:가상동;서울특별시 강남구:역삼동",
-//                                 "경기도;서울특별시" (default "경기도"),
-//                                 "경기도 성남시 분당구:가상동:가상마을 아파트:101동",
-//                                 or "경기도 가상군 가상읍::가상아파트" (no dong).
-//                                 An empty part is a part the entry does not name.
-//   --region "경기도"             region: one area (same as --regions with one entry)
-//   --level N / --with-dong 0|1 / --with-complex 0|1 / --with-building 0|1
-//                                 region: override what the prover claims
-//                                 (default: derived from the list) — negative tests
-//   --prover-regions "..."        region: a different list in the private input than
-//                                 the one committed publicly — negative tests
-//   --corrupt-set                 region / age: randomize the public set hash
-//   --address-override <STR>      replace demo address (test leading space / empty)
+//   --conditions-raw "<kind>,<mask>,<group>,<reserved>,<from>,<to>;..."  age, unchecked
+//   --regions "<area>[:<dong>[:<complex>[:<building>]]];..."  region (default "경기도")
+//   --region "경기도"             region: one area
+//   --level N / --with-dong 0|1 / --with-complex 0|1 / --with-building 0|1   region overrides
+//   --prover-regions "..."        region: another list in the private input
+//   --corrupt-set                 age / region: randomize the public set hash
 //   --out-dir <DIR>               write Prover.toml there (default: the circuit's directory)
-//
-// Negative-test overrides (produce intentionally invalid Prover.toml):
-//   --corrupt-nullifier           randomize nullifier_value
-//   --corrupt-owner-commit        randomize owner_commit (ownership only)
-//   --anon-with-nonzero           ownership flags=0 + nonzero owner_commit
-//   --nonanon-with-zero           ownership flags!=0 + zero owner_commit
-//   --corrupt-birth               mutate output birth_date after derivation
-//   --corrupt-address             mutate output address after derivation
-//   --birth-nondigit              age: put a non-digit in birth_date after derivation
-//   --corrupt-scope               randomize public scope (mismatch)
-//   --corrupt-ci                  mutate ci bytes (different user)
-//
-// NOTE (v4 — HS256 path dormant):
-//   --corrupt-integrity and --corrupt-signal-hash are accepted as INERT flags
-//   (parsed but not emitted into Prover.toml) because signal_hash and
-//   cx_integrity_root have been commented out of the v4 circuits pending the issuer HMAC secret
-//   RP registration. Keep the flags to avoid breaking existing invocations.
-//
-// TODO(HS256): Re-enable --corrupt-integrity / --corrupt-signal-hash emission
-// when the issuer HMAC secret is provisioned (RP shared secret.
 
-import sha3 from 'js-sha3';
-const { keccak256 } = sha3;
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argv, exit } from 'node:process';
 import { randomBytes } from 'node:crypto';
+import {
+  DEFAULT_HOLDER, DEPTH, LIBRARY_KEY, SIZES, TEST_KEY_SCALAR, VALUE_MAX, VECTORS,
+  entryInputs, entryMax, entryText, entryToml, fieldHex, highS, holderNullifier, issuerTree, kec,
+  lowS, nameBirthNullifier, pad, scopeHash, sigR1, signText, testKey, verifies,
+  statusKeyHash, statusStatement, statusToml, TEST_STATUS_KEY_SCALAR,
+} from './signed-entries.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MDL_DIR = dirname(__dirname);  // circuits/mdl
-const CIRCUITS_ROOT = dirname(MDL_DIR);  // circuits/
 
 // ───────────────────────────────────────────────
-// CLI args (supports boolean flags + `--key value` pairs)
+// CLI args (boolean flags + `--key value` pairs)
 // ───────────────────────────────────────────────
 const args = {};
 {
@@ -95,108 +119,176 @@ const args = {};
     }
   }
 }
+const str = (k, d) => (typeof args[k] === 'string' ? args[k] : d);
+const flag = (k) => args[k] === true;
 
-const CIRCUIT = typeof args['circuit'] === 'string' ? args['circuit'] : null;
-if (!['ownership', 'age', 'region'].includes(CIRCUIT)) {
-  console.error('--circuit must be one of: ownership, age, region');
+const CIRCUITS = { ownership: ['name', 'birth'], age: ['name', 'birth'], region: ['name', 'birth', 'address'] };
+const CIRCUIT = str('circuit', null);
+if (!(CIRCUIT in CIRCUITS)) {
+  console.error(`--circuit must be one of: ${Object.keys(CIRCUITS).join(', ')}`);
   exit(2);
 }
+const ENTRIES = CIRCUITS[CIRCUIT];
 
-const FLAGS_HEX   = typeof args['flags'] === 'string' ? args['flags'] : '0x0F';
-const SCOPE_STR   = typeof args['scope'] === 'string' ? args['scope'] : 'openstoa:login:v1';
-const REGIONS_ARG = typeof args['regions'] === 'string' ? args['regions']
-  : (typeof args['region'] === 'string' ? args['region'] : '경기도');
-const PROVER_REGIONS_ARG = typeof args['prover-regions'] === 'string' ? args['prover-regions'] : null;
-const LEVEL_OVERRIDE = typeof args['level'] === 'string' ? parseInt(args['level'], 10) : null;
-const WITH_DONG_OVERRIDE = typeof args['with-dong'] === 'string' ? args['with-dong'] === '1' : null;
-const WITH_COMPLEX_OVERRIDE = typeof args['with-complex'] === 'string' ? args['with-complex'] === '1' : null;
-const WITH_BUILDING_OVERRIDE = typeof args['with-building'] === 'string' ? args['with-building'] === '1' : null;
-const CORRUPT_SET = args['corrupt-set'] === true;
-const CONDITIONS_ARG = typeof args['conditions'] === 'string' ? args['conditions'] : 'range:YYYYMMDD:19850101:19851231:0';
-const CONDITIONS_RAW = typeof args['conditions-raw'] === 'string' ? args['conditions-raw'] : null;
-
-// INERT in v4 — accepted for CLI compatibility + D1 regression guard.
-// TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-// secret. Currently disabled because no off-chain HS256 verifier exists,
-// so cx_integrity_root cannot anchor anything meaningfully.
-// const CORRUPT_INTEGRITY   = args['corrupt-integrity']   === true;  // INERT
-const SIGNAL_HASH_OVERRIDE  = typeof args['signal-hash-hex'] === 'string'
-  ? args['signal-hash-hex']
-  : null;
-// INERT — accepted but has no effect on the generated Prover.toml in v4.
-// const CORRUPT_SIGNAL_HASH = args['corrupt-signal-hash'] === true;  // INERT
-
-const CORRUPT_NULLIFIER     = args['corrupt-nullifier']     === true;
-const CORRUPT_OWNER_COMMIT  = args['corrupt-owner-commit']  === true;
-const ANON_WITH_NONZERO     = args['anon-with-nonzero']     === true;
-const NONANON_WITH_ZERO     = args['nonanon-with-zero']     === true;
-const BIRTH_NONDIGIT        = args['birth-nondigit']        === true;
-const CORRUPT_BIRTH         = args['corrupt-birth']         === true;
-// Corrupt the first year digit (byte 0) of birth_date so a year condition fails.
-// --corrupt-birth only mutates byte 7 (the last day digit).
-const CORRUPT_BIRTH_YEAR    = args['corrupt-birth-year']    === true;
-const CORRUPT_ADDRESS       = args['corrupt-address']       === true;
-// Corrupt bytes in the FIRST token of address (bytes 0-8) so address_prefix no longer matches.
-const CORRUPT_ADDRESS_TOKEN = args['corrupt-address-token'] === true;
-const CORRUPT_SCOPE         = args['corrupt-scope']         === true;
-const CORRUPT_CI            = args['corrupt-ci']            === true;
-const ADDRESS_OVERRIDE      = typeof args['address-override'] === 'string'
-  ? args['address-override']
-  : null;
-const EXPECTED_NAME_OVERRIDE  = typeof args['expected-name']  === 'string' ? args['expected-name']  : null;
-const EXPECTED_BIRTH_OVERRIDE = typeof args['expected-birth'] === 'string' ? args['expected-birth'] : null;
-const EXPECTED_SEX_OVERRIDE   = typeof args['expected-sex']   === 'string' ? args['expected-sex']   : null;
-const EXPECTED_TELNO_OVERRIDE = typeof args['expected-telno'] === 'string' ? args['expected-telno'] : null;
-
-// A made-up person. Never put a real person's values here: this repository is
-// public. The address follows the road-name address order (Enforcement Decree
-// of the Road Name Address Act, Article 6) with a fictional road, dong and
-// complex, in the shape real mobile IDs carry. The birth year stays 1985: the
-// age acceptance cases count from it.
-const DEMO_RESPONSE = {
-  ci: 'S1Byb29mIHN5bnRoZXRpYyB0ZXN0IENJIC0gbm90IGEgcmVhbCBwZXJzb24gLSAwMTIzNDU2Nzg5Li4uLi4uLg==',
+// ───────────────────────────────────────────────
+// The holder (made up)
+// ───────────────────────────────────────────────
+const DEMO = {
   name: '홍길동',
   birth: '19850615',
   telno: '01000000000',
   sex: '',
-  jti: '00000000000000000000000000000000synthetic',
-  pri: 'U3ludGhldGljIHRlc3Qgb25seSAwMDAwMDAwMDAwMDA=',
   address: '경기도 성남시 분당구 가상로 100, 101동 1001호 (가상동, 가상마을아파트)',
 };
+const LIBRARY = flag('library-vectors');
+if (LIBRARY && (args.name !== undefined || args.birth !== undefined || args.holder !== undefined)) {
+  console.error('--library-vectors carries its own name, birth and holder; drop --name / --birth / --holder');
+  exit(2);
+}
+const values = {
+  name: str('name', DEMO.name),
+  birth: str('birth', DEMO.birth),
+  address: str('address-override', DEMO.address),
+};
+const HOLDER = str('holder', DEFAULT_HOLDER);
+const EXPIRATION = str('expiration', '2030-12-31T23:59:59');
+const VALID_ON = parseInt(str('valid-on', '20261210'), 10);
+const SCOPE_STR = str('scope', 'openstoa:login:v1');
+const ENVELOPE_BYTES = typeof args.envelope === 'string' ? parseInt(args.envelope, 10) : undefined;
 
-const inputPath = typeof args['input'] === 'string' ? args['input'] : null;
-const answer = inputPath ? JSON.parse(readFileSync(inputPath, 'utf8')).data : { ...DEMO_RESPONSE };
-if (ADDRESS_OVERRIDE !== null) {
-  answer.address = ADDRESS_OVERRIDE;
+const perEntry = (k) => {
+  const out = {};
+  if (typeof args[k] !== 'string') return out;
+  const [type, ...rest] = args[k].split('=');
+  if (!ENTRIES.includes(type)) throw new Error(`--${k}: '${type}' is not an entry of ${CIRCUIT} (${ENTRIES.join(', ')})`);
+  out[type] = rest.join('=');
+  return out;
+};
+const ENTRY_HOLDER = perEntry('entry-holder');
+const ENTRY_EXPIRATION = perEntry('entry-expiration');
+const ENTRY_VC_ID = perEntry('entry-vc-id');
+
+const TAMPER = {};
+for (const t of str('tamper', '').split(';').filter((x) => x.length > 0)) {
+  const [type, kind] = t.split(':');
+  if (!ENTRIES.includes(type)) throw new Error(`--tamper: '${type}' is not an entry of ${CIRCUIT} (${ENTRIES.join(', ')})`);
+  (TAMPER[type] ??= []).push(kind);
 }
 
 // ───────────────────────────────────────────────
-// Helpers
+// Keys, tree, entries
 // ───────────────────────────────────────────────
-const k256 = (bytes) => Buffer.from(keccak256.arrayBuffer(new Uint8Array(bytes)));
-const padZero = (input, totalLen, encoding = 'utf8') => {
-  const buf = Buffer.from(input, encoding);
-  if (buf.length > totalLen) {
-    throw new Error(`Input "${input}" exceeds ${totalLen} bytes (got ${buf.length})`);
+const TEST_KEY = testKey(TEST_KEY_SCALAR);
+// Another throwaway scalar ("other-test-key-not-in-the-tree!!"): never in the tree.
+const OTHER_KEY = testKey('6f746865722d746573742d6b65792d6e6f742d696e2d7468652d747265652121');
+const TEST_INDEX = 9;
+const LIBRARY_INDEX = 5;
+const TREE = issuerTree({ [LIBRARY_INDEX]: LIBRARY_KEY, [TEST_INDEX]: TEST_KEY });
+
+function libraryEntry(type) {
+  const v = VECTORS.cases.find((c) => c.name === `${type} claim`);
+  if (!v) throw new Error(`the library vectors have no '${type} claim'`);
+  const { r, s } = sigR1(v.vc.proof.signatureValue);
+  if (!verifies(LIBRARY_KEY, v.signedText, r, s)) throw new Error(`library vector '${v.name}' does not verify`);
+  // The library's s may be high; the app proves with the low form (the same signature).
+  return entryInputs(v.signedText, { key: LIBRARY_KEY, index: LIBRARY_INDEX, tree: TREE, r, s: lowS(s) });
+}
+function signedEntry(type, value = values[type]) {
+  if (LIBRARY && (type === 'name' || type === 'birth') && value === values[type]) return libraryEntry(type);
+  const text = entryText({
+    type, value,
+    holder: ENTRY_HOLDER[type] ?? HOLDER,
+    expiration: ENTRY_EXPIRATION[type] ?? EXPIRATION,
+    envelopeBytes: ENVELOPE_BYTES,
+    ...(ENTRY_VC_ID[type] === undefined ? {} : { vcId: ENTRY_VC_ID[type] }),
+  });
+  const { r, s } = signText(TEST_KEY, text);
+  return entryInputs(text, { key: TEST_KEY, index: TEST_INDEX, tree: TREE, r, s });
+}
+
+const entries = {};
+for (const type of ENTRIES) entries[type] = signedEntry(type);
+
+// The values the circuit reads, before any tampering: the nullifiers come from these.
+const signedName = entries.name.value;
+const signedBirth = entries.birth.value;
+const signedHolder = entries.name.holder;
+
+function tamper(type, e, kind) {
+  const max = entryMax(type);
+  const valueAt = e.subject_at + ',"credentialSubject":{"id":"'.length + e.holder_len
+    + '","privacy":[{"type":"'.length + Buffer.byteLength(type) + '","value":"'.length;
+  switch (kind) {
+    case 'high-s': return { ...e, signature: Buffer.concat([e.signature.subarray(0, 32), highS(e.signature.subarray(32))]) };
+    case 'text-byte': { const t = Buffer.from(e.text); t[10] ^= 1; return { ...e, text: t }; }
+    case 'value-byte': { const t = Buffer.from(e.text); t[valueAt] ^= 1; return { ...e, text: t }; }
+    case 'value-byte-last': { const t = Buffer.from(e.text); t[valueAt + e.value_len - 1] ^= 1; return { ...e, text: t }; }
+    case 'wrong-index': return { ...e, key_index: e.key_index - 1 };
+    case 'index-too-large': return { ...e, key_index: e.key_index + 2 ** DEPTH };
+    case 'unaccepted-key': {
+      const { r, s } = signText(OTHER_KEY, e.text.toString('utf8'));
+      return { ...e, signature: Buffer.concat([r, s]), key_x: OTHER_KEY.x, key_y: OTHER_KEY.y };
+    }
+    case 'holder-len-short': return { ...e, holder_len: e.holder_len - 1 };
+    case 'read-past-len':
+    case 'len-extended': {
+      const forged = Buffer.from(`,"credentialSubject":{"id":"${e.holder.toString()}","privacy":[{"type":"${type}","value":"${e.value.toString()}"}]},"expirationDate":"2099-12-31`, 'utf8');
+      const text = Buffer.concat([e.text, forged]);
+      if (text.length > max) throw new Error(`${kind}: ${text.length} bytes do not fit ${max}`);
+      return { ...e, text, subject_at: e.len, len: kind === 'len-extended' ? text.length : e.len };
+    }
+    case 'value-len-short': return { ...e, value_len: e.value_len - 1 };
+    case 'value-len-over': return { ...e, value_len: VALUE_MAX[type] + 1 };
+    case 'len-over-buffer': return { ...e, len: max + 1 };
+    case 'expiry-offset': return { ...e, expiry_at: e.expiry_at + 1 };
+    case 'id-len-short': return { ...e, id_len: e.id_len - 1 };
+    case 'id-past-len': {
+      const forged = Buffer.from(`,"id":"forged-credential-id","issuanceDate":"`, 'utf8');
+      const text = Buffer.concat([e.text, forged]);
+      if (text.length > max) throw new Error(`${kind}: ${text.length} bytes do not fit ${max}`);
+      return { ...e, text, id_at: e.len, id_len: 'forged-credential-id'.length };
+    }
+    case 'as-name': case 'as-birth': case 'as-address': {
+      const other = kind.slice(3);
+      const swapped = signedEntry(other, values[other]);
+      if (swapped.text.length > max) throw new Error(`${kind}: ${swapped.text.length} bytes do not fit ${max}`);
+      return swapped;
+    }
+    default: throw new Error(`Unknown tamper kind '${kind}'.`);
   }
-  return Buffer.concat([buf, Buffer.alloc(totalLen - buf.length)]);
-};
-const tomlArray = (bytes) => '[' + Array.from(bytes).join(', ') + ']';
+}
+for (const [type, kinds] of Object.entries(TAMPER)) {
+  for (const kind of kinds) entries[type] = tamper(type, entries[type], kind);
+}
 
 // ───────────────────────────────────────────────
-// Buffers (must match mdl_kr_common globals)
+// Public inputs: scope, nullifiers, root, valid_on
 // ───────────────────────────────────────────────
-let ci     = padZero(answer.ci,    88, 'utf8');
-// TODO(HS256): Re-enable when the issuer HMAC secret is provisioned (RP shared
-// secret. Currently disabled because no off-chain HS256 verifier exists,
-// so cx_integrity_root cannot anchor anything meaningfully.
-// const jti  = padZero(answer.jti,   40, 'utf8');
-// const pri  = padZero(answer.pri,   44, 'utf8');
-const name    = padZero(answer.name,  64, 'utf8');
-const telno   = padZero(answer.telno, 16, 'utf8');
-const sex     = answer.sex && answer.sex.length > 0 ? answer.sex.charCodeAt(0) : 0;
-const birth   = padZero(answer.birth, 8,  'utf8');
-const address = padZero(answer.address || '', 256, 'utf8');
+let scope = scopeHash(SCOPE_STR);
+// A name or birth longer than the circuit takes has no nullifier (the circuit
+// refuses the entry first); a random value stands in so the file can be written.
+const fits = signedName.length <= VALUE_MAX.name && signedBirth.length <= VALUE_MAX.birth;
+if (!fits) console.log('  (name or birth longer than the circuit takes: nullifier_name_birth is random)');
+let nullifierNameBirth = fits ? nameBirthNullifier(signedName, signedBirth, scope) : randomBytes(32);
+let nullifierHolder = holderNullifier(signedHolder, scope);
+if (typeof args['nullifier-from'] === 'string') {
+  const [n, b] = args['nullifier-from'].split(':');
+  nullifierNameBirth = nameBirthNullifier(Buffer.from(n, 'utf8'), Buffer.from(b, 'utf8'), scope);
+}
+if (typeof args['holder-nullifier-from'] === 'string') {
+  nullifierHolder = holderNullifier(Buffer.from(args['holder-nullifier-from'], 'utf8'), scope);
+}
+if (flag('corrupt-nullifier')) nullifierNameBirth = randomBytes(32);
+if (flag('corrupt-holder-nullifier')) nullifierHolder = randomBytes(32);
+if (flag('corrupt-scope')) scope = randomBytes(32);
+const issuerRoot = flag('wrong-root') ? issuerTree({ [TEST_INDEX]: OTHER_KEY }).root : TREE.root;
+
+// ───────────────────────────────────────────────
+// Predicates
+// ───────────────────────────────────────────────
+const k256 = kec;
+const padZero = (input, totalLen) => pad(Buffer.from(input, 'utf8'), totalLen);
+const tomlArray = (bytes) => '[' + Array.from(bytes).join(', ') + ']';
 
 // Region entries, exactly as the SDK builds them:
 //   entry = keccak256(pad64(area) || pad64(dong) || pad64(complex, spaces
@@ -219,61 +311,20 @@ const regionList = (list) => {
   while (hashes.length < 16) hashes.push(Buffer.alloc(32));
   return hashes;
 };
+const REGIONS_ARG = str('regions', str('region', '경기도'));
+const PROVER_REGIONS_ARG = str('prover-regions', null);
 const publicRegions = parseRegions(REGIONS_ARG);
 const regionEntries = regionList(publicRegions);
 const proverEntries = PROVER_REGIONS_ARG === null ? regionEntries : regionList(parseRegions(PROVER_REGIONS_ARG));
-const regionLevel = LEVEL_OVERRIDE ?? publicRegions[0].area.split(' ').length;
-const regionWithDong = WITH_DONG_OVERRIDE ?? (publicRegions[0].dong !== null);
-const regionWithComplex = WITH_COMPLEX_OVERRIDE ?? (publicRegions[0].complex !== null);
-const regionWithBuilding = WITH_BUILDING_OVERRIDE ?? (publicRegions[0].building !== null);
-
-// "Expected" overrides only affect the off-circuit owner_commit hash.
-const expectedNameStr  = EXPECTED_NAME_OVERRIDE  ?? answer.name;
-const expectedBirthStr = EXPECTED_BIRTH_OVERRIDE ?? answer.birth;
-const expectedSexStr   = EXPECTED_SEX_OVERRIDE   ?? (answer.sex ?? '');
-const expectedTelnoStr = EXPECTED_TELNO_OVERRIDE ?? answer.telno;
-const expected_name_buf  = padZero(expectedNameStr,  64, 'utf8');
-const expected_birth_buf = padZero(expectedBirthStr, 8,  'utf8');
-const expected_telno_buf = padZero(expectedTelnoStr, 16, 'utf8');
-const expected_sex_byte  = expectedSexStr && expectedSexStr.length > 0
-  ? expectedSexStr.charCodeAt(0)
-  : 0;
-
-// ───────────────────────────────────────────────
-// v4 nullifier: keccak(keccak(ci) || scope)
-// Matches mdl_kr_common::verify_nullifier and the OIDC circuit formula.
-// ───────────────────────────────────────────────
-
-// --corrupt-ci: mutate a ci byte BEFORE nullifier derivation so the
-// circuit's recomputed keccak(ci) disagrees with nullifier_value.
-if (CORRUPT_CI) {
-  ci = Buffer.from(ci);
-  ci[0] = ci[0] === 0x41 ? 0x42 : 0x41;
-}
-
-const ci_hash = k256(ci);
-let scope = k256(Buffer.from(SCOPE_STR, 'utf8'));
-
-// --signal-hash-hex is INERT in v4 (accepted for D1 regression guard,
-// not emitted). Log it so callers can see it was received.
-if (SIGNAL_HASH_OVERRIDE !== null) {
-  const shBuf = Buffer.from(SIGNAL_HASH_OVERRIDE.replace(/^0x/, ''), 'hex');
-  if (shBuf.length !== 32) {
-    throw new Error(`signal_hash must be 32 bytes, got ${shBuf.length}`);
-  }
-  // NOTE: value intentionally unused — v4 nullifier does not use signal_hash.
-}
-
-let nullifier_value = k256(Buffer.concat([ci_hash, scope]));
-if (CORRUPT_NULLIFIER) nullifier_value = randomBytes(32);
-
-// --corrupt-scope: mutate the *published* scope after nullifier derivation.
-if (CORRUPT_SCOPE) scope = randomBytes(32);
-
+const ovr = (k) => (typeof args[k] === 'string' ? args[k] === '1' : null);
+const regionLevel = typeof args.level === 'string' ? parseInt(args.level, 10) : publicRegions[0].area.split(' ').length;
+const regionWithDong = ovr('with-dong') ?? (publicRegions[0].dong !== null);
+const regionWithComplex = ovr('with-complex') ?? (publicRegions[0].complex !== null);
+const regionWithBuilding = ovr('with-building') ?? (publicRegions[0].building !== null);
 let region_set = k256(Buffer.concat(regionEntries));
-if (CORRUPT_SET) region_set = randomBytes(32);
+if (flag('corrupt-set')) region_set = randomBytes(32);
 
-// Age conditions (v7), exactly as the SDK encodes them: 16 slots of 12 bytes
+// Age conditions, exactly as the SDK encodes them: 16 slots of 12 bytes
 // [kind, mask, group, 0, from u32 BE, to u32 BE], used ones first in the
 // order given, the rest zero; condition_set = keccak256 of the 192 bytes.
 const DIGIT_PATTERNS = { YYYYMMDD: 'YYYYMMDD', YYYY: 'YYYY____', MMDD: '____MMDD', MM: '____MM__', DD: '______DD' };
@@ -304,157 +355,141 @@ const parseRawConditions = (spec) => spec.split(';').filter((c) => c.length > 0)
   if (n.length !== 6 || n.some((x) => !Number.isInteger(x) || x < 0)) throw new Error(`raw condition '${c}' is not six whole numbers`);
   return slotOf(n[0], n[1], n[2], n[3], n[4], n[5]);
 });
-const conditionSlots = CONDITIONS_RAW !== null ? parseRawConditions(CONDITIONS_RAW) : parseConditions(CONDITIONS_ARG);
+const conditionSlots = typeof args['conditions-raw'] === 'string'
+  ? parseRawConditions(args['conditions-raw'])
+  : parseConditions(str('conditions', 'range:YYYYMMDD:19850101:19851231:0'));
 if (conditionSlots.length > 16) throw new Error(`at most 16 conditions, got ${conditionSlots.length}`);
 while (conditionSlots.length < 16) conditionSlots.push(Buffer.alloc(12));
 let condition_set = k256(Buffer.concat(conditionSlots));
-if (CORRUPT_SET) condition_set = randomBytes(32);
+if (flag('corrupt-set')) condition_set = randomBytes(32);
 
-const disclose_flags = parseInt(FLAGS_HEX, 16);
-// owner_commit computed OFF-CIRCUIT from expected values.
+// Ownership: owner_commit computed OFF-CIRCUIT from the expected values.
 // Buffer layout (89 bytes): name(64) || telno(16) || birth(8) || sex(1).
+const disclose_flags = parseInt(str('flags', '0x0F'), 16);
+const expectedName = str('expected-name', signedName.toString('utf8'));
+const expectedBirth = str('expected-birth', signedBirth.toString('utf8'));
+const expectedSex = str('expected-sex', DEMO.sex);
+const expectedTelno = str('expected-telno', DEMO.telno);
 const owner_buf = Buffer.alloc(89);
-if (disclose_flags & 0x01) expected_name_buf.copy(owner_buf, 0);
-if (disclose_flags & 0x08) expected_telno_buf.copy(owner_buf, 64);
-if (disclose_flags & 0x02) expected_birth_buf.copy(owner_buf, 80);
-if (disclose_flags & 0x04) owner_buf[88] = expected_sex_byte;
-
-let owner_commit;
-if (disclose_flags === 0) {
-  owner_commit = Buffer.alloc(32);
-} else {
-  owner_commit = k256(Buffer.concat([Buffer.from([disclose_flags]), owner_buf]));
-}
-if (CORRUPT_OWNER_COMMIT)   owner_commit = randomBytes(32);
-if (ANON_WITH_NONZERO && disclose_flags === 0) owner_commit = randomBytes(32);
-if (NONANON_WITH_ZERO && disclose_flags !== 0) owner_commit = Buffer.alloc(32);
-
-// Mutate private inputs *after* derivation.
-let outBirth   = birth;
-let outAddress = address;
-if (CORRUPT_BIRTH) {
-  // Flips the last day digit (byte 7): 19850615 -> 19850619, still inside a
-  // 1985 range, so it passes there; a range ending on the 15th refuses it.
-  outBirth = Buffer.from(birth);
-  outBirth[7] = outBirth[7] === 0x39 ? 0x30 : 0x39;
-}
-if (CORRUPT_BIRTH_YEAR) {
-  // Flips the first year digit (byte 0: '1' -> '2'), so birth_year becomes
-  // 2985 and a condition on the year no longer holds.
-  outBirth = Buffer.from(birth);
-  outBirth[0] = outBirth[0] === 0x31 ? 0x32 : 0x31; // '1' <-> '2'
-}
-if (CORRUPT_ADDRESS) {
-  // Flips a byte deep in the address buffer (byte 200). NOTE: address_prefix
-  // reads only the first whitespace-separated token (bytes 0-~15 for Korean
-  // si/do), so this does NOT cause a region mismatch in v4. This flag is kept
-  // for compatibility; use --corrupt-address-token for a real FAIL.
-  outAddress = Buffer.from(address);
-  outAddress[200] = outAddress[200] ^ 0xff;
-}
-if (CORRUPT_ADDRESS_TOKEN) {
-  // Flips byte 0 of the address, corrupting the first character of the first
-  // word that address_prefix reads. This reliably fails the region
-  // assertion even after the v4 nullifier change.
-  outAddress = Buffer.from(address);
-  outAddress[0] = outAddress[0] ^ 0x01;
-}
-
-if (BIRTH_NONDIGIT) {
-  // ':' is 0x3a, one past '9': the circuit must refuse it rather than read 10.
-  outBirth = Buffer.from(outBirth);
-  outBirth[6] = 0x3a;
-}
+const OWNERSHIP = CIRCUIT === 'ownership';
+if (OWNERSHIP && disclose_flags & 0x01) padZero(expectedName, 64).copy(owner_buf, 0);
+if (disclose_flags & 0x08) padZero(expectedTelno, 16).copy(owner_buf, 64);
+if (disclose_flags & 0x02) padZero(expectedBirth, 8).copy(owner_buf, 80);
+if (disclose_flags & 0x04) owner_buf[88] = expectedSex.length > 0 ? expectedSex.charCodeAt(0) : 0;
+let owner_commit = disclose_flags === 0
+  ? Buffer.alloc(32)
+  : k256(Buffer.concat([Buffer.from([disclose_flags]), owner_buf]));
+if (flag('corrupt-owner-commit')) owner_commit = randomBytes(32);
+if (flag('anon-with-nonzero') && disclose_flags === 0) owner_commit = randomBytes(32);
+if (flag('nonanon-with-zero') && disclose_flags !== 0) owner_commit = Buffer.alloc(32);
+const telno = padZero(DEMO.telno, 16);
+const sex = DEMO.sex.length > 0 ? DEMO.sex.charCodeAt(0) : 0;
 
 // ───────────────────────────────────────────────
-// Emit Prover.toml
+// Credential status statements
+// ───────────────────────────────────────────────
+const STATUS_KEY = testKey(TEST_STATUS_KEY_SCALAR);
+const window = (k) => {
+  const w = str(k, null);
+  if (w === null) return [VALID_ON, VALID_ON];
+  const [a, b] = w.split(':').map((x) => parseInt(x, 10));
+  return [a, b];
+};
+const STATUS_TAMPER = {};
+for (const t of str('status-tamper', '').split(';').filter((x) => x.length > 0)) {
+  const [which, kind] = t.split(':');
+  if (!['main', 'address'].includes(which)) throw new Error(`--status-tamper: unknown statement '${which}'. Known: main, address.`);
+  (STATUS_TAMPER[which] ??= []).push(kind);
+}
+function statement(which, vcId, [nb, na]) {
+  let st = statusStatement(STATUS_KEY, vcId, nb, na);
+  for (const kind of STATUS_TAMPER[which] ?? []) {
+    if (kind === 'other-key') st = statusStatement(OTHER_KEY, vcId, nb, na);
+    else if (kind === 'other-vc') st = statusStatement(STATUS_KEY, Buffer.from('a1b2c3d4-0000-4000-8000-00000000ffff'), nb, na);
+    else if (kind === 'high-s') st = { ...st, signature: Buffer.concat([st.signature.subarray(0, 32), highS(st.signature.subarray(32))]) };
+    else throw new Error(`Unknown status tamper kind '${kind}'. Known: other-key, other-vc, high-s.`);
+  }
+  return st;
+}
+const statusMain = statement('main', entries.name.vc_id, window('status-window'));
+const statusAddress = CIRCUIT === 'region'
+  ? statement('address', entries.address.vc_id, typeof args['address-status-window'] === 'string' ? window('address-status-window') : window('status-window'))
+  : null;
+const statusKey = flag('wrong-status-key') ? statusKeyHash(OTHER_KEY) : statusKeyHash(STATUS_KEY);
+const hex32 = (b) => Array.from(b).join(', ');
+
+// ───────────────────────────────────────────────
+// Emit Prover.toml (top-level keys first, then one table per entry)
 // ───────────────────────────────────────────────
 const lines = [
-  `# Auto-generated by scripts/gen.mjs --circuit ${CIRCUIT} (v4)`,
-  `# A made-up mobile ID holder (gen.mjs DEMO_RESPONSE), not a real person.`,
-  `# v4 nullifier: keccak(keccak(ci) || scope) — signal_hash and cx_integrity_root`,
-  `# are commented out (HS256 path dormant).`,
+  `# Auto-generated by scripts/gen.mjs --circuit ${CIRCUIT}`,
+  `# A made-up mobile ID holder; entries signed by a throwaway test key${LIBRARY ? ' (name and birth: the library vectors)' : ''}.`,
   '',
   '# ============ Public Inputs ============',
-  // TODO(HS256): Re-enable signal_hash emission when the issuer HMAC secret is provisioned:
-  // the RP shared secret.
-  // `signal_hash       = ${tomlArray(signal_hash)}`,
-  `scope             = ${tomlArray(scope)}`,
-  `nullifier_value   = ${tomlArray(nullifier_value)}`,
-  // TODO(HS256): Re-enable cx_integrity_root emission when the issuer registration
-  // provides the RP shared secret.
-  // `cx_integrity_root = ${tomlArray(cx_integrity_root)}`,
+  `scope                = ${tomlArray(scope)}`,
+  `nullifier_name_birth = ${tomlArray(nullifierNameBirth)}`,
 ];
-
 if (CIRCUIT === 'ownership') {
-  lines.push(`disclose_flags    = ${disclose_flags}`);
-  lines.push(`owner_commit      = ${tomlArray(owner_commit)}`);
+  lines.push(`disclose_flags       = ${disclose_flags}`);
+  lines.push(`owner_commit         = ${tomlArray(owner_commit)}`);
 } else if (CIRCUIT === 'age') {
-  lines.push(`condition_set     = ${tomlArray(condition_set)}`);
+  lines.push(`condition_set        = ${tomlArray(condition_set)}`);
 } else if (CIRCUIT === 'region') {
-  lines.push(`region_set        = ${tomlArray(region_set)}`);
+  lines.push(`region_set           = ${tomlArray(region_set)}`);
 }
-
+lines.push(`nullifier_holder     = ${tomlArray(nullifierHolder)}`);
+lines.push(`issuer_root          = ${fieldHex(issuerRoot)}`);
+lines.push(`valid_on             = ${VALID_ON}`);
+lines.push(`status_key           = ${fieldHex(statusKey)}`);
 lines.push('');
 lines.push('# ============ Private Inputs ============');
-lines.push(`ci          = ${tomlArray(ci)}`);
-// TODO(HS256): Re-enable cx_jti / cx_pri emission when the issuer registration
-// provides the RP shared secret.
-// lines.push(`cx_jti      = ${tomlArray(jti)}`);
-// lines.push(`cx_pri      = ${tomlArray(pri)}`);
-
 if (CIRCUIT === 'ownership') {
-  lines.push(`name        = ${tomlArray(name)}`);
-  lines.push(`birth_date  = ${tomlArray(outBirth)}`);
   lines.push(`telno       = ${tomlArray(telno)}`);
   lines.push(`sex         = ${sex}`);
-  // address not needed in v4 ownership
-  // TODO(HS256): Re-enable address when derive_self_id_20 is re-enabled.
-  // lines.push(`address     = ${tomlArray(outAddress)}`);
 } else if (CIRCUIT === 'age') {
-  lines.push(`birth_date  = ${tomlArray(outBirth)}`);
   lines.push(`conditions  = [${conditionSlots.map(tomlArray).join(', ')}]`);
-  // address not needed in v4 age
-  // TODO(HS256): Re-enable address when derive_self_id_20 is re-enabled.
-  // lines.push(`address     = ${tomlArray(outAddress)}`);
 } else if (CIRCUIT === 'region') {
-  // birth_date not needed in v4 region
-  // TODO(HS256): Re-enable birth_date when derive_self_id_20 is re-enabled.
-  // lines.push(`birth_date  = ${tomlArray(outBirth)}`);
-  lines.push(`address     = ${tomlArray(outAddress)}`);
   lines.push(`level       = ${regionLevel}`);
   lines.push(`with_dong   = ${regionWithDong}`);
   lines.push(`with_complex = ${regionWithComplex}`);
   lines.push(`with_building = ${regionWithBuilding}`);
   lines.push(`regions     = [${proverEntries.map(tomlArray).join(', ')}]`);
 }
-
+lines.push(`status_key_x = [${hex32(STATUS_KEY.x)}]`);
+lines.push(`status_key_y = [${hex32(STATUS_KEY.y)}]`);
 lines.push('');
+lines.push(statusToml('status', statusMain));
+lines.push('');
+if (statusAddress !== null) {
+  lines.push(statusToml('address_status', statusAddress));
+  lines.push('');
+}
+for (const type of ENTRIES) {
+  lines.push(entryToml(`${type}_entry`, entries[type], SIZES[type]));
+  lines.push('');
+}
 
 // --out-dir writes Prover.toml elsewhere: computing a value must never touch
 // the circuit's own Prover.toml while an acceptance run is using it.
-const outDir = typeof args['out-dir'] === 'string' ? args['out-dir'] : join(MDL_DIR, `kr-${CIRCUIT}`);
+const outDir = str('out-dir', join(MDL_DIR, `kr-${CIRCUIT}`));
 if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 const outPath = join(outDir, 'Prover.toml');
 writeFileSync(outPath, lines.join('\n'));
 
 console.log('Wrote:', outPath);
-console.log('  circuit          =', CIRCUIT);
-console.log('  nullifier_value  = 0x' + nullifier_value.toString('hex'));
-console.log('  ci_hash          = 0x' + ci_hash.toString('hex'));
-console.log('  scope            = 0x' + scope.toString('hex'));
-// NOTE: signal_hash is INERT in v4 — not emitted to Prover.toml.
-if (SIGNAL_HASH_OVERRIDE !== null) {
-  console.log('  signal_hash_hex  = (INERT in v4 — accepted but not used for nullifier)');
-}
+console.log('  circuit              =', CIRCUIT);
+console.log('  nullifier_name_birth = 0x' + nullifierNameBirth.toString('hex'));
+console.log('  nullifier_holder     = 0x' + nullifierHolder.toString('hex'));
+console.log('  issuer_root          = ' + fieldHex(issuerRoot));
+console.log('  scope                = 0x' + scope.toString('hex'));
+for (const type of ENTRIES) console.log(`  ${type}_entry: ${entries[type].len} bytes signed text (buffer ${SIZES[type]})`);
 if (CIRCUIT === 'ownership') {
-  console.log('  disclose_flags   = 0x' + disclose_flags.toString(16).padStart(2, '0'));
-  console.log('  owner_commit     = 0x' + owner_commit.toString('hex'));
+  console.log('  disclose_flags       = 0x' + disclose_flags.toString(16).padStart(2, '0'));
+  console.log('  owner_commit         = 0x' + owner_commit.toString('hex'));
 } else if (CIRCUIT === 'age') {
-  console.log('  condition_set    = 0x' + condition_set.toString('hex'));
-  console.log('  conditions       =', conditionSlots.filter((s) => s[0] !== 0 || s.some((b) => b !== 0)).map((s) => s.toString('hex')).join(' '));
+  console.log('  condition_set        = 0x' + condition_set.toString('hex'));
 } else if (CIRCUIT === 'region') {
-  console.log('  region_set       = 0x' + region_set.toString('hex'));
-  console.log('  level            =', regionLevel, ' with_dong =', regionWithDong,
+  console.log('  region_set           = 0x' + region_set.toString('hex'));
+  console.log('  level                =', regionLevel, ' with_dong =', regionWithDong,
     ' with_complex =', regionWithComplex, ' with_building =', regionWithBuilding);
 }

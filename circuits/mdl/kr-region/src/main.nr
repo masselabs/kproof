@@ -1,4 +1,4 @@
-// KProof: Korea Mobile ID - region predicate v6.
+// KProof: Korea Mobile ID - region predicate v7 (issuer-signed).
 //
 // The holder's address lies in one of the areas a service lists. An area is
 // the address's first `level` words (si/do, si/gun/gu, administrative gu,
@@ -14,23 +14,49 @@
 //                a part the entry does not name is all zero
 //   region_set = keccak256(entry_1 || ... || entry_16)   sorted, unused all zero
 //
-// The nullifier is keccak(keccak(ci) || scope), as in the other mdl circuits.
-// No issuer signature is checked (none of the mdl circuits does).
+// v7: the address is the value of the ID's `address` entry, signed by an
+// issuer key in the tree under `issuer_root`; the `name` and `birth` entries
+// of the same holder are checked too, because the name-birth nullifier is
+// computed from them. No entry may have expired on `valid_on`. The two
+// nullifiers are computed from the signed values (mdl_kr_issuer_sig), not
+// supplied. The circuit cannot tell an older address entry from a newer one:
+// the app always proves with the newest (design document, attack 11).
+// Status: the credential of the name and birth entries and the credential of
+// the address entry (an address-update credential has its own VC id; when the
+// address comes from the same credential the app sends the same statement
+// twice) each carry a status statement the KProof server signed, whose
+// window holds `valid_on`.
+// Design: docs/issuer-signature-circuit-design.md in kproof-dev.
 
 use mdl_kr_common::{
     address_prefix, detail_first_word, ends_with_eup_myeon, reference_first_item, reference_group,
-    reference_last_item_compact,
-    region_entry, region_set_hash, verify_nullifier,
+    reference_last_item_compact, region_entry, region_set_hash,
+};
+use mdl_kr_issuer_sig::{
+    ADDRESS_ENTRY_MAX, ADDRESS_MAX, assert_nullifiers, assert_same_holder, assert_status,
+    assert_status_key, BIRTH_ENTRY_MAX, HOLDER_MAX, NAME_ENTRY_MAX, read_vc_id, signed_claim,
+    signed_name_birth, SignedEntry, StatusStatement,
 };
 
 fn main(
     // ============ Public Inputs ============
     scope: pub [u8; 32],
-    nullifier_value: pub [u8; 32],
+    // keccak(keccak("kproof/nullifier/name-birth/v1" || name64 || birth8) || scope)
+    nullifier_name_birth: pub [u8; 32],
     region_set: pub [u8; 32],
+    // keccak(keccak("kproof/nullifier/holder-did/v1" || holder96) || scope)
+    nullifier_holder: pub [u8; 32],
+    // Root of the accepted-issuer-key tree (Poseidon2).
+    issuer_root: pub Field,
+    // YYYYMMDD; no entry may have expired before it. The service checks it is today.
+    valid_on: pub u32,
+    // Poseidon2([2, x_hi, x_lo, y_hi, y_lo]) of the server's status key; the SDK
+    // checks it against the key the environment publishes.
+    status_key: pub Field,
     // ============ Private Inputs ============
-    ci: [u8; 88],
-    address: [u8; 256],
+    name_entry: SignedEntry<NAME_ENTRY_MAX>,
+    birth_entry: SignedEntry<BIRTH_ENTRY_MAX>,
+    address_entry: SignedEntry<ADDRESS_ENTRY_MAX>,
     // How many leading words the service's areas have (1..=4); every listed
     // area has this many, so a different value cannot match any of them.
     level: u32,
@@ -40,8 +66,30 @@ fn main(
     with_building: bool,
     // The service's entries, as the SDK orders them, unused slots all zero.
     regions: [[u8; 32]; 16],
+    status_key_x: [u8; 32],
+    status_key_y: [u8; 32],
+    // The statement for the credential of the name and birth entries.
+    status: StatusStatement,
+    // The statement for the credential of the address entry.
+    address_status: StatusStatement,
 ) {
-    verify_nullifier(ci, scope, nullifier_value);
+    let (name, birth_date, holder, vc_id, vc_id_len) =
+        signed_name_birth(name_entry, birth_entry, issuer_root, valid_on);
+    assert_status_key(status_key_x, status_key_y, status_key);
+    assert_status(vc_id, vc_id_len, status, status_key_x, status_key_y, valid_on);
+    let (address, address_holder): ([u8; ADDRESS_MAX], [u8; HOLDER_MAX]) =
+        signed_claim(address_entry, "address".as_bytes(), issuer_root, valid_on);
+    assert_same_holder(holder, address_holder);
+    let address_vc_id = read_vc_id(address_entry);
+    assert_status(
+        address_vc_id,
+        address_entry.id_len,
+        address_status,
+        status_key_x,
+        status_key_y,
+        valid_on,
+    );
+    assert_nullifiers(name, birth_date, holder, scope, nullifier_name_birth, nullifier_holder);
 
     assert(region_set_hash(regions) == region_set, "region set mismatch");
 

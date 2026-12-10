@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "dependencies": {
+    "@aztec-foundation/bb.js": "6.0.0",
     "js-sha3": "^0.9.3"
   }
 }
