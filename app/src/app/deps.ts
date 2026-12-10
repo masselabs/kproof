@@ -83,7 +83,6 @@ export const answerFlowDeps: AnswerFlowDeps = {
       InteractionManager.runAfterInteractions(() => setTimeout(resolve, 50));
     }),
   log,
-  ciSlotPrecedence: currentEnv().idImport.ciSlotPrecedence,
   importOrigin: currentEnv().idImport.serverOrigin,
   identityOrigin: identityRow(currentEnv()).serverOrigin,
   statusRefresh: statusRefreshDeps,

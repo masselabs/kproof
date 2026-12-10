@@ -5,21 +5,25 @@
  *
  *   status_msg = utf8("kproof-status-v1")              16 bytes
  *             || sha256(utf8(vc_id))                   32 bytes
- *             || not_before  YYYYMMDD, ASCII, KST       8 bytes
- *             || not_after   YYYYMMDD, ASCII, KST       8 bytes
+ *             || not_before  the integer YYYYMMDD (KST), u32 big-endian, 4 bytes
+ *             || not_after   the integer YYYYMMDD (KST), u32 big-endian, 4 bytes
+ *                                                      (56 bytes)
  *
  *   signature = ECDSA P-256 over sha256(status_msg), r || s (64 bytes).
  *
- * The layout is shared with the server (kproof-server src/sp/statusStatement.ts)
- * and the circuits. One statement is kept per card: one window, one signature
- * per credential id, in the order of the card's ids.
+ * The layout is the circuits' (`status_message` in
+ * circuits/mdl/kr-issuer-sig/src/lib.nr) and the server's. One statement is
+ * kept per card: one window, one signature per credential id, in the order of
+ * the card's ids. A statement kept under an earlier layout does not verify
+ * under this one, so the card counts as having none and gets a new one
+ * (services/statusRefresh.ts cardStatusState).
  */
 import {p256} from '@noble/curves/nist';
 import {sha256} from '@noble/hashes/sha2';
 import {concatBytes, encodeBase64Url, fromHex, utf8Encode} from './bytes';
 
 export const STATUS_DOMAIN = 'kproof-status-v1';
-export const STATUS_MSG_BYTES = 64;
+export const STATUS_MSG_BYTES = 56;
 
 /** A statement this build cannot use; the caller decides the error code. */
 export class StatusStatementError extends Error {
@@ -63,9 +67,25 @@ export function isStatusDate(value: unknown): value is string {
   return d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
+/** A YYYYMMDD day as the u32 the circuits compare. */
+export function dateNumber(yyyymmdd: string): number {
+  if (!DATE_RE.test(yyyymmdd)) throw new StatusStatementError('a status date is not 8 ASCII digits');
+  return Number(yyyymmdd);
+}
+
+function u32be(n: number): Uint8Array {
+  const out = new Uint8Array(4);
+  out[0] = (n >>> 24) & 0xff;
+  out[1] = (n >>> 16) & 0xff;
+  out[2] = (n >>> 8) & 0xff;
+  out[3] = n & 0xff;
+  return out;
+}
+
 export function statusMessage(vcId: string, notBefore: string, notAfter: string): Uint8Array {
-  if (!DATE_RE.test(notBefore) || !DATE_RE.test(notAfter)) throw new StatusStatementError('not_before and not_after are 8 ASCII digits');
-  return concatBytes([utf8Encode(STATUS_DOMAIN), sha256(utf8Encode(vcId)), utf8Encode(notBefore), utf8Encode(notAfter)]);
+  const msg = concatBytes([utf8Encode(STATUS_DOMAIN), sha256(utf8Encode(vcId)), u32be(dateNumber(notBefore)), u32be(dateNumber(notAfter))]);
+  if (msg.length !== STATUS_MSG_BYTES) throw new StatusStatementError(`a status message is ${msg.length} bytes, not ${STATUS_MSG_BYTES}`);
+  return msg;
 }
 
 /** The RFC 7638 thumbprint the server names its key by. */
@@ -143,12 +163,25 @@ export function lowSSignature(signatureHex: string): Uint8Array {
   return fromHex(`${signatureHex.slice(0, 64)}${s.toString(16).padStart(64, '0')}`);
 }
 
-/** The bytes a circuit is given for one credential: the message, the key's x and y, and r || s with low s. */
-export function statusProofParts(statement: CardStatusStatement, vcIds: readonly string[], index: number): {message: Uint8Array; keyX: Uint8Array; keyY: Uint8Array; signature: Uint8Array} {
-  if (!Number.isInteger(index) || index < 0 || index >= vcIds.length) throw new StatusStatementError(`no credential at index ${index}`);
+/** What a circuit is given for one credential: the window as integers, the key's x and y, and r || s with low s. */
+export interface StatusProofParts {
+  message: Uint8Array;
+  notBefore: number;
+  notAfter: number;
+  keyX: Uint8Array;
+  keyY: Uint8Array;
+  signature: Uint8Array;
+}
+
+/** The parts for the credential `vcId`, which must be one of the card's ids. Throws StatusStatementError. */
+export function statusProofParts(statement: CardStatusStatement, vcIds: readonly string[], vcId: string): StatusProofParts {
+  const index = vcIds.indexOf(vcId);
+  if (index < 0) throw new StatusStatementError('the status statement covers no credential with this id');
   const key = fromHex(statement.publicKey);
   return {
     message: statusMessage(vcIds[index], statement.notBefore, statement.notAfter),
+    notBefore: dateNumber(statement.notBefore),
+    notAfter: dateNumber(statement.notAfter),
     keyX: key.subarray(1, 33),
     keyY: key.subarray(33, 65),
     signature: lowSSignature(statement.signatures[index]),

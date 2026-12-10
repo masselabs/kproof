@@ -13,6 +13,8 @@ export function Txt(props: {
   color?: string;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
+  /** Lets the person select and copy the text. */
+  selectable?: boolean;
   testID?: string;
 }) {
   const {weight = 'regular', size = 15, color = colors.ink} = props;
@@ -20,6 +22,7 @@ export function Txt(props: {
     <Text
       testID={props.testID}
       numberOfLines={props.numberOfLines}
+      selectable={props.selectable}
       style={[{fontFamily: font[weight], fontSize: size, color, lineHeight: Math.round(size * 1.45)}, props.style]}>
       {props.children}
     </Text>

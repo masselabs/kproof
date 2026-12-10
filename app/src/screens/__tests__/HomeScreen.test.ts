@@ -237,3 +237,39 @@ describe('the card\'s status statement', () => {
     expect(has(root, 'card-status-checking') || has(root, 'card-status-needed')).toBe(false);
   });
 });
+
+describe('the issuer DID under the signature result', () => {
+  const did = 'did:kr:mobileid:TestGovKeyAbcd1234xyz';
+  const signed: StoredCard = {
+    ...RESIDENT,
+    issuerSignature: {
+      checkedAt: '2026-10-28T00:00:00.000Z',
+      outcome: 'verified',
+      items: [
+        {item: 'name', credential: 'identitycard', issuerDid: did, candidate: 'sdk', keyMatches: true, signedSha256: 'ab'.repeat(32)},
+        {item: 'birth', credential: 'identitycard', issuerDid: did, candidate: 'sdk', keyMatches: true, signedSha256: 'cd'.repeat(32)},
+      ],
+    },
+  };
+  const didLines = (root: ReactTestRenderer) => root.root.findAll((n) => n.props.testID === 'card-issuer-did' && isHost(n, 'Text'));
+
+  it.each([
+    ['en', `Issuer DID: ${did}`],
+    ['ko', `발급기관 DID: ${did}`],
+  ] as const)('shows the stored issuer DID once, in full and selectable (%s)', async (lang, text) => {
+    await i18n.changeLanguage(lang);
+    session.unlocked({v: 1, cards: [signed]});
+    const root = await render();
+    const lines = didLines(root);
+    expect(lines).toHaveLength(1);
+    expect(textOf(lines[0])).toBe(text);
+    expect(lines[0].props.selectable).toBe(true);
+    // The byte measurement line is gone.
+    expect(root.root.findAll((n) => isHost(n, 'Text')).map(textOf).join(' ')).not.toMatch(/\d+\/\d+B/);
+  });
+
+  it('a card without a signature result shows no issuer DID', async () => {
+    session.unlocked({v: 1, cards: [RESIDENT]});
+    expect(didLines(await render())).toHaveLength(0);
+  });
+});

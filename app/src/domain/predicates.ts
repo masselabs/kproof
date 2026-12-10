@@ -9,9 +9,6 @@
 import type {RequestInputs} from './request';
 import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from './regions';
 import {compactComplex, conditionsHold} from '@kproof/sdk';
-import type {CardSecrets} from './mdlInputs';
-import {identitySlot} from './ciSlot';
-import type {IdentityGate} from './identityStatement';
 import {importedHere, type StoredCard} from '../services/importCard';
 
 /**
@@ -31,31 +28,20 @@ export function isUnmetCondition(f: Feasibility): boolean {
 
 
 /**
- * What the feasibility check reads. `ciSlot` is absent when nothing can fill
- * the slot (domain/ciSlot.ts); `'identity'` means the phone identity
- * verification will fill it, which the prove button runs (or refuses, E7005)
- * before any proof.
+ * What the feasibility check reads: the card's values, and whether it keeps
+ * the government-signed entries every circuit proves from (and derives both
+ * nullifiers from). A card without them cannot answer any request.
  */
-export type CardForCheck = Omit<CardSecrets, 'ciSlot'> & {ciSlot?: Uint8Array | 'identity'};
-
-/**
- * The ci slot a request is checked with. Proving always passes the identity
- * gate first (services/answerFlow.ts), and the slot is then the verification's
- * material, never the card's own fields. So the check uses that material when
- * a valid verification of this card's holder exists, and otherwise defers to
- * the verification the button starts. Checking the card's own fields here
- * disabled the button for every real card (no registration number, no CI) in
- * production, where name + birth is not accepted, before the verification
- * could be reached (found on the production test, 2026-12-08).
- */
-export function slotForRequestCheck(gate: IdentityGate): Uint8Array | 'identity' {
-  if (gate.kind === 'ok') return identitySlot(gate.material);
-  return 'identity';
+export interface CardForCheck {
+  name: string;
+  birth: string;
+  address?: string;
+  signedEntries: boolean;
 }
 
 export function canProve(card: CardForCheck, request: RequestInputs): Feasibility {
-  // Every circuit derives its one-per-person value from the ci slot; a card without one cannot answer any request.
-  if (card.ciSlot === undefined) return {ok: false, why: 'noNullifierSource', reason: 'card has no ci slot material; it must be imported again'};
+  // Every circuit proves from the signed entries and derives both nullifiers from them.
+  if (!card.signedEntries) return {ok: false, why: 'noNullifierSource', reason: 'card keeps no signed entries; it must be imported again'};
   switch (request.circuitId) {
     case 'mdl_kr_ownership':
       return {ok: true};
@@ -109,15 +95,21 @@ export function canProve(card: CardForCheck, request: RequestInputs): Feasibilit
 /**
  * What the request screen shows before the prove button: a card imported
  * through another environment's server must be imported again (the proof
- * path refuses it too, services/answerFlow.ts); otherwise the card is checked
- * with the ci slot the identity verification will fill (slotForRequestCheck).
+ * path refuses it too, services/answerFlow.ts); so must a card that keeps no
+ * signed entries; otherwise the card's own values are checked.
  */
-export function requestFeasibility(card: StoredCard, gate: IdentityGate, importOrigin: string, request: RequestInputs): Feasibility {
+export function requestFeasibility(card: StoredCard, importOrigin: string, request: RequestInputs): Feasibility {
   if (!importedHere(card, importOrigin)) {
     return {ok: false, why: 'importAgain', reason: 'card imported through another server; it must be imported again'};
   }
-  return canProve(
-    {ciSlot: slotForRequestCheck(gate), name: card.fields.name, birth: card.fields.birth, address: card.fields.address},
-    request,
-  );
+  return canProve(cardForCheck(card), request);
+}
+
+export function cardForCheck(card: StoredCard): CardForCheck {
+  return {
+    name: card.fields.name,
+    birth: card.fields.birth,
+    ...(card.fields.address !== undefined && {address: card.fields.address}),
+    signedEntries: card.signedClaims !== undefined,
+  };
 }

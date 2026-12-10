@@ -20,7 +20,7 @@ import type {RootStackParamList} from '../navigation/types';
 import {Chip, ConfirmSheet, DestructiveButton, Icon, InlineButton, Panel, PrimaryButton, Txt, Wordmark} from '../ui/components';
 import {birthDots, cardColor, cardName, cardShort, dateDots, maskName} from '../ui/describe';
 import {photoUri} from '../ui/photo';
-import {signatureLines} from '../ui/signature';
+import {signatureIssuerDids, signatureLines} from '../ui/signature';
 import {TAB_SCROLL_BOTTOM, colors} from '../ui/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -198,6 +198,11 @@ export function HomeScreen() {
                 {signatureLines(t, frontCard.issuerSignature).map((line) => (
                   <Txt key={line} size={12} color={colors.muted} testID="card-signature">
                     {line}
+                  </Txt>
+                ))}
+                {signatureIssuerDids(frontCard.issuerSignature).map((did) => (
+                  <Txt key={did} size={12} color={colors.muted} selectable testID="card-issuer-did">
+                    {t('home.signature.issuerDid', {did})}
                   </Txt>
                 ))}
               </View>

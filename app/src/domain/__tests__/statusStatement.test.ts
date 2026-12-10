@@ -14,7 +14,7 @@ import {
   verifyStatusStatement,
   STATUS_MSG_BYTES,
 } from '../statusStatement';
-import {signStatus, statementFor, STATUS_KEY_ID, STATUS_PUBLIC} from '../../services/__tests__/statusFixtures';
+import {signStatus, statementFor, STATUS_KEY_ID, STATUS_PUBLIC, STATUS_SECRET} from '../../services/__tests__/statusFixtures';
 
 const VC = 'urn:uuid:3f1c2a9e-0000-4000-8000-000000000001';
 const IDS = ['vc-synthetic-0001', 'vc-synthetic-0002'];
@@ -22,17 +22,36 @@ const kstMidnight = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) -
 const N = p256.Point.CURVE().n;
 
 describe('status_msg', () => {
-  test('matches the vector the server tests hold (computed with Python hashlib), byte for byte', () => {
+  test('is 56 bytes: tag, sha256(id), not_before and not_after as u32 big-endian', () => {
     const msg = statusMessage(VC, '20261210', '20261216');
     expect(msg).toHaveLength(STATUS_MSG_BYTES);
+    expect(STATUS_MSG_BYTES).toBe(56);
+    // 20261210 = 0x0135295a, 20261216 = 0x01352960
     expect(toHex(msg)).toBe(
       '6b70726f6f662d7374617475732d7631' +
         '2b7b1f8807fca1c7508cc1056fc5aa0f025e561973c5b85e6c10253fecfe3e56' +
-        '3230323631323130' +
-        '3230323631323136',
+        '0135295a' +
+        '01352960',
     );
-    expect(toHex(sha256(msg))).toBe('126e80fc63b1e28439928e464db98309e9488be77fc0cc83751fb14769f63a23');
     expect(toHex(statusMessage('신분증-vc', '20261210', '20261216').subarray(16, 48))).toBe('0c82fb731f009e40c881666439c3711420c7953c33ec9cfcb976bc31eb45dd72');
+  });
+
+  // circuits/mdl/kr-issuer-sig/src/vectors.nr status_key_and_message_match_the_generator.
+  test('sha256 of the message for the library VC id, window 20261201..20261231, is the circuit vector', () => {
+    expect(toHex(sha256(statusMessage('a1b2c3d4-0000-4000-8000-0000000000a1', '20261201', '20261231')))).toBe(
+      '665b7f20801b78a3ece0756755736682bfaaf23b26dba5425aa2c558aa18b8f7',
+    );
+  });
+
+  test('a statement signed over the earlier 64-byte layout (ASCII dates) does not verify', () => {
+    const notBefore = '20261210';
+    const notAfter = '20261216';
+    const old = Uint8Array.from([...statusMessage(IDS[0], notBefore, notAfter).subarray(0, 48), ...new TextEncoder().encode(notBefore + notAfter)]);
+    expect(old).toHaveLength(64);
+    const sig = p256.sign(sha256(old), STATUS_SECRET, {prehash: false, lowS: true});
+    const oldSig = `${sig.r.toString(16).padStart(64, '0')}${sig.s.toString(16).padStart(64, '0')}`;
+    const st = {keyId: STATUS_KEY_ID, publicKey: STATUS_PUBLIC, notBefore, notAfter, signatures: [oldSig]};
+    expect(verifyStatusStatement(st, [IDS[0]])).toBe(false);
   });
 
   test('refuses dates that are not 8 ASCII digits', () => {
@@ -118,12 +137,14 @@ describe('lowSSignature (for the circuit)', () => {
 
   test('statusProofParts: message, key halves and low-s signature for one credential', () => {
     const st = statementFor(IDS, kstMidnight(2026, 12, 10));
-    const parts = statusProofParts({...st, signatures: IDS.map((id) => signStatus(id, st.notBefore, st.notAfter, undefined, true))}, IDS, 1);
+    const parts = statusProofParts({...st, signatures: IDS.map((id) => signStatus(id, st.notBefore, st.notAfter, undefined, true))}, IDS, IDS[1]);
     expect(toHex(parts.message)).toBe(toHex(statusMessage(IDS[1], st.notBefore, st.notAfter)));
+    expect([parts.notBefore, parts.notAfter]).toEqual([20261210, 20261216]);
     expect(toHex(parts.keyX) + toHex(parts.keyY)).toBe(STATUS_PUBLIC.slice(2));
+    // The high-s signature comes back as the low-s one the fixture signs by default.
     expect(toHex(parts.signature)).toBe(st.signatures[1]);
-    expect(() => statusProofParts(st, IDS, 2)).toThrow(StatusStatementError);
-    expect(() => statusProofParts(st, IDS, -1)).toThrow(StatusStatementError);
+    expect(() => statusProofParts(st, IDS, 'vc-synthetic-0003')).toThrow(StatusStatementError);
+    expect(() => statusProofParts(st, IDS, '')).toThrow(StatusStatementError);
   });
 });
 

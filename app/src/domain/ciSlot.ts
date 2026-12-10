@@ -53,7 +53,10 @@
  */
 import {keccak_256} from '@noble/hashes/sha3';
 import {concatBytes, fromHex, utf8Encode} from './bytes';
-import {CI_LEN, NAME_MAX} from './mdlInputs';
+import {NAME_MAX} from './mdlInputs';
+
+/** The v4..v7 circuits' private `ci` input, in bytes. No current circuit reads it; the import still records its material. */
+export const CI_LEN = 88;
 import {isRealDate} from '../services/importCard';
 
 /** A card's fields cannot fill the slot. The caller decides the error code. */

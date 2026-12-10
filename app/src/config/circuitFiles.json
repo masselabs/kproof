@@ -2,44 +2,41 @@
   "files": {
     "mdl_kr_ownership.json": {
       "source": "mdl/kr-ownership/target/mdl_kr_ownership.json",
-      "sha256": "2543338822fcc5ed8a73fc83d2fc281b49f302c826bae910d21ee57c60e9798b"
+      "sha256": "863fce54ae67b1af154833e67dd09901e7f8e2e0f28490f7ab30df6608c7057d"
     },
     "mdl_kr_ownership.vk": {
       "source": "mdl/kr-ownership/target/vk/vk",
-      "sha256": "96a25113305df5350263b1a7772403e982678089c5ab4f4d1a1fc0f9c57da1d4"
+      "sha256": "9e0bf64ef7e8225818c6a1e8c96b9f55d44da329e122da802969f1689964ae34"
     },
     "mdl_kr_age.json": {
       "source": "mdl/kr-age/target/mdl_kr_age.json",
-      "sha256": "de9771d35e7eacc002ac9d1aa80f378768331ece01f31d69f20400768fd0f4c7"
+      "sha256": "2e11432ce8838721813b252446454d54e02750748783113d47e61362d076fb4e"
     },
     "mdl_kr_age.vk": {
       "source": "mdl/kr-age/target/vk/vk",
-      "sha256": "51aa199590239d4dd1d7edf80b6470343d2a45166b0b881acc01a2ba4ae0759a"
+      "sha256": "bb8beb83f1a0bc6149e3a31222fd043713b616b0085223acb451dcd12383342d"
     },
-    "mdl_kr_ownership.srs": {
+    "mdl_kr_ownership_age.srs": {
       "source": "mdl/kr-ownership/target/mdl_kr_ownership.srs",
-      "sha256": "2063ff0d8655f90f64bda1023b486f80c99ecdfc41dd39d1340e076fdf071585"
-    },
-    "mdl_kr_age.srs": {
-      "source": "mdl/kr-age/target/mdl_kr_age.srs",
-      "sha256": "c9088e652ecc13fbf7fc49ded5679c05f050b6c03b53e6e4362b5bfb24e311e8"
+      "sameAs": ["mdl/kr-age/target/mdl_kr_age.srs"],
+      "sha256": "49107e2302da935a175adbf5692d9944fe8ed4d272c23883027fb8a9d643fb7a"
     },
     "mdl_kr_region.json": {
       "source": "mdl/kr-region/target/mdl_kr_region.json",
-      "sha256": "25bac0c97f0a955b6c231519070641a2bb5b431e3b2cff24c9d6ee1fed61d134"
+      "sha256": "d86ea60326d2baef7e548b3ffdfd0eb86b7862324619a8425d001e02b4407b0b"
     },
     "mdl_kr_region.vk": {
       "source": "mdl/kr-region/target/vk/vk",
-      "sha256": "db66161f8b41fa013421b95756220745341f5a395c68d74e5bb20ed01dd70b84"
+      "sha256": "40be0a59adf9970f1771227c9fa311b214b722655b65566d49bd0b8da31dec6f"
     },
     "mdl_kr_region.srs": {
       "source": "mdl/kr-region/target/mdl_kr_region.srs",
-      "sha256": "49107e2302da935a175adbf5692d9944fe8ed4d272c23883027fb8a9d643fb7a"
+      "sha256": "9e01079a928734b54704bcfa69c2d0026723560f71fbd2bb28f239841921cf2f"
     }
   },
   "circuits": {
-    "mdl_kr_ownership": {"json": "mdl_kr_ownership.json", "srs": "mdl_kr_ownership.srs", "vk": "mdl_kr_ownership.vk"},
-    "mdl_kr_age": {"json": "mdl_kr_age.json", "srs": "mdl_kr_age.srs", "vk": "mdl_kr_age.vk"},
+    "mdl_kr_ownership": {"json": "mdl_kr_ownership.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_ownership.vk"},
+    "mdl_kr_age": {"json": "mdl_kr_age.json", "srs": "mdl_kr_ownership_age.srs", "vk": "mdl_kr_age.vk"},
     "mdl_kr_region": {"json": "mdl_kr_region.json", "srs": "mdl_kr_region.srs", "vk": "mdl_kr_region.vk"}
   }
 }

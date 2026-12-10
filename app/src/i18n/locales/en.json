@@ -60,6 +60,7 @@
       "uncheckedServer": "Signature not checked (server answer)",
       "uncheckedError": "Signature not checked (error)",
       "noEntries": "no signed items",
+      "issuerDid": "Issuer DID: {{did}}",
       "reason": {
         "no_signature": "no signature",
         "bad_signature": "malformed signature",
@@ -367,6 +368,9 @@
     "E2006": {"title": "This ID can no longer be used", "body": "It was cancelled or is no longer valid, so it was removed from this phone. Bring it in again from the mobile ID app."},
     "E2007": {"title": "Couldn't check the ID's status", "body": "The status has to be checked before a proof. Check your connection and try again. No proof was made."},
     "E2008": {"title": "Bring your ID in again", "body": "This ID's status can't be checked. Delete it and bring it in again to prove with it."},
+    "E2009": {"title": "Could not get the issuer information", "body": "The issuer information a proof needs did not arrive. Check your network and try again. No proof was made."},
+    "E2010": {"title": "This ID cannot prove this", "body": "The signed information on this ID cannot be used in a proof. Remove the ID and bring it in again."},
+    "E2011": {"title": "This ID has expired", "body": "Renew the ID in the mobile ID app, then bring it in again."},
     "E3001": {"title": "Can't reach the server", "body": "Check your connection. Your answer did not reach the service."},
     "E3002": {"title": "The server didn't accept the answer", "body": "The relay server refused this answer."},
     "E3003": {"title": "Server problem", "body": "The relay server returned an error. Your answer may not have reached the service."},

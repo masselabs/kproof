@@ -30,9 +30,17 @@ export interface StatusRefreshDeps extends CredentialStatusDeps {
 /** What a card's statement allows today. */
 export type CardStatusState = 'valid' | 'expired' | 'no_ids';
 
+/**
+ * A kept statement counts only while its window holds today AND it verifies
+ * for the card's ids with its key: one signed over an earlier message layout
+ * (or damaged) is treated as missing, so it is fetched again before the
+ * circuit would refuse it.
+ */
 export function cardStatusState(card: StoredCard, nowMs: number): CardStatusState {
   if (card.vcIds === undefined) return 'no_ids';
-  return statementValidOn(card.statusStatement, kstDate(nowMs)) ? 'valid' : 'expired';
+  const st = card.statusStatement;
+  if (st === undefined || !statementValidOn(st, kstDate(nowMs))) return 'expired';
+  return verifyStatusStatement(st, card.vcIds) ? 'valid' : 'expired';
 }
 
 export type CardRefresh = {kind: 'valid'; card: StoredCard} | {kind: 'revoked'; statuses: string[]};

@@ -1,170 +1,45 @@
 import type {RequestInputs} from '../request';
-import {keccak_256} from '@noble/hashes/sha3';
-import {toHex, utf8Encode} from '../bytes';
-import {buildCircuitInputs, FLAT_LENGTH, nullifierParts, type CardSecrets} from '../mdlInputs';
-import {canProve, requestFeasibility, slotForRequestCheck} from '../predicates';
-import {identitySlot} from '../ciSlot';
+import {canProve, requestFeasibility, type CardForCheck} from '../predicates';
 import {addressPrefix, detailFirstWord, referenceFirstItem, referenceLastItemCompact} from '../regions';
-import * as fs from 'fs';
-import * as path from 'path';
-import {conditionSetBytes, conditionSetHash, regionSetBytes, regionSetHash, type BirthCondition} from '@kproof/sdk';
+import type {BirthCondition} from '@kproof/sdk';
+import type {SignedClaims} from '../signedEntry';
 
 /** A whole-date range condition; '00000000' / '99999999' are the open ends. */
 const dates = (from: string, to: string, group = 0): BirthCondition => ({kind: 'range', digits: 'YYYYMMDD', from, to, group});
 /** An age request asking these conditions. */
 const ageOf = (...conditions: BirthCondition[]) => ({circuitId: 'mdl_kr_age' as const, scope: 's', label: '조건', conditions});
 
-const CI = 'TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789TestCi0123456789ABCDEF==';
-const card: CardSecrets = {
-  ciSlot: utf8Encode(CI),
-  name: '홍길동',
-  birth: '20070315',
-  telno: '01012345678',
-  sex: 'M',
-  address: '전북특별자치도 전주시 완산구 효자로 225',
-};
-
-const toBytes = (xs: string[]) => Uint8Array.from(xs.map(Number));
-
-describe('circuit inputs', () => {
-  test('keccak is Ethereum keccak-256, not SHA3-256', () => {
-    expect(toHex(keccak_256(new Uint8Array()))).toBe('c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470');
-  });
-
-  test('flat lengths match the main() signatures', () => {
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'})).toHaveLength(FLAT_LENGTH.mdl_kr_ownership);
-    expect(buildCircuitInputs(card, ageOf(dates('00000000', '20071208')))).toHaveLength(FLAT_LENGTH.mdl_kr_age);
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '전북특별자치도'}]})).toHaveLength(
-      FLAT_LENGTH.mdl_kr_region,
-    );
-    // age: scope 32, nullifier 32, condition_set 32, ci 88, birth_date 8, conditions 16 x 12
-    // region: scope 32, nullifier 32, region_set 32, ci 88, address 256, level 1, with_dong 1, with_complex 1, with_building 1, regions 16 x 32
-    expect(FLAT_LENGTH).toEqual({mdl_kr_ownership: 274, mdl_kr_age: 384, mdl_kr_region: 956});
-  });
-
-  test('nullifier = keccak(keccak(ci slot, 88 bytes) || keccak(scope))', () => {
-    const p = nullifierParts(card.ciSlot, 'demo.koreanproof.com');
-    const ci = new Uint8Array(88);
-    ci.set(utf8Encode(CI));
-    const expected = keccak_256(Uint8Array.from([...keccak_256(ci), ...keccak_256(utf8Encode('demo.koreanproof.com'))]));
-    expect(toHex(p.nullifier)).toBe(toHex(expected));
-    expect(toHex(nullifierParts(card.ciSlot, 'other').nullifier)).not.toBe(toHex(expected));
-  });
-
-  test('field order per circuit', () => {
-    const conditions: BirthCondition[] = [dates('00000000', '20071208'), {kind: 'set', digits: '___Y', allowed: [7, 1], group: 1}];
-    const age = buildCircuitInputs(card, ageOf(...conditions));
-    const base = nullifierParts(card.ciSlot, 's');
-    expect(toBytes(age.slice(0, 32))).toEqual(base.scope);
-    expect(toBytes(age.slice(32, 64))).toEqual(base.nullifier);
-    expect(toBytes(age.slice(64, 96))).toEqual(conditionSetHash(conditions));
-    expect(toBytes(age.slice(96, 184))).toEqual(base.ci);
-    expect(String.fromCharCode(...toBytes(age.slice(184, 192)))).toBe('20070315');
-    expect(toBytes(age.slice(192))).toEqual(conditionSetBytes(conditions));
-    // The slots as the circuit reads them: kind, mask, group, 0, from, to (big-endian).
-    expect(age.slice(192, 204)).toEqual(['1', '255', '0', '0', '0', '0', '0', '0', '1', '50', '67', '40']);
-    expect(age.slice(204, 216)).toEqual(['2', '8', '1', '0', '0', '0', '0', '130', '0', '0', '0', '0']);
-    expect(age.slice(216).every((v) => v === '0')).toBe(true);
-
-    const own = buildCircuitInputs(card, {circuitId: 'mdl_kr_ownership', scope: 's'});
-    expect(own[64]).toBe('0'); // disclose_flags: anonymous
-    expect(own.slice(65, 97).every((x) => x === '0')).toBe(true); // owner_commit
-    expect(own[own.length - 1]).toBe(String('M'.charCodeAt(0)));
-
-    const one = [{area: '전북특별자치도'}];
-    const region = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: one});
-    expect(toBytes(region.slice(64, 96))).toEqual(regionSetHash(one));
-    expect(region.slice(184, 440).length).toBe(256);
-    expect(region[440]).toBe('1'); // level: one word
-    expect(region[441]).toBe('0'); // no dong
-    expect(region[442]).toBe('0'); // no complex
-    expect(region[443]).toBe('0'); // no building
-    expect(toBytes(region.slice(444))).toEqual(regionSetBytes(one));
-
-    const dongs = [{area: '서울특별시 강남구', dong: '역삼동'}, {area: '전북특별자치도 전주시', dong: '효자동'}];
-    const withDong = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: dongs});
-    expect(withDong[440]).toBe('2');
-    expect(withDong[441]).toBe('1');
-    expect(withDong[442]).toBe('0');
-    expect(toBytes(withDong.slice(64, 96))).toEqual(regionSetHash(dongs));
-
-    const units = [{area: '경기도 성남시 분당구', dong: '가상동', complex: '가상마을 아파트', building: '101동'}];
-    const withUnit = buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: units});
-    expect(withUnit.slice(440, 444)).toEqual(['3', '1', '1', '1']);
-    expect(toBytes(withUnit.slice(444))).toEqual(regionSetBytes(units));
-    const eup = [{area: '경기도 가상군 가상읍', complex: '가상아파트'}];
-    expect(buildCircuitInputs(card, {circuitId: 'mdl_kr_region', scope: 's', regions: eup}).slice(440, 444)).toEqual(['3', '0', '1', '0']);
-  });
-
-  test('oversized fields and a missing address are refused', () => {
-    for (const n of [0, 87, 89, 176]) {
-      expect(() => buildCircuitInputs({...card, ciSlot: new Uint8Array(n)}, ageOf(dates('00000000', '20250101')))).toThrow(/88/);
-    }
-    const noAddress = {...card, address: undefined};
-    expect(() => buildCircuitInputs(noAddress, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]})).toThrow(/address/);
-  });
-
-  // sdk/fixtures/mdl_age is a real v7 proof (circuits/scripts/write-sdk-fixtures.sh,
-  // gen.mjs defaults): its public inputs must be what this builder writes for the
-  // same holder, scope and conditions, byte for byte.
-  test('the age inputs equal the real proof fixture', () => {
-    const file = path.resolve(__dirname, '../../../../sdk/fixtures/mdl_age/public_inputs');
-    const raw = fs.readFileSync(file);
-    expect(raw.length).toBe(96 * 32);
-    const fields = Array.from({length: 96}, (_, i) => raw.subarray(i * 32, i * 32 + 32));
-    // Every public input is one byte in a 32-byte field.
-    expect(fields.every((f) => f.subarray(0, 31).every((b) => b === 0))).toBe(true);
-    const published = fields.map((f) => String(f[31]));
-    const holder: CardSecrets = {
-      ciSlot: utf8Encode('S1Byb29mIHN5bnRoZXRpYyB0ZXN0IENJIC0gbm90IGEgcmVhbCBwZXJzb24gLSAwMTIzNDU2Nzg5Li4uLi4uLg=='),
-      name: '',
-      birth: '19850615',
-    };
-    const flat = buildCircuitInputs(holder, {circuitId: 'mdl_kr_age', scope: 'openstoa:login:v1', label: '1985년생', conditions: [dates('19850101', '19851231')]});
-    expect(flat.slice(0, 96)).toEqual(published);
-    expect(flat.slice(192, 204)).toEqual(['1', '255', '0', '0', '1', '46', '227', '117', '1', '46', '231', '223']);
-  });
-});
+const card: CardForCheck = {name: '홍길동', birth: '20070315', address: '전북특별자치도 전주시 완산구 효자로 225', signedEntries: true};
+/** Predicates only ask whether the entries are kept (services/proofMaterial.ts reads them). */
+const KEPT = {} as SignedClaims;
 
 describe('feasibility before proving', () => {
   // A real card in production: no registration number, no CI, and name + birth is not accepted.
-  const realCard = {name: '홍길동', birth: '20070315', address: '경기도 성남시'};
+  const realCard = {name: '홍길동', birth: '20070315', address: '경기도 성남시', signedEntries: true};
   const ownership = {circuitId: 'mdl_kr_ownership' as const, scope: 's'};
-
-  test('without a valid identity verification the check defers to it, so the button reaches the verification', () => {
-    for (const gate of [{kind: 'needed', status: 'none'}, {kind: 'needed', status: 'expired'}, {kind: 'mismatch'}] as const) {
-      expect(slotForRequestCheck(gate)).toBe('identity');
-      expect(canProve({...realCard, ciSlot: slotForRequestCheck(gate)}, ownership).ok).toBe(true);
-    }
-  });
-
-  test('with a valid verification the check uses its material', () => {
-    const material = 'ab'.repeat(32);
-    expect(slotForRequestCheck({kind: 'ok', material, expiresAtMs: 1})).toEqual(identitySlot(material));
-  });
-
-  test('deferring to the verification still checks what the card itself decides (age)', () => {
-    const card2 = {...realCard, ciSlot: 'identity' as const};
-    expect(canProve(card2, ageOf(dates('00000000', '20071208'))).ok).toBe(true);
-    expect(canProve(card2, ageOf(dates('00000000', '20070314')))).toMatchObject({ok: false, why: 'birthOutside'});
-  });
 
   test('the request screen: a card from another server must be imported again, before anything else', () => {
     const here = 'https://api.example.test';
-    const stored = {type: 'comdl_v1_5' as const, importedAt: 'x', importedFrom: here, fields: {name: '홍길동', birth: '20070315', address: '경기도 성남시'}};
-    const needed = {kind: 'needed', status: 'none'} as const;
-    expect(requestFeasibility(stored, needed, here, ownership).ok).toBe(true);
+    const stored = {type: 'comdl_v1_5' as const, importedAt: 'x', importedFrom: here, fields: {name: '홍길동', birth: '20070315', address: '경기도 성남시'}, signedClaims: KEPT};
+    expect(requestFeasibility(stored, here, ownership).ok).toBe(true);
     for (const from of ['https://stg-api.example.test', `${here}/`, 'http://api.example.test']) {
-      expect(requestFeasibility({...stored, importedFrom: from}, needed, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
+      expect(requestFeasibility({...stored, importedFrom: from}, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
     }
     const {importedFrom: _drop, ...legacy} = stored;
-    expect(requestFeasibility(legacy, needed, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
+    expect(requestFeasibility(legacy, here, ownership)).toMatchObject({ok: false, why: 'importAgain'});
     // A card from here still answers to what the card itself decides.
-    expect(requestFeasibility(stored, needed, here, ageOf(dates('00000000', '20070314')))).toMatchObject({ok: false, why: 'birthOutside'});
+    expect(requestFeasibility(stored, here, ageOf(dates('00000000', '20070314')))).toMatchObject({ok: false, why: 'birthOutside'});
   });
 
-  test('nothing to fill the slot is still refused', () => {
-    expect(canProve(realCard, ownership)).toMatchObject({ok: false, why: 'noNullifierSource'});
+  test('a card that keeps no signed entries (imported before they were kept) is refused for every request', () => {
+    const old = {...realCard, signedEntries: false};
+    expect(canProve(old, ownership)).toMatchObject({ok: false, why: 'noNullifierSource'});
+    expect(canProve(old, ageOf(dates('00000000', '99999999')))).toMatchObject({ok: false, why: 'noNullifierSource'});
+    expect(canProve(old, {circuitId: 'mdl_kr_region', scope: 's', regions: [{area: '경기도'}]})).toMatchObject({ok: false, why: 'noNullifierSource'});
+    const here = 'https://api.example.test';
+    const stored = {type: 'comdl_v1_5' as const, importedAt: 'x', importedFrom: here, fields: {name: '홍길동', birth: '20070315'}};
+    expect(requestFeasibility(stored, here, ownership)).toMatchObject({ok: false, why: 'noNullifierSource'});
+    expect(requestFeasibility({...stored, signedClaims: KEPT}, here, ownership).ok).toBe(true);
   });
 
   // The same rule as circuits/mdl/kr-age (some group whose conditions all hold), for a card born 2007-03-15.
@@ -294,8 +169,8 @@ describe('feasibility before proving', () => {
     expect(canProve(card, {circuitId: 'mdl_kr_ownership', scope: 's'}).ok).toBe(true);
   });
 
-  test('a card without a ci slot cannot answer any request, before any other check', () => {
-    const noSlot = {...card, ciSlot: undefined};
+  test('a card without signed entries cannot answer any request, before any other check', () => {
+    const noSlot = {...card, signedEntries: false};
     const requests: RequestInputs[] = [
       {circuitId: 'mdl_kr_ownership', scope: 's'},
       ageOf(dates('00000000', '20250101')),

@@ -17,6 +17,7 @@ import type {StoredCard} from './importCard';
 import {IdentityStatementError, ORIGIN_RE, parseIdentityRecord, type IdentityRecord} from '../domain/identityStatement';
 import {isVcIdList} from './credentialStatus';
 import {parseCardStatusStatement, StatusStatementError} from '../domain/statusStatement';
+import {parseSignedClaims} from '../domain/signedEntry';
 
 export const VAULT_SERVICE = 'com.masselabs.kproof.vault';
 const VAULT_USER = 'kproof';
@@ -109,6 +110,9 @@ export function parseVault(text: string): Vault {
     // A measurement kept for display only: one this build cannot read is left off, the card is kept.
     const signature = Object.prototype.hasOwnProperty.call(card, 'issuerSignature') ? parseSignatureRecord(card.issuerSignature) : null;
     if (signature !== null) parsed.issuerSignature = signature;
+    // Signed entries this build cannot read are left off: the card is kept and must be imported again to prove.
+    const signedClaims = Object.prototype.hasOwnProperty.call(card, 'signedClaims') ? parseSignedClaims(card.signedClaims) : null;
+    if (signedClaims !== null) parsed.signedClaims = signedClaims;
     if (Object.prototype.hasOwnProperty.call(card, 'vcIds')) {
       if (!isVcIdList(card.vcIds)) throw new AppError('E4003', `card ${i} has malformed credential ids`);
       parsed.vcIds = [...card.vcIds];

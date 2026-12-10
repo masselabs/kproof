@@ -11,7 +11,10 @@ import {runIdImport, type IdImportDeps} from '../idImport';
 import type {AttestationPort, SessionAttestation} from '../appAttestation';
 import {CardMismatchError} from '../importCard';
 import {p256} from '@noble/curves/nist';
-import {fakeIdApp, fakeServer, FakeSessionKey, HOLDER, IDENTITY, ISSUER_DID, ISSUER_SECRET, NONCE, signEntry, TRX, type IdAppScript, type ServerScript} from './idAppFake';
+import {sha256} from '@noble/hashes/sha2';
+import {fromHex, toHex, utf8Encode} from '../../domain/bytes';
+import {encodeSigR1, parseSigR1} from '../../domain/sigR1';
+import {fakeIdApp, fakeServer, FakeSessionKey, HOLDER, IDENTITY, ISSUER_DID, ISSUER_PUBLIC_HEX, ISSUER_SECRET, NONCE, signEntry, TRX, type IdAppScript, type ServerScript} from './idAppFake';
 import type {IdImportRow} from '../../config/env';
 
 const ROW: IdImportRow = {
@@ -535,9 +538,58 @@ describe('the credentials inside', () => {
     const card = await runIdImport(deps, opts());
     expect(card.fields).toMatchObject({name: '홍길동', birth: '19900101', address: '서울특별시 종로구 세종대로 1', rrn: '9001011234567', photo: 'iVBORw0KGgo='});
     expect(srv.calls.find((c) => c.path === '/sp/v1/revocation-checks')?.body.vcIds).toEqual([IDENTITY.id]);
-    // The same card sent whole (one entry) gives the same card.
+    // The same card sent whole (one entry) cannot prove: the circuits read one-claim entries, so it is refused.
     const whole = setup({}, {credentials: [IDENTITY], whole: true});
-    expect((await runIdImport(whole.deps, opts())).fields).toEqual(card.fields);
+    const e = await refusal(runIdImport(whole.deps, opts()));
+    expect(e.code).toBe('E6006');
+    expect(e.detail).toMatch(/one-claim 'name' entry/);
+  });
+
+  it('keeps the name, birth and address entries exactly as signed, with r || low s and the issuer key, and nothing else', async () => {
+    const {deps} = setup();
+    const card = await runIdImport(deps, opts());
+    const kept = card.signedClaims!;
+    expect(Object.keys(kept).sort()).toEqual(['address', 'birth', 'name']);
+    for (const [type, value] of [['name', '홍길동'], ['birth', '19900101'], ['address', '서울특별시 종로구 세종대로 1']] as const) {
+      const claim = kept[type]!;
+      expect(claim.publicKey).toBe(ISSUER_PUBLIC_HEX);
+      expect(JSON.parse(claim.text).credentialSubject.privacy).toEqual([{type, value}]);
+      const s = BigInt(`0x${claim.signature.slice(64)}`);
+      expect(s <= p256.Point.CURVE().n / 2n).toBe(true);
+      expect(p256.verify(fromHex(claim.signature), sha256(utf8Encode(claim.text)), fromHex(claim.publicKey), {prehash: false, format: 'compact'})).toBe(true);
+    }
+    // The registration number and the photo are never kept as signed entries.
+    expect(JSON.stringify(kept)).not.toMatch(/9001011234567|iVBORw0KGgo=/);
+  });
+
+  it('a high-s issuer signature is kept in low form', async () => {
+    const n = p256.Point.CURVE().n;
+    // n - s is the same signature; the recovery id's parity flips with it.
+    const highS = (e: Record<string, unknown>) => {
+      const low = parseSigR1(signEntry(e));
+      const s = n - BigInt(`0x${toHex(low.s)}`);
+      return encodeSigR1({recoveryId: (low.recoveryId ^ 1) as 0 | 1 | 2 | 3, r: low.r, s: fromHex(s.toString(16).padStart(64, '0'))});
+    };
+    const {deps} = setup({}, {sign: highS});
+    const kept = (await runIdImport(deps, opts())).signedClaims!;
+    expect(BigInt(`0x${kept.name.signature.slice(64)}`) <= n / 2n).toBe(true);
+  });
+
+  it('the address entry is the one the card address came from: an address-update credential\'s, the newest', async () => {
+    const update = {id: 'a1b2c3d4-0000-4000-8000-0000000000a2', code: 'idaddrstk', claims: {address: '부산광역시 해운대구 1'}};
+    const {deps} = setup({}, {credentials: [IDENTITY, update]});
+    const card = await runIdImport(deps, opts());
+    const address = JSON.parse(card.signedClaims!.address!.text);
+    expect(address.id).toBe(update.id);
+    expect(address.credentialSubject.privacy).toEqual([{type: 'address', value: '부산광역시 해운대구 1'}]);
+    expect(JSON.parse(card.signedClaims!.name.text).id).toBe(IDENTITY.id);
+  });
+
+  it('a card with no address keeps no address entry', async () => {
+    const {deps} = setup({}, {credentials: [{...IDENTITY, claims: {name: '홍길동', birth: '19900101', ihidnum: '9001011234567'}}]});
+    const card = await runIdImport(deps, opts());
+    expect(card.signedClaims!.address).toBeUndefined();
+    expect(Object.keys(card.signedClaims!).sort()).toEqual(['birth', 'name']);
   });
 
   it('entries under one id that disagree on anything but claims and signatures are refused, naming the field', async () => {

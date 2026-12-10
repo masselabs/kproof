@@ -20,7 +20,9 @@
  *   7. GET {server}/sp/v1/issuer-keys with the issuer's DID only, and the
  *      government signature on each credential entry is checked HERE
  *      (issuerSignatureCheck.ts; whether a failure stops the import is
- *      REJECT_ON_SIGNATURE_FAILURE there);
+ *      REJECT_ON_SIGNATURE_FAILURE there); the name, birth and address
+ *      entries the circuits read are kept with the card as signed
+ *      (signedClaims.ts);
  *   8. the key pair is discarded, whatever happened.
  *
  * Nothing personal leaves the phone: the server sees a public key, a
@@ -35,7 +37,8 @@ import {decodeBase64, decodeBase64UrlLoose, encodeBase64, utf8Decode} from '../d
 import type {AttestationPort, SessionAttestation, SpPost} from './appAttestation';
 import type {StoredCard} from './importCard';
 import {cardFromPresentation, failureError, openAnswer, parseIdAppAnswer} from './submission';
-import {checkIssuerSignatures, describeSignatures, enforceSignaturePolicy, REJECT_ON_SIGNATURE_FAILURE, type IssuerSignatureRecord} from './issuerSignatureCheck';
+import {checkIssuerSignaturesWithEntries, describeSignatures, enforceSignaturePolicy, REJECT_ON_SIGNATURE_FAILURE, type CheckedEntry, type IssuerSignatureRecord} from './issuerSignatureCheck';
+import {keptSignedClaims} from './signedClaims';
 
 export interface SessionKeyPort {
   /** A new RSA-2048 key pair held by the native module; returns a handle and the public key's SubjectPublicKeyInfo. */
@@ -255,10 +258,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise
  * bug, not the network) is recorded as `error` and logged; in reject mode it
  * stops the import like keys that could not be fetched.
  */
-async function signatures(deps: IdImportDeps, entries: unknown, signal: AbortSignal): Promise<IssuerSignatureRecord> {
+async function signatures(deps: IdImportDeps, entries: unknown, signal: AbortSignal): Promise<{record: IssuerSignatureRecord; matched: CheckedEntry[]}> {
   let record: IssuerSignatureRecord;
+  let matched: CheckedEntry[] = [];
   try {
-    record = await checkIssuerSignatures({fetch: deps.fetch, serverOrigin: deps.row.serverOrigin, sleep: deps.sleep}, entries, new Date(deps.now()), signal);
+    ({record, matched} = await checkIssuerSignaturesWithEntries({fetch: deps.fetch, serverOrigin: deps.row.serverOrigin, sleep: deps.sleep}, entries, new Date(deps.now()), signal));
   } catch (err) {
     deps.log(`mobile ID import: the issuer signature check broke (${err instanceof Error ? `${err.name}: ${err.message}` : String(err)})`);
     record = {checkedAt: new Date(deps.now()).toISOString(), outcome: 'error', items: []};
@@ -266,7 +270,7 @@ async function signatures(deps: IdImportDeps, entries: unknown, signal: AbortSig
   checkCancelled(signal);
   deps.log(`mobile ID import: ${describeSignatures(record)}`);
   enforceSignaturePolicy(record, REJECT_ON_SIGNATURE_FAILURE);
-  return record;
+  return {record, matched};
 }
 
 export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Promise<StoredCard> {
@@ -301,8 +305,16 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
     await checkCredentials(deps, session.trxcode, vcIds, signal);
 
     deps.log('mobile ID import 5/5: government signatures');
-    const issuerSignature = await signatures(deps, presentation.verifiableCredential, signal);
-    return {...card, importedFrom: deps.row.serverOrigin, issuerSignature, vcIds};
+    const {record: issuerSignature, matched} = await signatures(deps, presentation.verifiableCredential, signal);
+    // The exact signed entries the circuits read, kept with the card. Only a
+    // fully verified ID has them; with REJECT_ON_SIGNATURE_FAILURE off an
+    // unverified one is stored without and must be imported again to prove.
+    if (issuerSignature.outcome !== 'verified') {
+      deps.log(`mobile ID import: signatures ${issuerSignature.outcome}; the card keeps no signed entries`);
+      return {...card, importedFrom: deps.row.serverOrigin, issuerSignature, vcIds};
+    }
+    const signedClaims = keptSignedClaims(matched, card, deps.log);
+    return {...card, importedFrom: deps.row.serverOrigin, issuerSignature, vcIds, signedClaims};
   } finally {
     try {
       await deps.sessionKey.discard(key.handle);

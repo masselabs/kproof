@@ -18,7 +18,8 @@ import {
 import {parseVault} from '../vault';
 import i18next, {type TFunction} from 'i18next';
 import ko from '../../i18n/locales/ko.json';
-import {signatureLines} from '../../ui/signature';
+import en from '../../i18n/locales/en.json';
+import {signatureIssuerDids, signatureLines} from '../../ui/signature';
 import {ISSUER_DID, ISSUER_KEYS_ANSWER, ISSUER_SECRET, signEntry} from './idAppFake';
 
 const ORIGIN = 'https://server.test';
@@ -247,8 +248,9 @@ describe('on the card', () => {
     // A rule other than the library's own is named, so a real ID shows which one matched.
     const other = {...record('verified'), items: record('verified').items.map((i) => ({...i, candidate: 'fullSorted' as const}))};
     expect(signatureLines(t, other)).toEqual(['정부 서명 확인: 이름 ✓ (fullSorted)']);
+    // Signed and envelope byte counts are kept in the record but not shown.
     const sized = {...record('verified'), items: record('verified').items.map((i) => ({...i, signedBytes: 506, envelopeBytes: 497}))};
-    expect(signatureLines(t, sized)).toEqual(['정부 서명 확인: 이름 ✓', '이름 506/497B']);
+    expect(signatureLines(t, sized)).toEqual(['정부 서명 확인: 이름 ✓']);
     const many: IssuerSignatureRecord = {
       ...record('verified'),
       items: ['name', 'birth', 'address', 'dlphotoimage+unknownclaim'].map((item) => ({...record('verified').items[0], item})),
@@ -259,4 +261,18 @@ describe('on the card', () => {
 
 it('p256 is the curve the fake issuer signs with', () => {
   expect(p256.getPublicKey(ISSUER_SECRET, false)).toHaveLength(65);
+});
+
+describe('the issuer DID on the card', () => {
+  it('lists each issuer DID the stored result names once, in full, and none when there is no result or no DID', async () => {
+    expect(signatureIssuerDids(undefined)).toEqual([]);
+    const rec = record('failed', 'no_candidate');
+    expect(signatureIssuerDids(rec)).toEqual([ISSUER_DID]);
+    const two = {...rec, items: [...rec.items, {...rec.items[0], issuerDid: 'did:kr:mobileid:OtherIssuer'}, {...rec.items[0], issuerDid: null}]};
+    expect(signatureIssuerDids(two)).toEqual([ISSUER_DID, 'did:kr:mobileid:OtherIssuer']);
+    const inst = i18next.createInstance();
+    await inst.init({lng: 'en', resources: {en: {translation: en}, ko: {translation: ko}}, interpolation: {escapeValue: false}});
+    expect(inst.t('home.signature.issuerDid', {did: ISSUER_DID})).toBe(`Issuer DID: ${ISSUER_DID}`);
+    expect(inst.t('home.signature.issuerDid', {did: ISSUER_DID, lng: 'ko'})).toBe(`발급기관 DID: ${ISSUER_DID}`);
+  });
 });

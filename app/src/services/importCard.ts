@@ -7,6 +7,7 @@ import {AppError} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 import type {IssuerSignatureRecord} from './issuerSignatureCheck';
 import type {CardStatusStatement} from '../domain/statusStatement';
+import type {SignedClaims} from '../domain/signedEntry';
 
 /** The mobile ID app sent a card of another type than the person chose. */
 export class CardMismatchError extends AppError {
@@ -35,13 +36,10 @@ export interface StoredCard {
    * What the phone keeps, as strings: name, birth (YYYYMMDD), and when the ID
    * carries them address, rrn (resident registration number), photo (base64),
    * holderDid, issuerDid, credentialType, issuanceDate, expirationDate;
-   * ciSource, the material of the circuits' ci input (domain/ciSlot.ts:
-   * `name_birth_rrn`, `ci`, or in test environments `name_birth_test`), and
-   * ci when that material is CI. A card whose ID carried none of the
-   * materials its environment accepts has no ciSource: it is shown, and it
-   * must be imported again before it can prove (E2005). So must
-   * cards imported before the direct import, which hold ci, telno, sex and no
-   * ciSource.
+   * ciSource and ci, recorded at import (domain/ciSlot.ts) and no longer
+   * read by any proof: the circuits derive both nullifiers from the signed
+   * entries (signedClaims). Cards imported before the direct import hold ci,
+   * telno, sex and no signed entries.
    */
   fields: Record<string, string>;
   /**
@@ -50,6 +48,14 @@ export interface StoredCard {
    * imported before the check existed.
    */
   issuerSignature?: IssuerSignatureRecord;
+  /**
+   * The government-signed entries the circuits read (name, birth, and the
+   * address the card shows when it has one): each one's exact signed text,
+   * its signature (r || low s) and the issuer key that made it
+   * (domain/signedEntry.ts). A card imported before they were kept has none
+   * and must be imported again before it can prove (E2005).
+   */
+  signedClaims?: SignedClaims;
   /**
    * The ids of the credentials the card was built from, and nothing else
    * about them: they are what the server is asked about for a status

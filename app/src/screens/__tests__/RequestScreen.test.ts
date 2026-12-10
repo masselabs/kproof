@@ -77,6 +77,8 @@ const CARD = {
   importedAt: '2026-12-08T00:00:00.000Z',
   importedFrom: 'https://api.koreanproof.com',
   fields: {ci: 'C1', name: '홍길동', birth: '19850615', address: '경기도 가상시 가상로 100, 101동 1001호 (가상동, 가상마을아파트)'},
+  // The screen asks only whether entries are kept (domain/predicates.ts); the proof path reads them.
+  signedClaims: {},
 };
 
 const REQUEST: ProofRequest = {
@@ -208,6 +210,17 @@ describe('the request screen and the request condition', () => {
     await act(async () => pressable(screen, 'reimport')!.props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('AddId', {replace: 'comdl_v1_5'});
     expect(session.get().pendingRequest?.requestId).toBe(REQUEST.requestId);
+    await act(async () => screen.unmount());
+  });
+
+  it('a card imported before signed entries were kept holds approve and offers adding it again in place', async () => {
+    const {signedClaims: _drop, ...old} = CARD;
+    session.unlocked({v: 1, cards: [old]} as never);
+    const screen = await render(RequestScreen);
+    expect(pressable(screen, 'approve')).toBeUndefined();
+    expect(shownText(screen)).toContain('이 신분증은 다시 가져와야 증명할 수 있습니다');
+    await act(async () => pressable(screen, 'reimport')!.props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('AddId', {replace: 'comdl_v1_5'});
     await act(async () => screen.unmount());
   });
 

@@ -6,9 +6,8 @@
 import {AppError, toAppError, type ErrorCode} from '../errors';
 import type {CardTypeKey} from '../config/cardTypes';
 import type {ProofRequest} from '../domain/request';
-import {buildCircuitInputs, type CardSecrets} from '../domain/mdlInputs';
-import {canProve, isUnmetCondition} from '../domain/predicates';
-import {ciSlotForProof, CiSlotError, type CiSlotSource, type ProofSlot} from '../domain/ciSlot';
+import {buildCircuitInputs, type ProofMaterial} from '../domain/mdlInputs';
+import {canProve, cardForCheck, isUnmetCondition} from '../domain/predicates';
 import {identityGate} from '../domain/identityStatement';
 import {ensureCircuitFiles, type CircuitStorage} from './circuitFiles';
 import {bufferToHex, type ProverPort} from './prover';
@@ -18,8 +17,14 @@ import type {KeyValueStore} from './answeredStore';
 import {withCard, withoutCard, type Vault} from './vault';
 import {importedHere, type StoredCard} from './importCard';
 import {cardStatusState, refreshCardStatus, type StatusRefreshDeps} from './statusRefresh';
+import {fetchIssuerTree} from './issuerTreeFetch';
+import {proofMaterial} from './proofMaterial';
 
-/** `status`: the card's status statement had expired and a new one is being fetched (skipped when it is current). */
+/**
+ * `status`: the card's status statement is fetched when it had expired, and
+ * the accepted issuer keys are fetched, always (both before the relay hears
+ * anything).
+ */
 export type ProvingStep = 'status' | 'files' | 'inputs' | 'prove' | 'verify' | 'send';
 
 export interface AnswerFlowDeps {
@@ -34,16 +39,15 @@ export interface AnswerFlowDeps {
   /** Lets the screen draw before the synchronous prover blocks the JS thread. */
   yieldFrame(): Promise<void>;
   log(message: string): void;
-  /** The environment's accepted ci-slot materials (config/env.ts). */
-  ciSlotPrecedence: readonly CiSlotSource[];
   /** This build's import server (config/env.ts idImport.serverOrigin): a card imported through another is refused. */
   importOrigin: string;
   /** This build's identity server (config/env.ts identity.serverOrigin): a verification from another counts as none. */
   identityOrigin: string;
   /**
    * Fetches a card's status statement when it has expired
-   * (services/statusRefresh.ts). Sends the card's credential ids and nothing
-   * else.
+   * (services/statusRefresh.ts; sends the card's credential ids and nothing
+   * else), and the accepted issuer-key tree (services/issuerTreeFetch.ts;
+   * sends nothing), from the same server.
    */
   statusRefresh: StatusRefreshDeps;
   /** Writes the vault back (a new statement, or a revoked card removed) and updates the in-memory copy. */
@@ -73,31 +77,6 @@ function historyResult(outcome: AnswerOutcome, success: boolean): HistoryResult 
   if (outcome.kind === 'expired') return 'expired';
   if (outcome.kind === 'delivered') return success ? 'sent' : 'failed';
   return 'failed';
-}
-
-/**
- * The circuit inputs a stored card supplies. With a valid phone identity
- * verification of the card's holder, its material fills the ci slot.
- * Without one, a card whose recorded ci-slot material is missing, unknown, or
- * no longer what its fields select must be imported again (E2005): its
- * nullifier would otherwise change silently.
- */
-function secretsOf(precedence: readonly CiSlotSource[], fields: Record<string, string>, identityMaterial: string | null): CardSecrets {
-  let slot: ProofSlot;
-  try {
-    slot = ciSlotForProof(precedence, fields, identityMaterial);
-  } catch (err) {
-    if (err instanceof CiSlotError) throw new AppError('E2005', `ci slot: ${err.message}`);
-    throw err;
-  }
-  return {
-    ciSlot: slot.bytes,
-    name: fields.name,
-    birth: fields.birth,
-    ...(fields.telno !== undefined && {telno: fields.telno}),
-    ...(fields.sex !== undefined && {sex: fields.sex}),
-    ...(fields.address !== undefined && {address: fields.address}),
-  };
 }
 
 async function record(
@@ -179,16 +158,9 @@ async function approveOnce(
   if (gate.kind === 'mismatch') {
     return {ok: false, answered: false, code: 'E7005', detail: 'the phone identity verification names another person than this card'};
   }
-  let secrets: CardSecrets;
-  try {
-    secrets = secretsOf(deps.ciSlotPrecedence, stored.fields, gate.material);
-  } catch (err) {
-    const e = toAppError(err, 'E2005');
-    return {ok: false, answered: false, code: e.code, detail: e.detail};
-  }
   // The request's condition is left to the circuit; only a card that cannot
-  // answer anything (no ci slot) stops here.
-  const feasible = canProve(secrets, request.inputs);
+  // answer anything (no signed entries) stops here.
+  const feasible = canProve(cardForCheck(stored), request.inputs);
   if (!feasible.ok && !isUnmetCondition(feasible)) {
     return {ok: false, answered: false, code: 'E2005', detail: feasible.reason};
   }
@@ -197,8 +169,22 @@ async function approveOnce(
   // it, so an expired one is fetched again first. A revoked card is deleted;
   // a check that cannot be made stops here. Nothing has been sent to the
   // relay yet, so the request stays open to retry or decline.
-  const status = await currentStatus(deps, vault, stored, onStep);
+  onStep('status');
+  const status = await currentStatus(deps, vault, stored);
   if (!status.ok) return status.result;
+
+  // The accepted issuer keys, and the card's entries read the way the circuit
+  // reads them: a card the circuit would refuse is refused here, still before
+  // the relay hears anything.
+  let material: ProofMaterial;
+  try {
+    const tree = await fetchIssuerTree(deps.statusRefresh);
+    material = proofMaterial(status.card, request.circuitId, tree, deps.now().getTime());
+  } catch (err) {
+    const e = toAppError(err, 'E2009');
+    deps.log(`[prove] ${request.circuitId}: not proving (${e.code}: ${e.detail})`);
+    return {ok: false, answered: false, code: e.code, detail: e.detail};
+  }
 
   // 2. From here on the relay hears about it, and gets one terminal answer.
   await sendGenerating(deps.relay, request);
@@ -220,7 +206,7 @@ async function approveOnce(
     onStep('inputs');
     let flat: string[];
     try {
-      flat = buildCircuitInputs(secrets, request.inputs);
+      flat = buildCircuitInputs(material, request.inputs);
     } catch (err) {
       throw new AppError('E2004', `inputs: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -290,14 +276,12 @@ async function currentStatus(
   deps: AnswerFlowDeps,
   vault: Vault,
   card: StoredCard,
-  onStep: (step: ProvingStep) => void,
 ): Promise<{ok: true; card: StoredCard} | {ok: false; result: FlowResult}> {
   const state = cardStatusState(card, deps.now().getTime());
   if (state === 'no_ids') {
     return {ok: false, result: {ok: false, answered: false, code: 'E2008', detail: `the ${card.type} card keeps no credential ids, so its status cannot be checked`}};
   }
   if (state === 'valid') return {ok: true, card};
-  onStep('status');
   let refreshed: Awaited<ReturnType<typeof refreshCardStatus>>;
   try {
     refreshed = await refreshCardStatus(deps.statusRefresh, card);

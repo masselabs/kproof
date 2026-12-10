@@ -21,6 +21,7 @@
 import {sha256} from '@noble/hashes/sha2';
 import {toHex, utf8Encode} from './bytes';
 import {parseSigR1, recoverP256, SigR1Error} from './sigR1';
+import {lowS} from './signedEntry';
 
 // ------------------------------------------------------------ serialisation
 
@@ -236,10 +237,24 @@ function claimValueBytes(entry: Record<string, unknown>): number {
   return n;
 }
 
+/** What a verified entry gives the circuits: the exact signed text, r || low s, and the issuer key. Never stored in the record. */
+export interface SignedMatch {
+  text: string;
+  /** r || s with s in low form, lower-case hex. */
+  signature: string;
+  /** Uncompressed SEC1 point, lower-case hex. */
+  publicKey: string;
+}
+
 /** Checks one entry against its issuer's keys (already fetched). Never throws on the entry's contents. */
 export function checkEntry(entry: Record<string, unknown>, keys: readonly IssuerKey[]): ItemSignatureResult {
+  return matchEntry(entry, keys).result;
+}
+
+/** checkEntry, plus the signed text, signature and key when the entry verified. */
+export function matchEntry(entry: Record<string, unknown>, keys: readonly IssuerKey[]): {result: ItemSignatureResult; match: SignedMatch | null} {
   const base = itemOf(entry);
-  const fail = (failure: ItemFailure): ItemSignatureResult => ({...base, candidate: 'none', keyMatches: false, failure});
+  const fail = (failure: ItemFailure) => ({result: {...base, candidate: 'none' as const, keyMatches: false, failure}, match: null});
   const proof = entry.proof as Record<string, unknown> | undefined;
   const value = proof && typeof proof === 'object' ? proof.signatureValue : undefined;
   if (value === undefined || value === null || value === '') return fail('no_signature');
@@ -271,7 +286,10 @@ export function checkEntry(entry: Record<string, unknown>, keys: readonly Issuer
       continue;
     }
     const signedBytes = utf8Encode(text).length;
-    return {...base, candidate: name, keyMatches: true, signedSha256: toHex(digest), signedBytes, envelopeBytes: signedBytes - claimValueBytes(entry)};
+    return {
+      result: {...base, candidate: name, keyMatches: true, signedSha256: toHex(digest), signedBytes, envelopeBytes: signedBytes - claimValueBytes(entry)},
+      match: {text, signature: toHex(lowS(sig.r, sig.s)), publicKey: key.publicKey},
+    };
   }
   return fail(revoked ? 'revoked_key' : 'no_candidate');
 }

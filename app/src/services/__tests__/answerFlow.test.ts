@@ -9,13 +9,15 @@ import type {CircuitStorage} from '../circuitFiles';
 import type {Vault} from '../vault';
 import {memoryKv} from '../../testing/memoryKv';
 import type {IdentityRecord} from '../../domain/identityStatement';
-import {fakeStatusServer, statementFor} from './statusFixtures';
+import {fakeStatusServer, statementFor, STATUS_KEY_ID, STATUS_PUBLIC, STATUS_SECRET} from './statusFixtures';
+import {edited, issuerTreeAnswer, keptFor, REF_VC_ID} from '../../domain/__tests__/referenceInputs';
+import {statusMessage} from '../../domain/statusStatement';
+import {p256} from '@noble/curves/nist';
+import {sha256} from '@noble/hashes/sha2';
 
 /** The test clock (setup's now) is 2026-10-27T12:00:00Z. */
 const NOW_MS = Date.parse('2026-10-27T12:00:00.000Z');
 const MATERIAL = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
-/** domain/__tests__/ciSlot.test.ts holds this vector, computed with foundry's `cast keccak`. */
-const IDENTITY_SLOT_HEX = `03eb4e221d7a088123ad3872bb50d70dfbdccf52ce156dcd675773dee83282d023${'00'.repeat(55)}`;
 
 /**
  * A stored verification of 홍길동 / 19900101. Its signature was checked when it
@@ -23,8 +25,10 @@ const IDENTITY_SLOT_HEX = `03eb4e221d7a088123ad3872bb50d70dfbdccf52ce156dcd67577
  * the prompt just opened and does not check it again.
  */
 const IMPORT_ORIGIN = 'https://api.example.test';
-/** Synthetic credential ids kept with a card. */
-const VC_IDS = ['vc-synthetic-0001', 'vc-synthetic-0002'];
+/** Synthetic credential ids kept with a card; the first is the signed entries' (domain/__tests__/referenceInputs.ts). */
+const VC_IDS = [REF_VC_ID, 'vc-synthetic-0002'];
+/** The card's signed entries, re-signed by the test issuer key over this card's values. */
+const KEPT = keptFor({name: '홍길동', birth: '19900101', address: '경기도 성남시'});
 const IDENTITY_ORIGIN = 'https://api.example.test';
 
 function identity(over: Partial<IdentityRecord['statement']> = {}): IdentityRecord {
@@ -60,7 +64,7 @@ const request: ProofRequest = {
 };
 
 const vault: Vault = verified([
-  {type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, statusStatement: statementFor(VC_IDS, NOW_MS), fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}},
+  {type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, statusStatement: statementFor(VC_IDS, NOW_MS), fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}, signedClaims: KEPT},
 ]);
 
 /** An Android-shaped package (every file copied out) whose files all match the pinned digests. */
@@ -94,8 +98,16 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
   /** Every status server call, with how many relay posts had been made by then. */
   const statusServer = fakeStatusServer(IMPORT_ORIGIN, () => NOW_MS);
   const statusCalls: Array<{method: string; path: string; body: unknown; postsBefore: number}> = [];
+  /** GET /sp/v1/issuer-tree: every call with the relay posts made by then; `answer` replaces the reply, `offline` drops it. */
+  const treeServer = {calls: [] as number[], offline: false, answer: (): {status: number; body: unknown} => ({status: 200, body: issuerTreeAnswer()})};
   const serverFetch = statusServer.fetch;
   const statusFetch = (async (url: string, init?: RequestInit) => {
+    if (url === `${IMPORT_ORIGIN}/sp/v1/issuer-tree`) {
+      treeServer.calls.push(posts.length);
+      if (treeServer.offline) throw new TypeError('Network request failed');
+      const a = treeServer.answer();
+      return {status: a.status, ok: a.status < 300, json: async () => a.body} as Response;
+    }
     const r = await serverFetch(url, init);
     const last = statusServer.sent[statusServer.sent.length - 1];
     statusCalls.push({...last, postsBefore: posts.length});
@@ -136,23 +148,13 @@ function setup(over: Partial<AnswerFlowDeps> = {}, replies: number[] = [200]) {
     now: () => new Date('2026-10-27T12:00:00Z'),
     yieldFrame: async () => undefined,
     log: () => undefined,
-    // A row for real users; the test row is set where a test needs it.
-    ciSlotPrecedence: ['name_birth_rrn', 'ci'],
     importOrigin: IMPORT_ORIGIN,
     identityOrigin: IDENTITY_ORIGIN,
     statusRefresh: {fetch: statusFetch, serverOrigin: IMPORT_ORIGIN, sleep: async () => undefined, now: () => NOW_MS, log: () => undefined},
     saveVault: async (v) => void saved.push(v),
     ...over,
   };
-  return {deps, posts, kv, order, statusCalls, saved, statusServer};
-}
-
-/** The 88 ci bytes in a flat input array, as hex, at the circuit's `ci` offset (mdlInputs.ts layouts). */
-const CI_OFFSET: Record<string, number> = {mdl_kr_ownership: 97, mdl_kr_age: 96, mdl_kr_region: 96};
-function slotHexAt(flat: string[], circuit: string): string {
-  if (!Object.prototype.hasOwnProperty.call(CI_OFFSET, circuit)) throw new Error(`no ci offset for ${circuit}`);
-  const at = CI_OFFSET[circuit];
-  return flat.slice(at, at + 88).map((d) => Number(d).toString(16).padStart(2, '0')).join('');
+  return {deps, posts, kv, order, statusCalls, saved, statusServer, treeServer};
 }
 
 beforeEach(() => resetClaimsForTests());
@@ -163,8 +165,8 @@ describe('approveAndProve', () => {
     const steps: string[] = [];
     const r = await approveAndProve(deps, request, 'comrc_v1_5', (s) => steps.push(s));
     expect(r.ok).toBe(true);
-    expect(order).toEqual(['auth', 'post:generating', 'prove:384', 'verify:68', 'post:completed']);
-    expect(steps).toEqual(['files', 'inputs', 'prove', 'verify', 'send']);
+    expect(order).toEqual(['auth', 'post:generating', 'prove:2917', 'verify:68', 'post:completed']);
+    expect(steps).toEqual(['status', 'files', 'inputs', 'prove', 'verify', 'send']);
     expect(posts[1]).toEqual({
       requestId: request.requestId,
       circuit: 'mdl_kr_age',
@@ -209,6 +211,8 @@ describe('approveAndProve', () => {
       },
     };
     const elsewhere = {...request, circuitId: 'mdl_kr_region' as const, inputs: {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '서울특별시'}]}};
+    // No address on the card at all: the region request's condition is not met, and the service is told so.
+    const noAddress = {...elsewhere, inputs: {...elsewhere.inputs, regions: [{area: '경기도'}]}};
     const failingProver = (deps: AnswerFlowDeps) => {
       deps.prover.generate = () => {
         throw new Error('Cannot satisfy constraint');
@@ -245,85 +249,21 @@ describe('approveAndProve', () => {
       expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
     });
 
+    test('a card with no address asked for a region: answered E2002, the prover never runs', async () => {
+      const {address: _a, ...fields} = vault.cards[0].fields;
+      const {address: _c, ...claims} = KEPT;
+      const {deps, posts, order} = setup({openVault: async () => verified([{...vault.cards[0], fields, signedClaims: claims}])});
+      const r = await approveAndProve(deps, noAddress, 'comrc_v1_5', () => undefined);
+      expect(r).toMatchObject({ok: false, answered: true, code: 'E2002'});
+      expect(order.some((o) => o.startsWith('prove'))).toBe(false);
+      expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2002', error: UNMET_CONDITION_TEXT});
+    });
+
     test('decline still answers cancelled', async () => {
       const {deps, posts} = setup();
       await decline(deps, tooYoung, 'The person declined the request', 'comrc_v1_5');
       expect(posts.map((p) => p.status)).toEqual(['cancelled']);
     });
-  });
-
-  test('with a valid verification, a card whose own ci-slot material is missing, unknown or no longer selected proves with the verification\'s material', async () => {
-    const base = {name: '홍길동', birth: '19900101', address: '경기도 성남시'};
-    const CI = `${'C'.repeat(86)}==`;
-    const cards: Array<Record<string, string>> = [
-      {...base, rrn: '9001011234567'}, // no recorded material
-      {...base, ci: CI}, // an older card: CI, no recorded material
-      {...base, rrn: '9001011234567', ciSource: '__proto__'},
-      {...base, rrn: '9001011234567', ciSource: 'name_birth'}, // a material that does not exist
-      {...base, rrn: '9001011234567', ci: CI, ciSource: 'ci'}, // recorded CI, fields now select the registration number
-      {...base, ciSource: 'name_birth_rrn'}, // recorded registration number, none stored
-      {...base, ciSource: 'ci'}, // recorded CI, none stored
-      {...base, rrn: '9001021234567', ciSource: 'name_birth_rrn'}, // registration number for another birth date
-    ];
-    for (const fields of cards) {
-      for (const inputs of [
-        {circuitId: 'mdl_kr_ownership' as const, scope: 'd'},
-        {circuitId: 'mdl_kr_age' as const, scope: 'd', label: '조건', conditions: [{kind: 'range' as const, digits: 'YYYYMMDD', from: '00000000', to: '20071208', group: 0}]},
-        {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '경기도'}]},
-      ]) {
-        resetClaimsForTests();
-        const {deps, posts} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields}])});
-        const seen: string[][] = [];
-        const generate = deps.prover.generate;
-        deps.prover.generate = (json, srs, flat, vk) => {
-          seen.push(flat);
-          return generate(json, srs, flat, vk);
-        };
-        const r = await approveAndProve(deps, {...request, circuitId: inputs.circuitId, inputs} as ProofRequest, 'comrc_v1_5', () => undefined);
-        expect(r).toMatchObject({ok: true});
-        expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
-        expect(slotHexAt(seen[0], inputs.circuitId)).toBe(IDENTITY_SLOT_HEX);
-      }
-    }
-  });
-
-  test('a name + birth card proves in a test environment with a valid verification, with the verification\'s material in the ci input', async () => {
-    const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
-    const {deps, posts} = setup({
-      ciSlotPrecedence: ['name_birth_rrn', 'ci', 'name_birth_test'],
-      openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields}]),
-    });
-    const seen: string[][] = [];
-    const generate = deps.prover.generate;
-    deps.prover.generate = (json, srs, flat, vk) => {
-      seen.push(flat);
-      return generate(json, srs, flat, vk);
-    };
-    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    // The verification's material comes first (domain/ciSlot.ts ciSlotForProof), not the card's name + birth hash.
-    expect(slotHexAt(seen[0], 'mdl_kr_age')).toBe(IDENTITY_SLOT_HEX);
-    expect(posts.map((p) => p.status)).toContain('completed');
-  });
-
-  test('the same name + birth card in an environment that does not accept it still proves with a valid verification', async () => {
-    const fields = {name: '홍길동', birth: '19900101', address: '경기도 성남시', ciSource: 'name_birth_test'};
-    const {deps, posts} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields}])});
-    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
-  });
-
-  test('a CI card with a valid verification proves with the verification\'s material, not the CI', async () => {
-    const CI = `${'C'.repeat(86)}==`;
-    const {deps} = setup({openVault: async () => verified([{type: 'comrc_v1_5', importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', ci: CI, ciSource: 'ci'}}])});
-    const seen: string[][] = [];
-    const generate = deps.prover.generate;
-    deps.prover.generate = (json, srs, flat, vk) => {
-      seen.push(flat);
-      return generate(json, srs, flat, vk);
-    };
-    expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
-    expect(slotHexAt(seen[0], 'mdl_kr_age')).toBe(IDENTITY_SLOT_HEX);
-    expect(String.fromCharCode(...seen[0].slice(66, 154).map(Number))).not.toBe(CI);
   });
 
   test('a proof the phone does not verify is never sent: error E2004 instead', async () => {
@@ -363,10 +303,10 @@ describe('approveAndProve', () => {
 
   test('a circuit file missing from the app package answers error E2003 naming it', async () => {
     const pkg = new Map(PACKAGED_CIRCUIT_FILES.map((f) => [f.name, f.sha256]));
-    pkg.delete('mdl_kr_age.srs');
+    pkg.delete('mdl_kr_ownership_age.srs');
     const {deps, posts, order} = setup({circuitFiles: okStorage(pkg)});
     const r = await approveAndProve(deps, request, 'comrc_v1_5', () => undefined);
-    expect(r).toMatchObject({answered: true, code: 'E2003', detail: 'circuit file mdl_kr_age.srs is not in the app package'});
+    expect(r).toMatchObject({answered: true, code: 'E2003', detail: 'circuit file mdl_kr_ownership_age.srs is not in the app package'});
     expect(posts[1]).toMatchObject({status: 'error', errorCode: 'E2003'});
     expect(order.filter((o) => o.startsWith('prove'))).toEqual([]);
   });
@@ -413,7 +353,7 @@ describe('one approval per request', () => {
 });
 
 describe('a card and a verification from another environment', () => {
-  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}};
+  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}, signedClaims: KEPT};
 
   test.each([
     ['another server', 'https://stg-api.example.test'],
@@ -451,7 +391,7 @@ describe('a card and a verification from another environment', () => {
 });
 
 describe('phone identity verification before any proof', () => {
-  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}};
+  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}, signedClaims: KEPT};
   const at = (ms: number) => new Date(ms).toISOString();
 
   test('no verification: E7006 after the prompt, nothing sent, nothing proved', async () => {
@@ -494,7 +434,8 @@ describe('phone identity verification before any proof', () => {
   });
 
   test('the card name decomposed (NFD) and the verification composed (NFC) are the same person', async () => {
-    const nfd = {...card, fields: {...card.fields, name: '홍길동'.normalize('NFD')}};
+    const name = '홍길동'.normalize('NFD');
+    const nfd = {...card, fields: {...card.fields, name}, signedClaims: keptFor({...card.fields, name})};
     const {deps} = setup({openVault: async () => ({v: 1, cards: [nfd], identity: identity()})});
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
   });
@@ -502,7 +443,7 @@ describe('phone identity verification before any proof', () => {
   test('Korean, Latin with spaces and emoji names match exactly', async () => {
     for (const name of ['HONG GIL DONG', 'Kim 😀 김', '남궁 민수']) {
       resetClaimsForTests();
-      const c = {...card, fields: {...card.fields, name}};
+      const c = {...card, fields: {...card.fields, name}, signedClaims: keptFor({...card.fields, name})};
       const {deps} = setup({openVault: async () => ({v: 1, cards: [c], identity: identity({name})})});
       expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
     }
@@ -522,15 +463,16 @@ describe('phone identity verification before any proof', () => {
 });
 
 describe('the status statement at proof time', () => {
-  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}};
+  const card = {type: 'comrc_v1_5' as const, importedAt: 'x', importedFrom: IMPORT_ORIGIN, vcIds: VC_IDS, fields: {name: '홍길동', birth: '19900101', address: '경기도 성남시', rrn: '9001011234567', ciSource: 'name_birth_rrn'}, signedClaims: KEPT};
   const credentialCalls = (calls: Array<{path: string}>) => calls.filter((c) => c.path === '/sp/v1/credential-status');
 
-  test('a statement valid today: no call at all, the proof proceeds and the status step is skipped', async () => {
+  test('a statement valid today: no status call at all, the proof proceeds (the status step fetches only the issuer keys)', async () => {
     const steps: string[] = [];
-    const {deps, posts, statusCalls, saved} = setup({openVault: async () => verified([{...card, statusStatement: statementFor(VC_IDS, NOW_MS)}])});
+    const {deps, posts, statusCalls, saved, treeServer} = setup({openVault: async () => verified([{...card, statusStatement: statementFor(VC_IDS, NOW_MS)}])});
     expect(await approveAndProve(deps, request, 'comrc_v1_5', (s) => void steps.push(s))).toMatchObject({ok: true});
     expect(statusCalls).toEqual([]);
-    expect(steps[0]).toBe('files');
+    expect(treeServer.calls).toEqual([0]);
+    expect(steps.slice(0, 2)).toEqual(['status', 'files']);
     expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
     expect(saved).toEqual([]);
   });
@@ -616,5 +558,94 @@ describe('the status statement at proof time', () => {
     const {deps, statusCalls} = setup({openVault: async () => verified([{...card, importedFrom: 'https://stg-api.example.test'}])});
     expect(await approveAndProve(deps, request, 'comrc_v1_5', () => undefined)).toMatchObject({code: 'E2005'});
     expect(statusCalls).toEqual([]);
+  });
+});
+
+describe('the signed entries and the accepted issuer keys at proof time', () => {
+  const card = vault.cards[0];
+  const age = request;
+  const region = {...request, circuitId: 'mdl_kr_region' as const, inputs: {circuitId: 'mdl_kr_region' as const, scope: 'd', regions: [{area: '경기도'}]}};
+  const ownership = {...request, circuitId: 'mdl_kr_ownership' as const, inputs: {circuitId: 'mdl_kr_ownership' as const, scope: 'd'}};
+
+  test.each([['age', age, 2917], ['ownership', ownership, 2743], ['region', region, 4731]])(
+    '%s: the issuer keys are fetched once, before the relay hears anything, and the inputs have the circuit\'s length',
+    async (_l, req, length) => {
+      const {deps, posts, order, treeServer} = setup();
+      expect(await approveAndProve(deps, req as ProofRequest, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+      expect(treeServer.calls).toEqual([0]);
+      expect(order).toContain(`prove:${length}`);
+      expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
+    },
+  );
+
+  test('a card imported before entries were kept: E2005 (import again), no call, nothing sent', async () => {
+    const {signedClaims: _drop, ...old} = card;
+    const {deps, posts, order, treeServer, statusCalls} = setup({openVault: async () => verified([old])});
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2005'});
+    expect(treeServer.calls).toEqual([]);
+    expect(statusCalls).toEqual([]);
+    expect(posts).toHaveLength(0);
+    expect(order).toEqual([]);
+  });
+
+  test.each([
+    ['no network (three tries)', (t: {offline: boolean}) => void (t.offline = true), 3],
+    ['an HTTP error', (t: {answer: () => unknown}) => void (t.answer = () => ({status: 503, body: {reason: 'unavailable'}})), 1],
+    ['a malformed answer', (t: {answer: () => unknown}) => void (t.answer = () => ({status: 200, body: {root: '0x1', depth: 9, leaves: []}})), 1],
+    ['leaves that do not hash to the root', (t: {answer: () => unknown}) => void (t.answer = () => ({status: 200, body: {...issuerTreeAnswer(), root: issuerTreeAnswer(false).root}})), 1],
+  ])('%s: E2009, retryable, nothing sent, nothing proved', async (_l, breakIt, calls) => {
+    const {deps, posts, order, treeServer} = setup();
+    breakIt(treeServer as never);
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2009'});
+    expect(treeServer.calls).toHaveLength(calls);
+    expect(posts).toHaveLength(0);
+    expect(order).toEqual(['auth']);
+    treeServer.offline = false;
+    treeServer.answer = () => ({status: 200, body: issuerTreeAnswer()});
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+  });
+
+  test('an issuer key that is not in the accepted tree: E2010, nothing sent', async () => {
+    const {deps, posts, treeServer} = setup();
+    treeServer.answer = () => ({status: 200, body: issuerTreeAnswer(false)});
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2010'});
+    expect(posts).toHaveLength(0);
+  });
+
+  test('an entry that expired: E2011, nothing sent', async () => {
+    const expired = keptFor({name: '홍길동', birth: '19900101', address: '경기도 성남시'});
+    const birth = edited(expired.birth, (e) => void (e.expirationDate = '2026-10-26T23:59:59'));
+    const {deps, posts} = setup({openVault: async () => verified([{...card, signedClaims: {...expired, birth}}])});
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: false, answered: false, code: 'E2011'});
+    expect(posts).toHaveLength(0);
+  });
+
+  test('a cached statement signed over the earlier layout fails local verification and is fetched again, then proved', async () => {
+    const nb = '20261027';
+    const na = '20261102';
+    const oldSig = (id: string) => {
+      const msg = Uint8Array.from([...statusMessage(id, nb, na).subarray(0, 48), ...new TextEncoder().encode(nb + na)]);
+      const sig = p256.sign(sha256(msg), STATUS_SECRET, {prehash: false, lowS: true});
+      return `${sig.r.toString(16).padStart(64, '0')}${sig.s.toString(16).padStart(64, '0')}`;
+    };
+    const stale = {keyId: STATUS_KEY_ID, publicKey: STATUS_PUBLIC, notBefore: nb, notAfter: na, signatures: VC_IDS.map(oldSig)};
+    const {deps, posts, statusCalls, saved} = setup({openVault: async () => verified([{...card, statusStatement: stale}])});
+    expect(await approveAndProve(deps, age, 'comrc_v1_5', () => undefined)).toMatchObject({ok: true});
+    expect(statusCalls.filter((c) => c.path === '/sp/v1/credential-status')).toHaveLength(1);
+    expect(saved[0].cards[0].statusStatement!.signatures).not.toEqual(stale.signatures);
+    expect(posts.map((p) => p.status)).toEqual(['generating', 'completed']);
+  });
+
+  test('nothing from the card reaches the issuer-key request or the relay', async () => {
+    const {deps, posts} = setup();
+    const urls: string[] = [];
+    const f = deps.statusRefresh.fetch;
+    deps.statusRefresh = {...deps.statusRefresh, fetch: (async (u: string, init?: RequestInit) => {
+      urls.push(`${u} ${init?.body ?? ''}`);
+      return f(u, init);
+    }) as unknown as typeof fetch};
+    await approveAndProve(deps, age, 'comrc_v1_5', () => undefined);
+    expect(urls).toEqual([`${IMPORT_ORIGIN}/sp/v1/issuer-tree `]);
+    expect(JSON.stringify(posts)).not.toMatch(/홍길동|19900101|성남|did:kr/);
   });
 });

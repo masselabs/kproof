@@ -13,7 +13,7 @@
  * (try again), and nothing is stored.
  */
 import {AppError} from '../errors';
-import {CANDIDATE_NAMES, checkEntry, itemOf, ITEM_FAILURES, type CandidateName, type IssuerKey, type ItemFailure, type ItemSignatureResult} from '../domain/issuerSignature';
+import {CANDIDATE_NAMES, itemOf, ITEM_FAILURES, matchEntry, type CandidateName, type IssuerKey, type ItemFailure, type ItemSignatureResult, type SignedMatch} from '../domain/issuerSignature';
 import {fetchIssuerKeys, IssuerKeysError, type IssuerKeysDeps, type IssuerKeysFailure} from './issuerKeys';
 
 /**
@@ -56,13 +56,24 @@ function outcomeOf(items: readonly ItemSignatureResult[]): SignatureOutcome {
   return 'verified';
 }
 
+/** A verified entry and what it gives the circuits (services/signedClaims.ts picks the ones a card keeps). */
+export interface CheckedEntry {
+  entry: Record<string, unknown>;
+  match: SignedMatch;
+}
+
 /** Checks every entry. Issuer keys are fetched once per issuer DID. Throws only on a bug, never on the submission's contents or the network. */
-export async function checkIssuerSignatures(
+export async function checkIssuerSignatures(deps: IssuerKeysDeps, entries: unknown, now: Date, signal?: AbortSignal): Promise<IssuerSignatureRecord> {
+  return (await checkIssuerSignaturesWithEntries(deps, entries, now, signal)).record;
+}
+
+/** checkIssuerSignatures, plus every entry that verified with its signed text, signature and key. */
+export async function checkIssuerSignaturesWithEntries(
   deps: IssuerKeysDeps,
   entries: unknown,
   now: Date,
   signal?: AbortSignal,
-): Promise<IssuerSignatureRecord> {
+): Promise<{record: IssuerSignatureRecord; matched: CheckedEntry[]}> {
   const list = Array.isArray(entries) ? entries.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object' && !Array.isArray(e)) : [];
   const keysByDid = new Map<string, Promise<IssuerKey[] | ItemFailure>>();
   const keysFor = (did: string) => {
@@ -77,6 +88,7 @@ export async function checkIssuerSignatures(
     return p;
   };
   const items: ItemSignatureResult[] = [];
+  const matched: CheckedEntry[] = [];
   for (const entry of list) {
     const {issuerDid} = itemOf(entry);
     if (issuerDid === null) {
@@ -88,9 +100,11 @@ export async function checkIssuerSignatures(
       items.push({...itemOf(entry), candidate: 'none', keyMatches: false, failure: keys});
       continue;
     }
-    items.push(checkEntry(entry, keys));
+    const {result, match} = matchEntry(entry, keys);
+    items.push(result);
+    if (match !== null) matched.push({entry, match});
   }
-  return {checkedAt: now.toISOString(), outcome: outcomeOf(items), items};
+  return {record: {checkedAt: now.toISOString(), outcome: outcomeOf(items), items}, matched};
 }
 
 /** One line per import for the device log: types, candidates, failures, issuer DIDs. No value, no hash. */

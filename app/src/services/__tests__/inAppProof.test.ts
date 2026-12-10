@@ -97,7 +97,8 @@ describe('verifyInAppAnswer', () => {
   });
 
   test('a completed answer with the wrong scope is not valid', async () => {
-    const words = Array.from({length: 97}, () => `0x${'00'.repeat(32)}`);
+    // Ownership v5 takes 132 public inputs (sdk/src/circuits.ts); all zero, so the scope does not match.
+    const words = Array.from({length: 132}, () => `0x${'00'.repeat(32)}`);
     const {fetchImpl, calls} = fakeFetch({
       [`${RELAY}/proof/${REQUEST_ID}`]: [{requestId: REQUEST_ID, status: 'completed', circuit: 'mdl_kr_ownership', proof: '0xabcd', publicInputs: words}],
       'https://sepolia-rpc.giwa.io': [{jsonrpc: '2.0', id: 1, result: `0x${'00'.repeat(31)}01`}],

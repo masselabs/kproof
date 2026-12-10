@@ -73,7 +73,7 @@ export function RequestScreen() {
   const remaining = Math.max(0, Math.floor(remainingMs / 1000));
   const stored = card === null ? undefined : vault?.cards.find((c) => c.type === card);
   const gate = stored === undefined ? null : identityGate(vault?.identity, stored.fields, now, answerFlowDeps.identityOrigin);
-  const checked = stored === undefined || gate === null ? null : requestFeasibility(stored, gate, answerFlowDeps.importOrigin, request.inputs);
+  const checked = stored === undefined || gate === null ? null : requestFeasibility(stored, answerFlowDeps.importOrigin, request.inputs);
   // The request's condition is the circuit's to decide while proving (and the
   // service is told if it is not met); only a step the person still has to
   // take -- importing this card again -- holds the approve button here.
@@ -248,7 +248,7 @@ export function RequestScreen() {
       <View style={styles.footer}>
         {card === null ? (
           <PrimaryButton testID="go-add" label={t('request.goAdd')} onPress={() => nav.navigate('AddId')} />
-        ) : blocked !== null && blocked.why === 'importAgain' ? (
+        ) : blocked !== null && (blocked.why === 'importAgain' || blocked.why === 'noNullifierSource') ? (
           <PrimaryButton testID="reimport" label={t('request.reimport')} onPress={() => nav.navigate('AddId', {replace: card})} />
         ) : (
           <PrimaryButton
