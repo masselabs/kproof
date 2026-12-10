@@ -132,11 +132,13 @@ export interface Network {
  * Each environment's accepted issuer-key tree roots, as its server publishes
  * them (`GET /sp/v1/issuer-tree`, 2026-12-10, server 2ad24ed). Staging: the
  * testbed resident card and driver's licence issuers. Production: the driver's
- * licence issuer; a root holding the resident card issuer is added beside it
- * once that issuer DID is read.
+ * licence and resident card issuers. The earlier
+ * production root, with the licence issuer alone, stays accepted for proofs
+ * made before the resident card issuer was added.
  */
 const STAGING_ISSUER_ROOT = '0x0d96e1ec647e1b5d332d02b07f41393c93c718010d0bfc4c3302de386db8707a';
-const PRODUCTION_ISSUER_ROOT = '0x071b866be0e3678c626dcef112d08b1501b104cb44bb1ba8dd33ee870ba077e5';
+const PRODUCTION_ISSUER_ROOT = '0x08d7a80a0a787a7bf715426f48e71aab8f34dd93c4dc4346b55d14006c1be2a8';
+const PRODUCTION_ISSUER_ROOT_LICENCE_ONLY = '0x071b866be0e3678c626dcef112d08b1501b104cb44bb1ba8dd33ee870ba077e5';
 
 export const NETWORKS = {
   staging: {
@@ -171,7 +173,7 @@ export const NETWORKS = {
       publicKey: '04bfff664386b87fa19369000cada20f3ad3726ce005742338db899f813c7a9af35c92bbf094f0ae60c2a221509559d377bafc3a154147eb3fc9191d804513d9cf',
       hash: '0x063821b0472a87b21092c616d8727ae1dfce6731cec4de2fb0bc63565c7e7528',
     },
-    issuerRoots: [PRODUCTION_ISSUER_ROOT],
+    issuerRoots: [PRODUCTION_ISSUER_ROOT, PRODUCTION_ISSUER_ROOT_LICENCE_ONLY],
   },
 } as const satisfies Record<string, Network>;
 
