@@ -52,6 +52,8 @@ export interface StatusCheckState {
   failed: CardTypeKey[];
   /** How the last check that actually asked the server ended; absent while one runs or when nothing was due. */
   result?: 'valid' | 'failed' | 'revoked';
+  /** A check started by an import runs behind the import screen's own progress: no overlay. */
+  quiet?: boolean;
 }
 
 let state: SessionState = {

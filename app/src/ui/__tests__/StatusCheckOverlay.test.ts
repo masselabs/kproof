@@ -125,3 +125,20 @@ it('English words', async () => {
   await set({checking: true, failed: []});
   expect(text(root)).toContain('Checking your ID');
 });
+
+it('an import\'s check is quiet: no overlay', async () => {
+  const root = await mount();
+  await set({checking: true, failed: [], quiet: true});
+  expect(shown(root)).toBeNull();
+});
+
+it('steps aside while the error sheet is shown, and is not a native Modal', async () => {
+  const root = await mount();
+  await set({checking: true, failed: []});
+  expect(shown(root)).toBe('checking');
+  expect(root.root.findAll((n) => (n.type as unknown) === 'Modal')).toHaveLength(0);
+  await act(() => session.showError('E3001', 'x'));
+  expect(shown(root)).toBeNull();
+  await act(() => session.clearError());
+  expect(shown(root)).toBe('checking');
+});

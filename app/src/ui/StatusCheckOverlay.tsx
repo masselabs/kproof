@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Modal, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useSession} from '../state/session';
 import {colors} from './theme';
@@ -21,7 +21,9 @@ type Phase = 'hidden' | 'checking' | 'valid';
  */
 export function StatusCheckOverlay() {
   const {t} = useTranslation();
-  const checking = useSession((s) => s.statusCheck.checking);
+  // An import's check is quiet, and the overlay steps aside for the error sheet.
+  const checking = useSession((s) => s.statusCheck.checking && s.statusCheck.quiet !== true);
+  const errorShown = useSession((s) => s.error !== null);
   const result = useSession((s) => s.statusCheck.result);
   const [phase, setPhase] = useState<Phase>('hidden');
   const startedAt = useRef(0);
@@ -52,10 +54,13 @@ export function StatusCheckOverlay() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checking, result]);
 
-  if (phase === 'hidden') return null;
+  if (phase === 'hidden' || errorShown) return null;
   const valid = phase === 'valid';
+  // A plain layer, not a Modal: on iOS a second native modal presented while
+  // this one was up (the error sheet) never appeared and left the screen
+  // unresponsive (2026-12-10). The error sheet, a Modal, always sits above it.
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={() => undefined}>
+    <View style={styles.layer} pointerEvents="auto">
       <View style={styles.scrim}>
         <View style={styles.box} testID={valid ? 'status-overlay-valid' : 'status-overlay-checking'} accessibilityLiveRegion="polite">
           <View style={[styles.mark, valid && styles.markValid]}>
@@ -69,11 +74,12 @@ export function StatusCheckOverlay() {
           </Txt>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  layer: {...StyleSheet.absoluteFillObject, zIndex: 1000, elevation: 1000},
   scrim: {flex: 1, backgroundColor: colors.scrimStrong, alignItems: 'center', justifyContent: 'center', padding: 32},
   box: {
     backgroundColor: colors.card,

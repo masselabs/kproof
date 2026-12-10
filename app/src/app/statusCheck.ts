@@ -43,7 +43,7 @@ export function createStatusCheck(deps: StatusCheckDeps): {run(reason: StatusChe
       return;
     }
     deps.log(`[status] ${reason}: checking ${due.map((c) => c.type).join(', ')}`);
-    deps.setState({checking: true, failed: []});
+    deps.setState(reason === 'import' ? {checking: true, failed: [], quiet: true} : {checking: true, failed: []});
     const outcome = await refreshExpiredCards(deps.refresh, vault);
     let deleted: string[] = [];
     const current = deps.vault();
