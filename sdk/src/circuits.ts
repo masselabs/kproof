@@ -129,13 +129,14 @@ export interface Network {
 }
 
 /**
- * Placeholders for the issuer-tree roots, until each server publishes its
- * tree. They are not field elements, so no proof matches them (every answer
- * fails `issuer_root`) and the test that every accepted root is a field
- * element fails until each is replaced with the server's `root`.
+ * Each environment's accepted issuer-key tree roots, as its server publishes
+ * them (`GET /sp/v1/issuer-tree`, 2026-12-10, server 2ad24ed). Staging: the
+ * testbed resident card and driver's licence issuers. Production: the driver's
+ * licence issuer; a root holding the resident card issuer is added beside it
+ * once that issuer DID is read.
  */
-export const STAGING_ISSUER_ROOT_TO_FILL = 'FILL ME: root from GET https://stg-api.koreanproof.com/sp/v1/issuer-tree';
-export const PRODUCTION_ISSUER_ROOT_TO_FILL = 'FILL ME: root from GET https://api.koreanproof.com/sp/v1/issuer-tree';
+const STAGING_ISSUER_ROOT = '0x0d96e1ec647e1b5d332d02b07f41393c93c718010d0bfc4c3302de386db8707a';
+const PRODUCTION_ISSUER_ROOT = '0x071b866be0e3678c626dcef112d08b1501b104cb44bb1ba8dd33ee870ba077e5';
 
 export const NETWORKS = {
   staging: {
@@ -153,7 +154,7 @@ export const NETWORKS = {
       publicKey: '044c1bc1782b0712ec19c32c1de402d2074f57b9768c4c8b55d55e7f77f10874d52bc8d6f715de5824239684a565268e273adf503fff621ae9d12c74512b09e957',
       hash: '0x07a01aec7f2b3baf84674460d91118d60b37c1559eb247d7c7abd80d5bd73eae',
     },
-    issuerRoots: [STAGING_ISSUER_ROOT_TO_FILL],
+    issuerRoots: [STAGING_ISSUER_ROOT],
   },
   production: {
     chainId: 91342,
@@ -170,7 +171,7 @@ export const NETWORKS = {
       publicKey: '04bfff664386b87fa19369000cada20f3ad3726ce005742338db899f813c7a9af35c92bbf094f0ae60c2a221509559d377bafc3a154147eb3fc9191d804513d9cf',
       hash: '0x063821b0472a87b21092c616d8727ae1dfce6731cec4de2fb0bc63565c7e7528',
     },
-    issuerRoots: [PRODUCTION_ISSUER_ROOT_TO_FILL],
+    issuerRoots: [PRODUCTION_ISSUER_ROOT],
   },
 } as const satisfies Record<string, Network>;
 
