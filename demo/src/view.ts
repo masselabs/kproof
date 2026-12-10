@@ -124,7 +124,14 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
   if (s.status === 'completed' && v) box.append(renderContract(doc, v));
 
   if (s.status === 'completed') {
-    box.append(rows(doc, [
+    // The proof's numbers and every check sit behind one toggle; the verdict above is what a viewer reads.
+    const details = doc.createElement('details');
+    details.className = 'result-details';
+    const summary = doc.createElement('summary');
+    summary.textContent = '검증 세부 정보';
+    details.append(summary);
+    box.append(details);
+    details.append(rows(doc, [
       ['회로', s.circuit ?? '(응답에 없음)'],
       ['증명 크기', s.proof ? `${Math.floor(s.proof.replace(/^0x/, '').length / 2).toLocaleString('ko-KR')}바이트` : '(응답에 없음)'],
       ['공개 입력', s.publicInputs ? `${s.publicInputs.length}개` : '(응답에 없음)'],
@@ -135,7 +142,7 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
       heading.textContent = '검증';
       const [offText, offTone] = offChainLine(v.offChain);
       const [onText, onTone] = onChainLine(v.answer);
-      box.append(heading, rows(doc, [
+      details.append(heading, rows(doc, [
         ['오프체인 검증 (이 브라우저)', offText, offTone],
         ['온체인 검증', onText, onTone],
         ['체인', `${v.contract.chainName} (${v.contract.chainId})`],
@@ -147,7 +154,7 @@ export function renderResult(doc: Document, s: RequestStatus, v?: Verification):
           .map((c) => [checkLabel(c.name), c.ok ? `통과 · ${c.detail}` : `실패 · ${c.detail}`, c.ok ? 'pass' : 'fail']);
         if (outcome.nullifier) entries.push(['중복 확인 값 (이름·생년월일)', outcome.nullifier]);
         if (outcome.nullifierHolder) entries.push(['중복 확인 값 (신분증 소지자)', outcome.nullifierHolder]);
-        box.append(rows(doc, entries, 'meta checks'));
+        details.append(rows(doc, entries, 'meta checks'));
       }
     }
   } else if (s.error || s.errorCode) {

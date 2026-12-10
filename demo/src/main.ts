@@ -31,7 +31,7 @@ const panel = el<HTMLElement>('request-panel');
 const statusLine = el<HTMLParagraphElement>('status');
 const result = el<HTMLDivElement>('result');
 const openApp = el<HTMLAnchorElement>('open-app');
-const requestIdText = el<HTMLElement>('request-id');
+const stage = el<HTMLDivElement>('stage');
 const qr = el<HTMLCanvasElement>('qr');
 
 const { badge, verify: verifyEnvironment } = ENVIRONMENTS[config.env];
@@ -132,6 +132,7 @@ function showSearchError(message: string): void {
 }
 
 function renderPicked(): void {
+  updateTicket();
   pickedList.replaceChildren();
   if (picked.length === 0) {
     const li = document.createElement('li');
@@ -400,6 +401,29 @@ function showFields(): void {
   for (const field of ['conditions', 'regions'] as const) {
     el(`field-${field}`).hidden = !spec.fields.includes(field);
   }
+  updateTicket();
+}
+
+/** The request as the person will be asked it: title, then the conditions or places, then what the service never gets. */
+function updateTicket(): void {
+  const spec = lookupChoice(selected);
+  const isAge = selected === 'mdl_kr_age';
+  const isRegion = selected === 'mdl_kr_region';
+  const label = el<HTMLInputElement>('cond-label').value.trim();
+  el('ticket-title').textContent = isAge && label.length > 0 ? label : spec.title;
+  const question = el('ticket-question');
+  question.textContent = spec.question;
+  question.hidden = isAge;
+  el('cond-preview').hidden = !isAge;
+  const places = el<HTMLUListElement>('ticket-places');
+  places.replaceChildren();
+  for (const area of isRegion ? picked : []) {
+    const li = document.createElement('li');
+    li.textContent = regionLabel(area);
+    places.append(li);
+  }
+  places.hidden = places.childElementCount === 0;
+  el('ticket-withheld').textContent = spec.withheld;
 }
 choices.addEventListener('change', (e) => {
   const target = e.target as HTMLInputElement;
@@ -436,6 +460,7 @@ class AgeFormNotReady extends Error {}
  * reason (how many rows to fix, an empty label) shows above it.
  */
 function updateSubmit(): void {
+  updateTicket();
   if (busy) return;
   const age = selected === 'mdl_kr_age' ? formRequest(ageForm.get(), 'ko') : null;
   const blocked = age !== null && !age.ok;
@@ -480,13 +505,12 @@ form.addEventListener('submit', async (e) => {
     const created = await relay.createRequest(circuitId, inputs, DAPP_NAME);
     await QRCode.toCanvas(qr, created.deepLink, { width: 220, margin: 1, errorCorrectionLevel: 'L' });
     openApp.href = created.deepLink;
-    requestIdText.textContent = created.requestId;
     showRequestWhat(circuitId, inputs);
     verifier.cancel();
     result.hidden = true;
     result.replaceChildren();
     statusLine.textContent = statusText({ requestId: created.requestId, status: 'pending' });
-    form.hidden = true;
+    stage.hidden = true;
     panel.hidden = false;
     stopWatching = relay.watch(
       created.requestId,
@@ -527,5 +551,5 @@ el<HTMLButtonElement>('reset').addEventListener('click', () => {
   stopWatching = undefined;
   verifier.cancel();
   panel.hidden = true;
-  form.hidden = false;
+  stage.hidden = false;
 });
