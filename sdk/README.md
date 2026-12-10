@@ -104,7 +104,7 @@ condition; `describeConditionsText` joins them with 그리고/and and 또는/or.
 ```ts
 describeConditions(anyOf(allOf(ageBetween(30, 39, new Date()), bornInMonth(1)), ageBetween(40, 49, new Date())), 'ko');
 // asked on 2026-12-09:
-// [['생년월일 1986.12.10–1996.12.09', '월 01'], ['생년월일 1976.12.10–1986.12.09']]
+// [['생년월일 1986.12.10–1996.12.09', '1월생'], ['생년월일 1976.12.10–1986.12.09']]
 ```
 
 A malformed condition, more than 16, or a missing label is an `InputError`

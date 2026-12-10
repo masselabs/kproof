@@ -229,14 +229,18 @@ describe('describe: one line per condition', () => {
     [range('YYYYMMDD', '19970101', '20061231'), '생년월일 1997.01.01–2006.12.31', 'Birth date 1997.01.01–2006.12.31'],
     [range('YYYYMMDD', '00000000', '20071208'), '생년월일 2007.12.08 이하', 'Birth date 2007.12.08 or earlier'],
     [range('YYYYMMDD', '20121209', '99999999'), '생년월일 2012.12.09 이상', 'Birth date 2012.12.09 or later'],
-    [range('MMDD', '0130', '0130'), '월·일 01.30', 'Month and day 01.30'],
-    [range('MM', '01', '03'), '월 01–03', 'Month 01–03'],
-    [range('MMDD', '1225', '0105'), '월·일 12.25–01.05 (해를 넘김)', 'Month and day 12.25–01.05 (across the year end)'],
-    [range('DD', '25', '05'), '일 25–05 (달을 넘김)', 'Day 25–05 (across the month end)'],
+    [range('MMDD', '0130', '0130'), '생일 1월 30일', 'Birthday January 30'],
+    [range('MM', '01', '03'), '1월–3월생', 'Born in January–March'],
+    [range('MM', '00', '03'), '태어난 달 3월 이하', 'Born in March or earlier'],
+    [range('DD', '15', '15'), '15일생', 'Born on day 15'],
+    [range('DD', '01', '10'), '1일–10일생', 'Born on day 1–10'],
+    [set('MM', [1, 2]), '월 1·2 중 하나', 'Month one of 1, 2'],
+    [range('MMDD', '1225', '0105'), '생일 12월 25일–1월 5일 (해를 넘김)', 'Birthday December 25–January 5 (across the year end)'],
+    [range('DD', '25', '05'), '25일–5일생 (달을 넘김)', 'Born on day 25–5 (across the month end)'],
     [range('YYYY', '2000', '1980'), '출생 연도 2000 이상 또는 1980 이하', 'Birth year 2000 or later, or 1980 or earlier'],
     [range('YYY_', '199', '199'), '출생 연도 앞 세 자리 199', 'First three digits of the birth year 199'],
     [set('___Y', [8, 0, 4, 2, 6]), '출생 연도 끝자리 0·2·4·6·8 중 하나', 'Last digit of the birth year one of 0, 2, 4, 6, 8'],
-    [range('____MM__', '01', '01'), '월 01', 'Month 01'],
+    [range('____MM__', '01', '01'), '1월생', 'Born in January'],
     [range('Y___M__D', '100', '199'), '생년월일 자리 Y___M__D 100–199', 'Birth-date digits Y___M__D 100–199'],
   ])('%j', (c, ko, en) => {
     expect(describeCondition(c, 'ko')).toBe(ko);
@@ -244,8 +248,8 @@ describe('describe: one line per condition', () => {
   });
   it('groups of lines, and as one text', () => {
     const list = [range('YYYYMMDD', '19970101', '20061231', 3), range('MM', '01', '01', 3), range('MM', '12', '12', 0)];
-    expect(describeConditions(list)).toEqual([['생년월일 1997.01.01–2006.12.31', '월 01'], ['월 12']]);
-    expect(describeConditionsText(list)).toBe('생년월일 1997.01.01–2006.12.31 그리고 월 01\n또는\n월 12');
-    expect(describeConditionsText(list, 'en')).toBe('Birth date 1997.01.01–2006.12.31 and Month 01\nor\nMonth 12');
+    expect(describeConditions(list)).toEqual([['생년월일 1997.01.01–2006.12.31', '1월생'], ['12월생']]);
+    expect(describeConditionsText(list)).toBe('생년월일 1997.01.01–2006.12.31 그리고 1월생\n또는\n12월생');
+    expect(describeConditionsText(list, 'en')).toBe('Birth date 1997.01.01–2006.12.31 and Born in January\nor\nBorn in December');
   });
 });

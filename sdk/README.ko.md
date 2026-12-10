@@ -96,7 +96,7 @@ anyOf(bornInMonth(1), bornInMonth(12));                  // 1월생 또는 12월
 ```ts
 describeConditions(anyOf(allOf(ageBetween(30, 39, new Date()), bornInMonth(1)), ageBetween(40, 49, new Date())), 'ko');
 // 2026-12-09에 요청하면:
-// [['생년월일 1986.12.10–1996.12.09', '월 01'], ['생년월일 1976.12.10–1986.12.09']]
+// [['생년월일 1986.12.10–1996.12.09', '1월생'], ['생년월일 1976.12.10–1986.12.09']]
 ```
 
 잘못된 조건, 16개 초과, 문구 누락은 `InputError`(field `conditions` 또는 `label`)입니다.

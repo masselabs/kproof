@@ -173,12 +173,12 @@ describe('age: presets, the condition editor, the label', () => {
     const preview = textOf(byId(root, 'proofs-age-preview')!);
     expect(preview).toContain('20대이면서 1월생');
     expect(lines(root)).toHaveLength(2);
-    expect(lines(root)[1]).toBe('그리고 월 01');
+    expect(lines(root)[1]).toBe('그리고 1월생');
     // The first of its two rows is active: 연말연시생 replaces it, the 1월 row stays (said row by row now).
     await press(root, 'proofs-age-yearEnd');
     expect(byId(root, 'proofs-age-label')!.props.value).toBe('');
     await typeIn(root, 'proofs-age-label', '연말연시 1월 이벤트');
-    expect(lines(root)).toEqual(['• 월·일 12.25–01.05 (해를 넘김)', '그리고 월 01']);
+    expect(lines(root)).toEqual(['• 생일 12월 25일–1월 5일 (해를 넘김)', '그리고 1월생']);
   });
 
   it('on iOS a whole-date row picked by hand changes that end, clears the preset, and goes into the request', async () => {

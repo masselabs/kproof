@@ -253,11 +253,11 @@ describe('words that depend on the language', () => {
     expect(questionText(inputs)).toBe('20대 1월생 또는 짝수 해');
     expect(shortWhat(inputs)).toBe('20대 1월생 또는 짝수 해');
     expect(cannotText('birthOutside', inputs)).toContain('20대 1월생 또는 짝수 해');
-    expect(conditionLines(inputs.conditions)).toEqual([['생년월일 1996.12.10–2006.12.09', '월 01'], ['출생 연도 끝자리 0·2·4·6·8 중 하나']]);
+    expect(conditionLines(inputs.conditions)).toEqual([['생년월일 1996.12.10–2006.12.09', '1월생'], ['출생 연도 끝자리 0·2·4·6·8 중 하나']]);
     await i18n.changeLanguage('en');
     // The label is the service's own words, in its own language.
     expect(questionText(inputs)).toBe('20대 1월생 또는 짝수 해');
-    expect(conditionLines(inputs.conditions)).toEqual([['Birth date 1996.12.10–2006.12.09', 'Month 01'], ['Last digit of the birth year one of 0, 2, 4, 6, 8']]);
+    expect(conditionLines(inputs.conditions)).toEqual([['Birth date 1996.12.10–2006.12.09', 'Born in January'], ['Last digit of the birth year one of 0, 2, 4, 6, 8']]);
   });
 
   it('a list of areas reads as one place or "one of"', async () => {

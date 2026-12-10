@@ -398,9 +398,54 @@ function formatValue(digits: string, value: string): string {
   return value;
 }
 
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * Month, month-and-day and day conditions read as calendar words: 1월생,
+ * 생일 1월 30일, 15일생. A value that is not a real month or day (the 00 and
+ * 99 ends of an open range) keeps its digits.
+ */
+interface CalendarWords {
+  value: (v: string) => string;
+  /** The whole line for a single value or a range (text already joined). */
+  line: (text: string, open: boolean) => string;
+}
+
+function monthWord(v: string, lang: DescribeLanguage): string {
+  const m = Number(v);
+  if (!Number.isInteger(m) || m < 1 || m > 12) return v;
+  return lang === 'ko' ? `${m}월` : MONTHS_EN[m - 1]!;
+}
+function dayWord(v: string, lang: DescribeLanguage): string {
+  const d = Number(v);
+  if (!Number.isInteger(d) || d < 1 || d > 31) return v;
+  return lang === 'ko' ? `${d}일` : String(d);
+}
+
+const CALENDAR: Record<DescribeLanguage, Partial<Record<NamedDigits, CalendarWords>>> = {
+  ko: {
+    MM: { value: (v) => monthWord(v, 'ko'), line: (t, open) => (open ? `태어난 달 ${t}` : `${t}생`) },
+    DD: { value: (v) => dayWord(v, 'ko'), line: (t, open) => (open ? `태어난 날 ${t}` : `${t}생`) },
+    MMDD: { value: (v) => `${monthWord(v.slice(0, 2), 'ko')} ${dayWord(v.slice(2, 4), 'ko')}`, line: (t) => `생일 ${t}` },
+  },
+  en: {
+    MM: { value: (v) => monthWord(v, 'en'), line: (t) => `Born in ${t}` },
+    DD: { value: (v) => dayWord(v, 'en'), line: (t) => `Born on day ${t}` },
+    MMDD: { value: (v) => `${monthWord(v.slice(0, 2), 'en')} ${dayWord(v.slice(2, 4), 'en')}`, line: (t) => `Birthday ${t}` },
+  },
+};
+
+function calendarOf(digits: string, lang: DescribeLanguage): CalendarWords | undefined {
+  const mask = digitsMask(digits);
+  for (const key of ['MM', 'DD', 'MMDD'] as const) if (NAMED_DIGITS[key] === mask) return CALENDAR[lang][key];
+  return undefined;
+}
+
 /** One condition as one line. */
 export function describeCondition(c: BirthCondition, lang: DescribeLanguage = 'ko'): string {
   const w = WORDS[lang];
+  const cal = calendarOf(c.digits, lang);
+  if (cal) return describeCalendar(c, cal, lang);
   const name = nameOf(c.digits, lang);
   if (c.kind === 'set') return `${name} ${w.oneOf([...c.allowed].sort((a, b) => a - b).join(lang === 'ko' ? '·' : ', '))}`;
   const f = formatValue(c.digits, c.from);
@@ -417,6 +462,27 @@ export function describeCondition(c: BirthCondition, lang: DescribeLanguage = 'k
   if (mask === NAMED_DIGITS.MMDD || mask === NAMED_DIGITS.MM) return `${name} ${f}–${t}${w.wrapYear}`;
   if (mask === NAMED_DIGITS.DD) return `${name} ${f}–${t}${w.wrapMonth}`;
   return `${name} ${w.wrap(f, t)}`;
+}
+
+function describeCalendar(c: BirthCondition, cal: CalendarWords, lang: DescribeLanguage): string {
+  const w = WORDS[lang];
+  const mask = digitsMask(c.digits);
+  if (c.kind === 'set') {
+    // A set fixes one digit of the month or day; the digits stay digits.
+    return `${nameOf(c.digits, lang)} ${w.oneOf([...c.allowed].sort((a, b) => a - b).join(lang === 'ko' ? '·' : ', '))}`;
+  }
+  const f = cal.value(c.from);
+  const t = cal.value(c.to);
+  if (c.from === c.to) return cal.line(f, false);
+  const allZero = /^0+$/.test(c.from);
+  const allNine = /^9+$/.test(c.to);
+  if (c.from < c.to) {
+    if (allZero && !allNine) return cal.line(w.atMost(t), true);
+    if (allNine && !allZero) return cal.line(w.atLeast(f), true);
+    return cal.line(`${f}–${t}`, false);
+  }
+  const wrap = mask === NAMED_DIGITS.DD ? w.wrapMonth : w.wrapYear;
+  return `${cal.line(`${f}–${t}`, false)}${wrap}`;
 }
 
 /** The conditions as groups of lines: every line in a group holds together; any group may. */

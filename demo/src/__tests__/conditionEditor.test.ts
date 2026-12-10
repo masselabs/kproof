@@ -89,10 +89,10 @@ describe('the demo age form', () => {
 describe('renderConditionLines', () => {
   it('writes 그리고 before every further line of a group and 또는 between groups, as the app does', () => {
     const box = document.createElement('div');
-    renderConditionLines(box, [['생년월일 1996.12.11–2006.12.10', '월 01', '일 30'], ['생년월일 1961.12.10 이하']]);
+    renderConditionLines(box, [['생년월일 1996.12.11–2006.12.10', '1월생', '30일생'], ['생년월일 1961.12.10 이하']]);
     const lists = Array.from(box.querySelectorAll('ul.cond-lines'));
     expect(lists.map((ul) => Array.from(ul.querySelectorAll('li')).map((li) => li.textContent))).toEqual([
-      ['생년월일 1996.12.11–2006.12.10', '그리고 월 01', '그리고 일 30'],
+      ['생년월일 1996.12.11–2006.12.10', '그리고 1월생', '그리고 30일생'],
       ['생년월일 1961.12.10 이하'],
     ]);
     expect(Array.from(box.querySelectorAll('.cond-or')).map((e) => e.textContent)).toEqual(['또는']);

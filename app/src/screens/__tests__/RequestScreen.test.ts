@@ -263,7 +263,7 @@ describe('an age request on the request screen', () => {
     const screen = await render(RequestScreen);
     const all = shownText(screen);
     expect(all).toContain('20대 1월생 이벤트');
-    expect(lineTexts(screen)).toEqual(['생년월일 1996.12.10–2006.12.09', '월 01', '출생 연도 끝자리 0·2·4·6·8 중 하나']);
+    expect(lineTexts(screen)).toEqual(['생년월일 1996.12.10–2006.12.09', '1월생', '출생 연도 끝자리 0·2·4·6·8 중 하나']);
     expect(screen.root.findAll((n) => n.props.testID === 'request-condition-or' && isHost(n, 'Text'))).toHaveLength(1);
     expect(all).toContain('그리고');
     await act(async () => screen.unmount());
@@ -276,7 +276,7 @@ describe('an age request on the request screen', () => {
     const screen = await render(RequestScreen);
     expect(shownText(screen)).toContain(label);
     expect(lineTexts(screen)).toHaveLength(16);
-    expect(lineTexts(screen)[15]).toBe('일 16');
+    expect(lineTexts(screen)[15]).toBe('16일생');
     expect(screen.root.findAll((n) => n.props.testID === 'request-condition-or' && isHost(n, 'Text'))).toHaveLength(15);
     await act(async () => screen.unmount());
   });
