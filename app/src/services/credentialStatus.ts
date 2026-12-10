@@ -15,7 +15,7 @@ import {statusKeyId} from '../domain/statusStatement';
 
 /** The server's limits on one call (kproof-server src/sp/index.ts MAX_VC_IDS, VC_ID_RE). */
 export const MAX_VC_IDS = 8;
-export const VC_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+export const VC_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
 export const CREDENTIAL_STATUS_TIMEOUT_MS = 35_000;
 /** Pauses before the 2nd and 3rd try of a request that got no answer. */

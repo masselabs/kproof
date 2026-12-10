@@ -128,8 +128,8 @@ describe('isVcIdList', () => {
     const ids = (n: number) => Array.from({length: n}, (_, i) => `vc-${i}`);
     expect(isVcIdList(ids(1))).toBe(true);
     expect(isVcIdList(ids(MAX_VC_IDS))).toBe(true);
-    expect(isVcIdList(['urn:uuid:A-b_c.9', 'a'.repeat(128)])).toBe(true);
-    for (const bad of [ids(0), ids(MAX_VC_IDS + 1), ['vc-a', 'vc-a'], ['a'.repeat(129)], [' '], ['a\nb'], ['<b>'], ['😀'], [1], [null], 'vc-a', null, undefined, {0: 'vc-a'}]) {
+    expect(isVcIdList(['urn:uuid:A-b_c.9', 'a'.repeat(64)])).toBe(true);
+    for (const bad of [ids(0), ids(MAX_VC_IDS + 1), ['vc-a', 'vc-a'], ['a'.repeat(65)], [' '], ['a\nb'], ['<b>'], ['😀'], [1], [null], 'vc-a', null, undefined, {0: 'vc-a'}]) {
       expect(isVcIdList(bad)).toBe(false);
     }
   });
