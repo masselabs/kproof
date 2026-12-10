@@ -15,6 +15,9 @@ import {AppError} from '../errors';
 import {isCardTypeKey} from '../config/cardTypes';
 import type {StoredCard} from './importCard';
 import {IdentityStatementError, ORIGIN_RE, parseIdentityRecord, type IdentityRecord} from '../domain/identityStatement';
+import {isVcIdList} from './credentialStatus';
+
+const ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 export const VAULT_SERVICE = 'com.masselabs.kproof.vault';
 const VAULT_USER = 'kproof';
@@ -107,6 +110,16 @@ export function parseVault(text: string): Vault {
     // A measurement kept for display only: one this build cannot read is left off, the card is kept.
     const signature = Object.prototype.hasOwnProperty.call(card, 'issuerSignature') ? parseSignatureRecord(card.issuerSignature) : null;
     if (signature !== null) parsed.issuerSignature = signature;
+    if (Object.prototype.hasOwnProperty.call(card, 'vcIds')) {
+      if (!isVcIdList(card.vcIds)) throw new AppError('E4003', `card ${i} has malformed credential ids`);
+      parsed.vcIds = [...card.vcIds];
+    }
+    if (Object.prototype.hasOwnProperty.call(card, 'notValidSince')) {
+      if (typeof card.notValidSince !== 'string' || !ISO_TIME_RE.test(card.notValidSince) || Number.isNaN(Date.parse(card.notValidSince))) {
+        throw new AppError('E4003', `card ${i} has a malformed no-longer-valid time`);
+      }
+      parsed.notValidSince = card.notValidSince;
+    }
     if (!Object.prototype.hasOwnProperty.call(card, 'importedFrom')) return parsed;
     if (typeof card.importedFrom !== 'string' || !ORIGIN_RE.test(card.importedFrom)) {
       throw new AppError('E4003', `card ${i} has a malformed import origin`);

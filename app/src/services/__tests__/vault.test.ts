@@ -227,3 +227,35 @@ describe('the phone identity verification in the vault item', () => {
     throw new Error('expected E4003');
   });
 });
+
+describe('the credential ids and the no-longer-valid mark on a card', () => {
+  test('kept on the card and read back; a card without them reads as before', async () => {
+    const {kc} = fakeKeychain();
+    const kept: StoredCard = {...card, vcIds: ['vc-synthetic-0001', 'vc-synthetic-0002'], notValidSince: '2026-12-10T01:02:03.000Z'};
+    await writeVault(kc, withCard(EMPTY_VAULT, kept));
+    expect((await openVault(kc, PROMPT)).cards).toEqual([kept]);
+    const plain = parseVault(JSON.stringify({v: 1, cards: [card]})).cards[0];
+    expect('vcIds' in plain).toBe(false);
+    expect('notValidSince' in plain).toBe(false);
+  });
+
+  test.each([
+    ['empty list', []],
+    ['nine ids', Array.from({length: 9}, (_, i) => `vc-${i}`)],
+    ['a duplicate', ['vc-a', 'vc-a']],
+    ['a blank id', [' ']],
+    ['markup', ['<b>']],
+    ['a number', [1]],
+    ['not a list', 'vc-a'],
+    ['null', null],
+  ])('malformed ids (%s) are E4003', (_label, vcIds) => {
+    expect(() => parseVault(JSON.stringify({v: 1, cards: [{...card, vcIds}]}))).toThrow(expect.objectContaining({code: 'E4003'}));
+  });
+
+  test.each([['empty', ''], ['a date only', '2026-12-10'], ['not a date', '2026-13-40T00:00:00Z'], ['a number', 1], ['null', null]])(
+    'a malformed mark (%s) is E4003',
+    (_label, notValidSince) => {
+      expect(() => parseVault(JSON.stringify({v: 1, cards: [{...card, notValidSince}]}))).toThrow(expect.objectContaining({code: 'E4003'}));
+    },
+  );
+});

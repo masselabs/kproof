@@ -49,6 +49,19 @@ export interface StoredCard {
    * imported before the check existed.
    */
   issuerSignature?: IssuerSignatureRecord;
+  /**
+   * The ids of the credentials the card was built from, and nothing else
+   * about them: the status of each is asked again before every proof
+   * (services/credentialStatus.ts). A card stored before the ids were kept
+   * has none and must be imported again before it can prove (E2008).
+   */
+  vcIds?: string[];
+  /**
+   * When a status check before a proof last found a credential no longer
+   * accepted (revoked or suspended): the card is shown as no longer valid.
+   * Cleared when a later check accepts every credential again.
+   */
+  notValidSince?: string;
 }
 
 /** Whether a card was imported through this build's import server (exact origin match; absent is no). */

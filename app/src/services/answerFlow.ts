@@ -15,8 +15,9 @@ import {bufferToHex, type ProverPort} from './prover';
 import {answerRequest, isClaimed, outcomeErrorCode, sendGenerating, type AnswerOutcome, type RelayDeps} from './relayAnswer';
 import {addHistory, type HistoryResult} from './history';
 import type {KeyValueStore} from './answeredStore';
-import type {Vault} from './vault';
-import {importedHere} from './importCard';
+import {withCard, type Vault} from './vault';
+import {importedHere, type StoredCard} from './importCard';
+import type {CredentialStatus} from './credentialStatus';
 
 export type ProvingStep = 'files' | 'inputs' | 'prove' | 'verify' | 'send';
 
@@ -38,6 +39,14 @@ export interface AnswerFlowDeps {
   importOrigin: string;
   /** This build's identity server (config/env.ts identity.serverOrigin): a verification from another counts as none. */
   identityOrigin: string;
+  /**
+   * The stored credentials' status, asked before every proof
+   * (services/credentialStatus.ts). Receives the card's credential ids and
+   * nothing else; any failure is an AppError (E2007).
+   */
+  credentialStatus(vcIds: string[]): Promise<CredentialStatus>;
+  /** Writes the vault back (a card marked or unmarked as no longer valid) and updates the in-memory copy. */
+  saveVault(vault: Vault): Promise<void>;
 }
 
 /** What the service reads in an E2002 answer: the same words for every unmet condition. */
@@ -183,6 +192,13 @@ async function approveOnce(
     return {ok: false, answered: false, code: 'E2005', detail: feasible.reason};
   }
 
+  // The credentials' status, asked again before every proof: an ID revoked
+  // or suspended since the import stops here. A check that cannot be made
+  // stops too; nothing is proved unchecked. Nothing has been sent to the
+  // relay yet, so the request stays open to retry or decline.
+  const status = await credentialCheck(deps, vault, stored);
+  if (status !== null) return status;
+
   // 2. From here on the relay hears about it, and gets one terminal answer.
   await sendGenerating(deps.relay, request);
 
@@ -257,6 +273,38 @@ async function approveOnce(
     return {ok: false, answered: true, code, detail: `the relay did not take the proof (${outcome.kind})`, outcome};
   }
   return {ok: true, provingMs, verifyMs};
+}
+
+/** Writes the card's no-longer-valid mark when it changes. A failed write is logged; it never changes the outcome. */
+async function markCard(deps: AnswerFlowDeps, vault: Vault, card: StoredCard, notValidSince: string | null): Promise<void> {
+  if ((card.notValidSince ?? null) === notValidSince) return;
+  const {notValidSince: _old, ...rest} = card;
+  const next: StoredCard = notValidSince === null ? rest : {...rest, notValidSince};
+  try {
+    await deps.saveVault(withCard(vault, next));
+  } catch (err) {
+    deps.log(`[prove] could not record the ${card.type} card's status: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** null when every credential is accepted; otherwise the result that stops the proof. */
+async function credentialCheck(deps: AnswerFlowDeps, vault: Vault, card: StoredCard): Promise<FlowResult | null> {
+  if (card.vcIds === undefined) {
+    return {ok: false, answered: false, code: 'E2008', detail: `the ${card.type} card keeps no credential ids, so its status cannot be checked`};
+  }
+  let status: CredentialStatus;
+  try {
+    status = await deps.credentialStatus(card.vcIds);
+  } catch (err) {
+    const e = toAppError(err, 'E2007');
+    return {ok: false, answered: false, code: e.code, detail: e.detail};
+  }
+  if (!status.accepted) {
+    await markCard(deps, vault, card, deps.now().toISOString());
+    return {ok: false, answered: false, code: 'E2006', detail: `credential status: ${status.statuses.join(', ')}`};
+  }
+  await markCard(deps, vault, card, null);
+  return null;
 }
 
 /** The person declined, or the request cannot be answered from this phone. */

@@ -102,6 +102,8 @@ describe('a successful import', () => {
     expect(card.importedAt).toBe('2026-11-06T04:30:00.000Z');
     // The server it came through: a build for another environment refuses the card (answerFlow).
     expect(card.importedFrom).toBe(ROW.serverOrigin);
+    // The credential ids are kept, so their status is asked again before every proof (answerFlow).
+    expect(card.vcIds).toEqual([IDENTITY.id]);
 
     // The issuer's keys are asked for once, by the issuer's DID only.
     expect(srv.calls.map((c) => c.path)).toEqual(['/sp/v1/sessions', '/sp/v1/key-blocks', '/sp/v1/revocation-checks', `/sp/v1/issuer-keys?did=${encodeURIComponent(ISSUER_DID)}`]);
@@ -136,6 +138,13 @@ describe('a successful import', () => {
     const {deps, srv} = setup({}, {credentials: [IDENTITY, update]});
     expect((await runIdImport(deps, opts())).fields.address).toBe('부산광역시 해운대구 1');
     expect(srv.calls[2].body.vcIds).toEqual([IDENTITY.id, update.id]);
+  });
+
+  it('keeps every credential id with the card, in the order they were checked', async () => {
+    const update = {id: 'a1b2c3d4-0000-4000-8000-0000000000a2', code: 'idaddrstk', claims: {address: '부산광역시 해운대구 1'}};
+    const {deps, srv} = setup({}, {credentials: [IDENTITY, update]});
+    const card = await runIdImport(deps, opts());
+    expect(card.vcIds).toEqual(srv.calls[2].body.vcIds);
   });
 
   it('a card with no address or photo is still a card', async () => {

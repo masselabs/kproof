@@ -22,6 +22,7 @@ import {openVault, withIdentity, writeVault} from '../services/vault';
 import {identityRow} from '../config/env';
 import type {IdentityDeps} from '../services/identityVerification';
 import {session} from '../state/session';
+import {checkCredentialStatus} from '../services/credentialStatus';
 
 export const kv: KeyValueStore = {
   getItem: (k) => AsyncStorage.getItem(k),
@@ -68,6 +69,14 @@ export const answerFlowDeps: AnswerFlowDeps = {
   ciSlotPrecedence: currentEnv().idImport.ciSlotPrecedence,
   importOrigin: currentEnv().idImport.serverOrigin,
   identityOrigin: identityRow(currentEnv()).serverOrigin,
+  credentialStatus: (vcIds) =>
+    checkCredentialStatus({fetch: (...a) => fetch(...a), serverOrigin: currentEnv().idImport.serverOrigin, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))}, vcIds),
+  saveVault: async (next) => {
+    await writeVault(keychain, next);
+    // A locked app holds no cards in memory; the next unlock reads the stored vault.
+    const now = session.get();
+    if (!now.lock.locked && now.vault !== null) session.setVault(next);
+  },
 };
 
 /**

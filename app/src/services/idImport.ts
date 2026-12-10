@@ -15,6 +15,8 @@
  *      key; the native module unwraps them and the body is decrypted HERE;
  *   5. the card is built from the credentials, on the phone;
  *   6. POST {server}/sp/v1/revocation-checks with the credential ids only;
+ *      the ids are kept with the card, so their status is asked again
+ *      before every proof (credentialStatus.ts);
  *   7. GET {server}/sp/v1/issuer-keys with the issuer's DID only, and the
  *      government signature on each credential entry is checked HERE
  *      (issuerSignatureCheck.ts; whether a failure stops the import is
@@ -300,7 +302,7 @@ export async function runIdImport(deps: IdImportDeps, opts: IdImportOptions): Pr
 
     deps.log('mobile ID import 5/5: government signatures');
     const issuerSignature = await signatures(deps, presentation.verifiableCredential, signal);
-    return {...card, importedFrom: deps.row.serverOrigin, issuerSignature};
+    return {...card, importedFrom: deps.row.serverOrigin, issuerSignature, vcIds};
   } finally {
     try {
       await deps.sessionKey.discard(key.handle);

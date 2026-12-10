@@ -182,6 +182,11 @@ export function HomeScreen() {
                 <Txt size={12} color={colors.muted}>
                   {t('home.receivedFrom', {date: dateDots(frontCard.importedAt)})}
                 </Txt>
+                {frontCard.notValidSince !== undefined && (
+                  <Txt weight="bold" size={13} color={colors.red} testID="card-not-valid">
+                    {t('home.notValid')}
+                  </Txt>
+                )}
                 {signatureLines(t, frontCard.issuerSignature).map((line) => (
                   <Txt key={line} size={12} color={colors.muted} testID="card-signature">
                     {line}
