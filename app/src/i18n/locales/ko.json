@@ -399,8 +399,8 @@
   },
   "statusOverlay": {
     "checkingTitle": "신분증 유효성 확인 중",
-    "checkingBody": "분실 신고나 폐기된 신분증이 아닌지 확인하고 있습니다.",
+    "checkingBody": "분실 신고나 폐기 여부를\n확인하고 있습니다.",
     "validTitle": "유효한 신분증입니다",
-    "validBody": "다음 확인 때까지 바로 증명할 수 있습니다."
+    "validBody": "다음 확인 때까지\n바로 증명할 수 있습니다."
   }
 }

@@ -399,8 +399,8 @@
   },
   "statusOverlay": {
     "checkingTitle": "Checking your ID",
-    "checkingBody": "Making sure the ID hasn't been reported lost or revoked.",
+    "checkingBody": "Making sure it hasn't been\nreported lost or revoked.",
     "validTitle": "Your ID is valid",
-    "validBody": "You can prove right away until the next check."
+    "validBody": "You can prove right away\nuntil the next check."
   }
 }

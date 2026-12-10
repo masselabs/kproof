@@ -17,6 +17,8 @@ export const colors = {
   photoInk: '#B5B7C2',
   white: '#FFFFFF',
   scrim: 'rgba(22,22,25,0.45)',
+  /** Behind a dialog that must hold the eye (the status check): the screen recedes, the dialog stands out. */
+  scrimStrong: 'rgba(12,14,22,0.72)',
 } as const;
 
 /** Pretendard static faces (assets/fonts), named by PostScript name. */

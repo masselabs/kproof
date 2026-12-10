@@ -58,19 +58,13 @@ export function StatusCheckOverlay() {
     <Modal transparent animationType="fade" visible onRequestClose={() => undefined}>
       <View style={styles.scrim}>
         <View style={styles.box} testID={valid ? 'status-overlay-valid' : 'status-overlay-checking'} accessibilityLiveRegion="polite">
-          <View style={styles.mark}>
-            {valid ? (
-              <View style={styles.badge}>
-                <Icon name="check" size={28} color={colors.white} />
-              </View>
-            ) : (
-              <ActivityIndicator size="large" color={colors.blue} />
-            )}
+          <View style={[styles.mark, valid && styles.markValid]}>
+            {valid ? <Icon name="check" size={34} color={colors.white} /> : <ActivityIndicator size="large" color={colors.blue} />}
           </View>
-          <Txt weight="bold" size={18} style={styles.center}>
+          <Txt weight="bold" size={20} style={styles.center}>
             {t(valid ? 'statusOverlay.validTitle' : 'statusOverlay.checkingTitle')}
           </Txt>
-          <Txt size={14} color={colors.muted} style={styles.center}>
+          <Txt size={15} color={colors.muted} style={[styles.center, styles.body]}>
             {t(valid ? 'statusOverlay.validBody' : 'statusOverlay.checkingBody')}
           </Txt>
         </View>
@@ -80,9 +74,25 @@ export function StatusCheckOverlay() {
 }
 
 const styles = StyleSheet.create({
-  scrim: {flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 32},
-  box: {backgroundColor: colors.card, borderRadius: 20, paddingVertical: 28, paddingHorizontal: 24, alignItems: 'center', gap: 8, width: '100%', maxWidth: 320},
-  mark: {height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 4},
-  badge: {width: 48, height: 48, borderRadius: 24, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center'},
+  scrim: {flex: 1, backgroundColor: colors.scrimStrong, alignItems: 'center', justifyContent: 'center', padding: 32},
+  box: {
+    backgroundColor: colors.card,
+    borderRadius: 24,
+    paddingTop: 32,
+    paddingBottom: 28,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    maxWidth: 320,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    shadowOffset: {width: 0, height: 12},
+    elevation: 12,
+  },
+  mark: {width: 76, height: 76, borderRadius: 38, backgroundColor: colors.blueTint, alignItems: 'center', justifyContent: 'center', marginBottom: 8},
+  markValid: {backgroundColor: colors.blue},
   center: {textAlign: 'center'},
+  body: {lineHeight: 22},
 });
