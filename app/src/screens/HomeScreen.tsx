@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Image, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
@@ -187,14 +187,6 @@ export function HomeScreen() {
                 <Txt size={12} color={colors.muted}>
                   {t('home.receivedFrom', {date: dateDots(frontCard.importedAt)})}
                 </Txt>
-                {frontState === 'expired' && statusChecking && (
-                  <View style={styles.statusRow} testID="card-status-checking">
-                    <ActivityIndicator size="small" color={colors.blue} />
-                    <Txt size={13} color={colors.muted}>
-                      {t('home.statusChecking')}
-                    </Txt>
-                  </View>
-                )}
                 {frontState === 'expired' && !statusChecking && (
                   <View style={styles.statusRow} testID="card-status-needed">
                     <Txt weight="bold" size={13} color={colors.red} style={styles.flex}>

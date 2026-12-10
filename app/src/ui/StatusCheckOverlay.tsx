@@ -1,0 +1,88 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Modal, StyleSheet, View} from 'react-native';
+import {useTranslation} from 'react-i18next';
+import {useSession} from '../state/session';
+import {colors} from './theme';
+import {Icon, Txt} from './components';
+
+/** The check stays on screen at least this long, so it reads as a step and not a flicker. */
+export const MIN_CHECKING_MS = 2200;
+/** How long "valid" stays before the overlay goes. Checking + valid is about three seconds. */
+export const VALID_MS = 900;
+
+type Phase = 'hidden' | 'checking' | 'valid';
+
+/**
+ * The cards' status check (app/statusCheck.ts), shown in the middle of the
+ * screen over whatever is open: a spinner with what is being checked, then
+ * "valid" for a moment. A check that fails or finds a revoked ID closes it at
+ * once: the home card says the check is needed, or the error sheet explains
+ * the revoked ID, and two sheets are never stacked.
+ */
+export function StatusCheckOverlay() {
+  const {t} = useTranslation();
+  const checking = useSession((s) => s.statusCheck.checking);
+  const result = useSession((s) => s.statusCheck.result);
+  const [phase, setPhase] = useState<Phase>('hidden');
+  const startedAt = useRef(0);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  useEffect(() => {
+    const later = (ms: number, fn: () => void) => void timers.current.push(setTimeout(fn, ms));
+    if (checking) {
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
+      if (phase === 'hidden') startedAt.current = Date.now();
+      setPhase('checking');
+      return;
+    }
+    if (phase !== 'checking') return;
+    if (result !== 'valid') {
+      setPhase('hidden');
+      return;
+    }
+    const wait = Math.max(0, MIN_CHECKING_MS - (Date.now() - startedAt.current));
+    later(wait, () => {
+      setPhase('valid');
+      later(VALID_MS, () => setPhase('hidden'));
+    });
+    // phase is read, not followed: a phase change must not restart the timers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checking, result]);
+
+  if (phase === 'hidden') return null;
+  const valid = phase === 'valid';
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={() => undefined}>
+      <View style={styles.scrim}>
+        <View style={styles.box} testID={valid ? 'status-overlay-valid' : 'status-overlay-checking'} accessibilityLiveRegion="polite">
+          <View style={styles.mark}>
+            {valid ? (
+              <View style={styles.badge}>
+                <Icon name="check" size={28} color={colors.white} />
+              </View>
+            ) : (
+              <ActivityIndicator size="large" color={colors.blue} />
+            )}
+          </View>
+          <Txt weight="bold" size={18} style={styles.center}>
+            {t(valid ? 'statusOverlay.validTitle' : 'statusOverlay.checkingTitle')}
+          </Txt>
+          <Txt size={14} color={colors.muted} style={styles.center}>
+            {t(valid ? 'statusOverlay.validBody' : 'statusOverlay.checkingBody')}
+          </Txt>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrim: {flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 32},
+  box: {backgroundColor: colors.card, borderRadius: 20, paddingVertical: 28, paddingHorizontal: 24, alignItems: 'center', gap: 8, width: '100%', maxWidth: 320},
+  mark: {height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 4},
+  badge: {width: 48, height: 48, borderRadius: 24, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center'},
+  center: {textAlign: 'center'},
+});

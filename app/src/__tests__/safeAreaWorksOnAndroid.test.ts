@@ -40,15 +40,26 @@ describe('safe area on Android', () => {
   // Android navigation bar over it. Every file that draws a Modal sheet takes
   // its bottom padding from useSheetBottomPadding (measured 2026-12-08: the
   // error sheet's button sat half under the bar with a fixed padding of 40).
+  // A dialog centred in the window never reaches the bar, so it is not a sheet.
+  const CENTRED_DIALOGS = [path.join('ui', 'StatusCheckOverlay.tsx')];
+
   it('every screen that draws a Modal pads it clear of the navigation bar', () => {
     const missing = files
       .filter(file => !file.endsWith(path.join('ui', 'components.tsx')))
+      .filter(file => !CENTRED_DIALOGS.some(d => file.endsWith(d)))
       .filter(file => {
         const text = fs.readFileSync(file, 'utf8');
         return /<Modal\b/.test(text) && !/useSheetBottomPadding\(\)/.test(text);
       })
       .map(file => path.relative(ROOT, file));
     expect(missing).toEqual([]);
+  });
+
+  it('a centred dialog is really centred: its scrim centres it vertically', () => {
+    for (const d of CENTRED_DIALOGS) {
+      const text = fs.readFileSync(path.join(ROOT, 'src', d), 'utf8');
+      expect(/scrim: \{[^}]*justifyContent: 'center'/.test(text)).toBe(true);
+    }
   });
 
   it('the sheet padding is at least 40 and always 16 clear of the bar', () => {

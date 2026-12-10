@@ -13,6 +13,7 @@ import {session, useSession} from './src/state/session';
 import type {RootStackParamList, TabParamList} from './src/navigation/types';
 import {ErrorModal} from './src/ui/ErrorModal';
 import {ReturnNotice} from './src/ui/ReturnNotice';
+import {StatusCheckOverlay} from './src/ui/StatusCheckOverlay';
 import {Icon, Txt} from './src/ui/components';
 import {colors, font} from './src/ui/theme';
 import {LockScreen} from './src/screens/LockScreen';
@@ -172,6 +173,7 @@ export default function App() {
         {locked ? <LockScreen /> : null}
         <ErrorModal />
         <ReturnNotice />
+        <StatusCheckOverlay />
       </View>
     </SafeAreaProvider>
   );

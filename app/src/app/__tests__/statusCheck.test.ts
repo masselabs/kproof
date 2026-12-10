@@ -53,7 +53,7 @@ describe('the status check at launch, foreground and links', () => {
   test('an expired card is refreshed: spinner on, then off; the statement stored; no error', async () => {
     const s = setup({v: 1, cards: [card()]});
     await s.check.run('unlock');
-    expect(s.states).toEqual([{checking: true, failed: []}, {checking: false, failed: []}]);
+    expect(s.states).toEqual([{checking: true, failed: []}, {checking: false, failed: [], result: 'valid'}]);
     expect(s.saved).toHaveLength(1);
     expect(s.current()!.cards[0].statusStatement).toMatchObject({notBefore: '20261210', notAfter: '20261216'});
     expect(s.errors).toEqual([]);
@@ -91,13 +91,13 @@ describe('the status check at launch, foreground and links', () => {
     await s.check.run('foreground');
     expect(s.current()!.cards).toHaveLength(1);
     expect(s.saved).toEqual([]);
-    expect(s.states.at(-1)).toEqual({checking: false, failed: ['comrc_v1_5']});
+    expect(s.states.at(-1)).toEqual({checking: false, failed: ['comrc_v1_5'], result: 'failed'});
     expect(s.errors).toEqual([]);
     // back online: the next trigger refreshes it
     s.server.offline = false;
     await s.check.run('foreground');
     expect(s.current()!.cards[0].statusStatement).toBeDefined();
-    expect(s.states.at(-1)).toEqual({checking: false, failed: []});
+    expect(s.states.at(-1)).toEqual({checking: false, failed: [], result: 'valid'});
   });
 
   test('triggers during a check do not overlap; one more check follows and finds the card current', async () => {

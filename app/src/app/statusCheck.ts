@@ -55,12 +55,13 @@ export function createStatusCheck(deps: StatusCheckDeps): {run(reason: StatusChe
       } catch (err) {
         const e = toAppError(err, 'E5001');
         deps.log(`[status] saving the checked cards failed: ${e.detail}`);
-        deps.setState({checking: false, failed: outcome.failed.map((f) => f.type)});
+        deps.setState({checking: false, failed: outcome.failed.map((f) => f.type), result: 'failed'});
         deps.showError(e.code, e.detail);
         return;
       }
     }
-    deps.setState({checking: false, failed: outcome.failed.map((f) => f.type)});
+    const result = deleted.length > 0 ? 'revoked' : outcome.failed.length > 0 ? 'failed' : 'valid';
+    deps.setState({checking: false, failed: outcome.failed.map((f) => f.type), result});
     if (deleted.length > 0) {
       const statuses = outcome.revoked.filter((r) => deleted.includes(r.type)).map((r) => `${r.type}: ${r.statuses.join(', ')}`);
       deps.showError('E2006', `credential status: ${statuses.join('; ')}; deleted`);
@@ -74,7 +75,7 @@ export function createStatusCheck(deps: StatusCheckDeps): {run(reason: StatusChe
     running = once(reason)
       .catch((err) => {
         deps.log(`[status] check failed: ${err instanceof Error ? err.message : String(err)}`);
-        deps.setState({checking: false, failed: []});
+        deps.setState({checking: false, failed: [], result: 'failed'});
       })
       .then(() => {
         const next = again;

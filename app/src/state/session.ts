@@ -50,6 +50,8 @@ export interface StatusCheckState {
   checking: boolean;
   /** Card types whose statement is still missing or expired because the last check got no answer. */
   failed: CardTypeKey[];
+  /** How the last check that actually asked the server ended; absent while one runs or when nothing was due. */
+  result?: 'valid' | 'failed' | 'revoked';
 }
 
 let state: SessionState = {

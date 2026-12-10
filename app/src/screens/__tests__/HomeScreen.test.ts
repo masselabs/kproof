@@ -13,9 +13,10 @@
  *   race      → a second confirm tap after the first writes once
  *   failure   → a Keychain write that fails shows E5001 and keeps the card in memory
  *   UTF-8     → both languages: the label is short and does not carry the card name
- *   status    → a card whose status statement is missing or expired says so: a spinner
- *               while a check runs, otherwise "needs a check" with a retry; a current
- *               statement or a card without credential ids shows neither
+ *   status    → a card whose status statement is missing or expired says "needs a check"
+ *               with a retry when no check runs; while one runs the card stays quiet (the
+ *               overlay in ui/StatusCheckOverlay says it); a current statement or a card
+ *               without credential ids shows neither
  *   N/A authz / hostile input / large input: no input and no roles on this screen
  */
 import React from 'react';
@@ -210,14 +211,11 @@ describe('the card\'s status statement', () => {
     session.setStatusCheck({checking: false, failed: []});
   });
 
-  it.each(['en', 'ko'] as const)('checking: a spinner and "checking the ID\'s status" (%s)', async (lang) => {
-    await i18n.changeLanguage(lang);
+  it('checking: the card itself shows neither a spinner nor "needs a check" (the overlay says it)', async () => {
     session.unlocked({v: 1, cards: [withIds()]});
     session.setStatusCheck({checking: true, failed: []});
     const root = await render();
-    expect(has(root, 'card-status-checking')).toBe(true);
-    expect(root.root.findAll((n) => isHost(n, 'ActivityIndicator'))).toHaveLength(1);
-    expect(textOf(root.root.find((n) => n.props.testID === 'card-status-checking' && isHost(n, 'View')))).toBe(lang === 'en' ? "Checking the ID's status" : '신분증 상태 확인 중');
+    expect(root.root.findAll((n) => isHost(n, 'ActivityIndicator'))).toHaveLength(0);
     expect(has(root, 'card-status-needed')).toBe(false);
   });
 
