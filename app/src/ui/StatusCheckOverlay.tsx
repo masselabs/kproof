@@ -6,9 +6,9 @@ import {colors} from './theme';
 import {Icon, Txt} from './components';
 
 /** The check stays on screen at least this long, so it reads as a step and not a flicker. */
-export const MIN_CHECKING_MS = 2200;
-/** How long "valid" stays before the overlay goes. Checking + valid is about three seconds. */
-export const VALID_MS = 900;
+export const MIN_CHECKING_MS = 3500;
+/** How long "valid" stays before the overlay goes: long enough to read two lines (checking + valid is about five and a half seconds). */
+export const VALID_MS = 2000;
 
 type Phase = 'hidden' | 'checking' | 'valid';
 
