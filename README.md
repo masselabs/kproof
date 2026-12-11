@@ -32,6 +32,9 @@ system) lives in a separate, private repository, `kproof-server`.
 
 ## Building the prover and circuits
 
+The ownership, age and region circuits reference [CIP-5](https://github.com/zkproofport/CIPs/blob/main/CIPS/cip-5.md)
+for their proof profiles and verification requirements.
+
 - Circuits: toolchain pinned in `circuits/toolchain.env` (nargo 1.0.0,
   bb 6.0.0); `circuits/scripts/install-toolchain.sh`, then
   `circuits/scripts/build.sh mdl/kr-age`. The committed `target/` files are

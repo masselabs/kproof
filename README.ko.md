@@ -32,6 +32,9 @@ demo/       데모 페이지: 증명 요청을 만들고 응답을 기다림
 
 ## 증명기와 회로 빌드
 
+소유·나이·지역 증명 회로의 증명 프로필과 검증 요건은
+[CIP-5](https://github.com/zkproofport/CIPs/blob/main/CIPS/cip-5.md)를 참조합니다.
+
 - 회로: 도구 버전은 `circuits/toolchain.env`에 고정(nargo 1.0.0, bb 6.0.0).
   `circuits/scripts/install-toolchain.sh` 후
   `circuits/scripts/build.sh mdl/kr-age`. 커밋된 `target/` 파일은 이 저장소 CI
